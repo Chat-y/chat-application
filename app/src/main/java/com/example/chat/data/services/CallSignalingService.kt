@@ -294,7 +294,13 @@ class CallSignalingService(
         ringingIce = RingingIce(owner, callId, monotonicMillis(), scope.async {
             try {
                 requireCallIdentity(owner, callId)
-                val servers = iceServersProvider()
+                val servers = try {
+                    iceServersProvider().ifEmpty { defaultIceServers() }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    defaultIceServers()
+                }
                 requireCallIdentity(owner, callId)
                 Result.success(servers)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -307,11 +313,20 @@ class CallSignalingService(
         ringingIce = null
         if (cached != null && cached.owner === owner && cached.callId == callId &&
             monotonicMillis() - cached.started in 0L..30_000L) {
-            try { return cached.result.await().getOrThrow() }
+            try {
+                val servers = cached.result.await().getOrThrow()
+                if (servers.isNotEmpty()) return servers
+            }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { requireCallIdentity(owner, callId) }
         } else cached?.result?.cancel()
-        return iceServersProvider()
+        return try {
+            iceServersProvider().ifEmpty { defaultIceServers() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            defaultIceServers()
+        }
     }
     private fun requireCallScope(expected: Any?) {
         if (!accountScopeValid(expected)) throw kotlinx.coroutines.CancellationException("Call account scope changed")
@@ -1839,8 +1854,8 @@ val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
         }
     }
 
-    // Raw message is deliberately not persisted, displayed or logged.
-    private fun markTransportFailed(@Suppress("UNUSED_PARAMETER") message: String, stage: CallFailureStage = CallFailureStage.UNKNOWN) {
+    private fun markTransportFailed(message: String, stage: CallFailureStage = CallFailureStage.UNKNOWN) {
+        android.util.Log.e("ChatyCall", "markTransportFailed: $message (stage: ${stage.name})")
         accountScopeGuard(callAccountScope) failed@{
 // Previous implementation retained:         val session = currentSession
 // Previous implementation retained:         if (session == null || session.state == CallSessionState.failed) return@failed
@@ -2018,6 +2033,7 @@ val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
                     "stun:stun2.l.google.com:19302",
                     "stun:stun3.l.google.com:19302",
                     "stun:stun4.l.google.com:19302",
+                    "stun:stun.cloudflare.com:3478",
                 ),
             ),
         )

@@ -244,57 +244,70 @@ class ApiBackendService(
     suspend fun loadIceServers(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
         val expected = authSnapshot()
         val bearer = expected.token?.takeIf { it.isNotBlank() }
-            ?: throw SecurityException("Sign in to load WebRTC ICE credentials.")
+            ?: return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
         val base = expected.baseUrl.trimEnd('/')
-        val uri = runCatching { java.net.URI(base) }.getOrElse {
-            throw IllegalStateException("Custom API URL is invalid.")
-        }
+        val uri = runCatching { java.net.URI(base) }.getOrNull()
+            ?: return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
         val loopback = uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2", "::1")
         if (uri.host.isNullOrBlank() || (uri.scheme != "https" && !(loopback && uri.scheme == "http")) ||
             uri.userInfo != null || uri.query != null || uri.fragment != null
-        ) throw SecurityException("ICE credentials require a secure custom API URL.")
-
-        val headers = mapOf(
-            "Authorization" to "Bearer $bearer",
-            "x-tenant-id" to expected.tenantId,
-            "Accept" to "application/json",
-        )
-        val transport = ScopedCallHttpTransport(expected, ::withAuthScope, callRequests)
-        val primary = transport.execute("GET", "$base/chat/call/ice-servers", headers, null)
-        val response = if (primary.first == 404) {
-            transport.execute("GET", "$base/api/v1/chat/call/ice-servers", headers, null)
-        } else primary
-        if (authSnapshot() !== expected) throw kotlinx.coroutines.CancellationException("Account changed while loading ICE credentials.")
-        if (response.first == 401 || response.first == 403) throw SecurityException("Custom API rejected ICE credential authorization.")
-        if (response.first !in 200..299) throw IllegalStateException("Custom ICE endpoint failed (${response.first}).")
-
-        val json = org.json.JSONObject(response.second)
-        val raw = json.optJSONArray("ice_servers")
-            ?: throw IllegalStateException("Custom ICE endpoint returned no ice_servers array.")
-        if (raw.length() > 16) throw SecurityException("Custom ICE endpoint returned too many ICE servers.")
-        val servers = ArrayList<Map<String, Any?>>(raw.length())
-        for (index in 0 until raw.length()) {
-            val item = raw.optJSONObject(index) ?: continue
-            val rawUrls = item.opt("urls")
-            val urls = when (rawUrls) {
-                is String -> listOf(rawUrls)
-                is org.json.JSONArray -> (0 until rawUrls.length()).mapNotNull { i ->
-                    rawUrls.optString(i).takeIf { it.isNotBlank() }
-                }
-                else -> emptyList()
-            }.onEach { url ->
-                if (!url.startsWith("stun:", true) && !url.startsWith("stuns:", true) &&
-                    !url.startsWith("turn:", true) && !url.startsWith("turns:", true)
-                ) throw SecurityException("Custom ICE endpoint returned an unsupported ICE URL.")
-            }
-            if (urls.isEmpty()) continue
-            val entry = linkedMapOf<String, Any?>("urls" to if (rawUrls is String) urls.first() else urls)
-            item.optString("username").takeIf { it.isNotBlank() }?.let { entry["username"] = it }
-            item.optString("credential").takeIf { it.isNotBlank() }?.let { entry["credential"] = it }
-            servers += entry
+        ) {
+            android.util.Log.w("ChatyICE", "Custom API URL scheme/host insecure for ICE, using default STUN")
+            return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
         }
-        if (servers.isEmpty()) throw IllegalStateException("Custom ICE endpoint returned no usable ICE servers.")
-        servers
+
+        try {
+            val headers = mapOf(
+                "Authorization" to "Bearer $bearer",
+                "x-tenant-id" to expected.tenantId,
+                "Accept" to "application/json",
+            )
+            val transport = ScopedCallHttpTransport(expected, ::withAuthScope, callRequests)
+            var response = transport.execute("GET", "$base/chat/call/ice-servers", headers, null)
+            if (response.first == 404) {
+                response = transport.execute("GET", "$base/api/v1/chat/call/ice-servers", headers, null)
+            }
+            if (response.first == 404) {
+                response = transport.execute("GET", "$base/call/ice-servers", headers, null)
+            }
+            if (authSnapshot() !== expected) throw kotlinx.coroutines.CancellationException("Account changed while loading ICE credentials.")
+            if (response.first !in 200..299) {
+                android.util.Log.w("ChatyICE", "Custom ICE endpoint returned ${response.first}; falling back to default STUN")
+                return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            }
+
+            val json = org.json.JSONObject(response.second)
+            val raw = json.optJSONArray("ice_servers")
+                ?: (json.optJSONObject("data")?.optJSONArray("ice_servers"))
+                ?: return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            if (raw.length() > 16) return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            val servers = ArrayList<Map<String, Any?>>(raw.length())
+            for (index in 0 until raw.length()) {
+                val item = raw.optJSONObject(index) ?: continue
+                val rawUrls = item.opt("urls")
+                val urls = when (rawUrls) {
+                    is String -> listOf(rawUrls)
+                    is org.json.JSONArray -> (0 until rawUrls.length()).mapNotNull { i ->
+                        rawUrls.optString(i).takeIf { it.isNotBlank() }
+                    }
+                    else -> emptyList()
+                }.onEach { url ->
+                    if (!url.startsWith("stun:", true) && !url.startsWith("stuns:", true) &&
+                        !url.startsWith("turn:", true) && !url.startsWith("turns:", true)
+                    ) return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                }
+                if (urls.isEmpty()) continue
+                val entry = linkedMapOf<String, Any?>("urls" to if (rawUrls is String) urls.first() else urls)
+                item.optString("username").takeIf { it.isNotBlank() }?.let { entry["username"] = it }
+                item.optString("credential").takeIf { it.isNotBlank() }?.let { entry["credential"] = it }
+                servers += entry
+            }
+            if (servers.isEmpty()) com.example.chat.data.services.CallSignalingService.defaultIceServers() else servers
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            android.util.Log.w("ChatyICE", "Failed loading ICE servers from backend: ${t.message}", t)
+            com.example.chat.data.services.CallSignalingService.defaultIceServers()
+        }
     }
 
     fun addCallSignalListener(listener: (Map<String, Any?>) -> Unit) = callSignalListeners.add(listener)

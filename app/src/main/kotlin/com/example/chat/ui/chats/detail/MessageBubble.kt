@@ -1170,7 +1170,8 @@ private fun tickUnreadColor(surface: Color, secondaryText: Color): Color {
     return if (tickContrast(surface, light) >= tickContrast(surface, dark)) light else dark
 }
 
-private fun tickReadColor(surface: Color, success: Color): Color = tickUnreadColor(surface, success)
+private fun tickReadColor(surface: Color, @Suppress("UNUSED_PARAMETER") success: Color = Color.Unspecified): Color =
+    if (surface.luminance() > 0.5f) Color(0xFF34B7F1) else Color(0xFF53BDEB)
 
 @Composable
 private fun MessageMetaRow(
@@ -3579,11 +3580,8 @@ private fun tickUnreadColor(surface: Color, secondaryText: Color): Color {
     return if (tickContrast(surface, light) >= tickContrast(surface, dark)) light else dark
 }
 
-private fun tickReadColor(surface: Color): Color {
-    val lightGreen = Color(0xFFA9F5BE)
-    val darkGreen = Color(0xFF00421D)
-    return if (tickContrast(surface, lightGreen) >= tickContrast(surface, darkGreen)) lightGreen else darkGreen
-}
+private fun tickReadColor(surface: Color): Color =
+    if (surface.luminance() > 0.5f) Color(0xFF34B7F1) else Color(0xFF53BDEB)
 
 @Composable
 private fun MessageMetaRow(

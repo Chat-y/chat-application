@@ -1453,8 +1453,8 @@ object ServiceLocator {
             remoteNameFor = { id -> apiBackend.callDisplayNameFor(id) },
             canInitiateCall = { com.example.chat.data.services.CallNetworkAdmission.online(requireContext()) },
             onFailureStage = { stage ->
-                // Debug only, fixed stage names. No exception text, SDP, IDs, URLs or credentials.
-                if (com.example.chat.BuildConfig.DEBUG) android.util.Log.w("ChatyCallStage", "Call failed [${stage.name}]")
+                // Debug and diagnostics: fixed stage names. No exception text, SDP, IDs, URLs or credentials.
+                android.util.Log.w("ChatyCallStage", "Call failed [${stage.name}]")
                 Unit
             },
             currentUserAvatarInitials = { apiBackend.currentUser?.avatarInitials },
@@ -1515,7 +1515,17 @@ object ServiceLocator {
             // verified, and CallHistoryService here is Postgrest-backed. Sink is a
             // no-op until the record plane is confirmed.
             callRecordSink = { },
-            iceServersProvider = { apiBackend.loadIceServers() },
+            iceServersProvider = {
+                try {
+                    apiBackend.loadIceServers().ifEmpty {
+                        com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                    }
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    android.util.Log.w("ChatyICE", "Custom ICE endpoint failed; using STUN fallback: ${t.message}")
+                    com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                }
+            },
             lowDataUsageEnabled = { callPresentationPrefs.value.lowDataUsageEnabled },
             captureAccountScope = { apiBackend.authSnapshot() },
             accountScopeValid = { expected -> apiBackend.authSnapshot() === expected },

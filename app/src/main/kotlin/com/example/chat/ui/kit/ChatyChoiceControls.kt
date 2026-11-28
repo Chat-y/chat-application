@@ -239,7 +239,7 @@ fun ChatyChoiceTile(
                     onLongClickLabel = onLongClickLabel, onLongClick = onLongClick)
                 else if (role == Role.Checkbox) Modifier.toggleable(value = selected, enabled = enabled, role = role, onValueChange = { onClick() })
                 else Modifier.selectable(selected = selected, enabled = enabled, role = role, onClick = onClick))
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = if (compact) 2.dp else 12.dp, vertical = 10.dp),
+            .sizeIn(minWidth = 48.dp, minHeight = 38.dp).padding(horizontal = if (compact) 4.dp else 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -255,17 +255,17 @@ fun ChatyChoiceTile(
             ChatyIcon(actionIcon, size = 18.dp, color = foreground)
             Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         }
-//         Text(label, modifier = Modifier.weight(1f, fill = false), color = foreground,
-//             fontSize = 13.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium)
-        // Original label path remains unchanged when no supporting state is supplied.
         val message = errorMessage ?: statusMessage ?: supportingText
         if (message == null) {
-            Text(label, modifier = Modifier.weight(1f, fill = false), color = foreground,
-                fontSize = 13.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium)
-        } else Column(Modifier.weight(1f, fill = false)) {
+            Text(label, color = foreground,
+                fontSize = 13.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1, softWrap = false)
+        } else Column {
             Text(label, color = foreground, fontSize = 13.sp,
-                fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium)
-            Text(message, color = if (prominent) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp)
+                fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1, softWrap = false)
+            Text(message, color = if (prominent) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp,
+                maxLines = 1, softWrap = false)
         }
     }
 }

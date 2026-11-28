@@ -55,13 +55,20 @@ fun DeliveryStatusIcon(
         DeliveryState.read -> "Message read"
         DeliveryState.failed -> "Message failed to send"
     }
+    val isStock = com.example.chat.core.theme.canonicalDeliveryStyle(style) == DeliveryIconStyle.stock
+    val isDark = com.example.chat.ui.theme.LocalThemeConfig.current.isDark
+    val effectiveReadColor = if (isStock) {
+        if (isDark) Color(0xFF53BDEB) else Color(0xFF34B7F1)
+    } else {
+        readColor
+    }
     Box(
         modifier
-            .size(width = size * (if (com.example.chat.core.theme.canonicalDeliveryStyle(style) == DeliveryIconStyle.stock &&
-                (state == DeliveryState.delivered || state == DeliveryState.read)) 1.9f else 1f), height = size)
+            .size(width = size * (if (isStock &&
+                (state == DeliveryState.delivered || state == DeliveryState.read)) 1.28f else 1f), height = size)
             .semantics { contentDescription = label }
             .drawBehind {
-                drawDeliveryStatus(style, state, unreadColor, readColor, failureColor)
+                drawDeliveryStatus(style, state, unreadColor, effectiveReadColor, failureColor)
 
             },
     )
@@ -79,7 +86,7 @@ private fun DrawScope.drawDeliveryStatus(
     val ink = Color(deliveryFilledForeground(color.toArgb().toLong() and 0xFFFFFFFFL))
     val w = size.width; val h = size.height
     val unit = deliveryGeometryScale(w, h)
-    fun stroke(weight: Float = 1.4f) = Stroke(weight * unit,
+    fun stroke(weight: Float = 1.6f) = Stroke(weight * unit,
         cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     fun check(cx: Float = .5f, cy: Float = .5f, scale: Float = 1f, tint: Color = color) {
         val path = Path().apply {
@@ -97,14 +104,28 @@ private fun DrawScope.drawDeliveryStatus(
     }
     when (id) {
         DeliveryIconStyle.stock -> {
-            if (!delivered) mark() else {
-                val totalWidth = w; val totalHeight = h
-                inset(left = 0f, top = 0f, right = totalWidth * .53f, bottom = totalHeight * .12f) {
-                    drawDeliveryMark(id, DeliveryState.sent, color, color, failureColor)
+            if (!delivered) {
+                // Sent: single clean WhatsApp checkmark
+                val path = Path().apply {
+                    moveTo(w * 0.18f, h * 0.54f)
+                    lineTo(w * 0.40f, h * 0.74f)
+                    lineTo(w * 0.82f, h * 0.28f)
                 }
-                inset(left = totalWidth * .53f, top = 0f, right = 0f, bottom = totalHeight * .12f) {
-                    drawDeliveryMark(id, DeliveryState.sent, color, color, failureColor)
+                drawPath(path, color, style = stroke(1.6f))
+            } else {
+                // Delivered / Read: two nested WhatsApp checkmarks pointing up & up
+                val check1 = Path().apply {
+                    moveTo(w * 0.10f, h * 0.54f)
+                    lineTo(w * 0.28f, h * 0.74f)
+                    lineTo(w * 0.62f, h * 0.28f)
                 }
+                val check2 = Path().apply {
+                    moveTo(w * 0.38f, h * 0.54f)
+                    lineTo(w * 0.56f, h * 0.74f)
+                    lineTo(w * 0.90f, h * 0.28f)
+                }
+                drawPath(check1, color, style = stroke(1.6f))
+                drawPath(check2, color, style = stroke(1.6f))
             }
         }
         DeliveryIconStyle.sticker -> {

@@ -395,7 +395,7 @@ fun ConversationRow(
                                 style = theme.deliveryTickStyle,
                                 state = lastOwnMessageState,
                                 unreadColor = Color(theme.secondaryTextColor),
-                                readColor = Color(theme.accentColor),
+                                readColor = if (theme.isDark) Color(0xFF53BDEB) else Color(0xFF34B7F1),
                                 size = 13.dp,
                             )
                             Spacer(Modifier.width(4.dp))
