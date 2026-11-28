@@ -165,7 +165,19 @@ private fun ChatDetailHostContent(
         api.addListener(l)
         prefs.addListener(l)
         tasksController.addListener(l)
-        onDispose { api.removeListener(l); prefs.removeListener(l); tasksController.removeListener(l) }
+        api.setActiveConversation(conversation.id)
+        rt.activeConversationId = conversation.id
+        onDispose {
+            api.removeListener(l)
+            prefs.removeListener(l)
+            tasksController.removeListener(l)
+            if (api.activeConversation == conversation.id) {
+                api.setActiveConversation(null)
+            }
+            if (rt.activeConversationId == conversation.id) {
+                rt.activeConversationId = null
+            }
+        }
     }
     // richRealtime has no listener API: refresh presence/typing on a short tick.
     LaunchedEffect(conversation.id, trafficOwner) {
@@ -258,7 +270,10 @@ private fun ChatDetailHostContent(
                 repo.loadMessages(conversation.id, secureRoutingAccount)
                 repo.markAsRead(conversation.id, secureRoutingAccount)
             } else {
-                if (api.isAuthenticated) api.loadMessagesIfNeeded(conversation.id, force = loadNonce > 0)
+                if (api.isAuthenticated) {
+                    api.loadMessagesIfNeeded(conversation.id, force = loadNonce > 0)
+                    api.markConversationRead(conversation.id, secureRoutingAccount)
+                }
             }
             rt.trackConversation(conversation.id)
             if (!secureChannel) rt.markConversationDelivered(conversation.id)
@@ -339,6 +354,26 @@ private fun ChatDetailHostContent(
     val effectiveLocalOverrideAccountKey = localOverrideAccountKey ?: detectedLocalOverrideAccountKey
 
     val live = api.conversations.firstOrNull { it.id == conversation.id } ?: conversation
+    LaunchedEffect(live.unreadCount, conversation.id, messageAccountScope) {
+        if (live.unreadCount > 0 && api.isAuthenticated) {
+            api.markConversationRead(conversation.id, messageAccountScope)
+            if (secureChannel) {
+                repo.markAsRead(conversation.id, messageAccountScope)
+            }
+        }
+    }
+    LaunchedEffect(conversation.id, trafficOwner, messageAccountScope) {
+        trafficOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            api.setActiveConversation(conversation.id)
+            rt.activeConversationId = conversation.id
+            if (api.isAuthenticated) {
+                api.markConversationRead(conversation.id, messageAccountScope)
+            }
+            if (secureChannel) {
+                repo.markAsRead(conversation.id, messageAccountScope)
+            }
+        }
+    }
     // Secure chats read decrypted MLS rows; other chats read the REST plane.
     // Recomposition is driven by the existing rev tick and post-action rev++.
     val messages = if (!secureChannelResolved) emptyList() else if (secureChannel) {

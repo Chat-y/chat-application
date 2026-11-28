@@ -259,11 +259,15 @@ object ServiceLocator {
             // Same policy as secure messages, evaluated lazily only for an active account.
             service.shouldSendReadReceipts = { roomId, owner ->
                 val p = preferencesController
-                p.isReadyForUser(owner.userId) && service.authSnapshot() === owner &&
+                val ready = p.isReadyForUser(owner.userId)
+                val isGhost = if (ready) (p.home.ghostMode || p.gbBool("yo_want_ghostmode")) else false
+                val receiptsEnabled = if (ready) p.privacy.readReceipts else true
+                val blueTicksAfterReply = if (ready) p.privacy.showBlueTicksAfterReply else false
+                service.authSnapshot() === owner &&
                     com.example.chat.ui.core.system.ReadReceiptPolicy.shouldSend(
-                        ghostMode = p.home.ghostMode, gbGhost = p.gbBool("yo_want_ghostmode"),
-                        readReceipts = p.privacy.readReceipts,
-                        blueTicksAfterReply = p.privacy.showBlueTicksAfterReply,
+                        ghostMode = isGhost, gbGhost = false,
+                        readReceipts = receiptsEnabled,
+                        blueTicksAfterReply = blueTicksAfterReply,
                         myId = owner.userId, senderIds = service.getMessages(roomId).map { it.senderId },
                     )
             }

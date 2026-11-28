@@ -95,6 +95,7 @@ class ChatyNotificationCoordinator(
                 alertAdmission = null
                 synchronized(reportedMissed) { reportedMissed.clear() }
                 registry.clear()
+                ChatyNotificationPoster.clearAllMessages()
                 lane.cleanupNonCurrent() // enqueue-only: NO sink IPC under the auth lock
             }
         }

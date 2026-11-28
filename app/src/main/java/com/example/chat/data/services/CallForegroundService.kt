@@ -336,6 +336,9 @@ class CallForegroundService : Service() {
          *  foregroundSync seam. */
         fun sync(context: Context, session: ChatyCallSession?) {
             if (!CallForegroundPolicy.shouldRunFor(session)) {
+                if (session?.state == CallSessionState.initiating || mediaReadyRequests.isNotEmpty()) {
+                    return
+                }
                 stop(context)
                 return
             }

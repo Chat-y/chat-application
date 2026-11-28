@@ -43,12 +43,22 @@ class CallAudioController(
     /** Start audio session coordinated with call engine. */
 // Previous implementation retained:     suspend fun initializeCallAudio(isVideo: Boolean = false): Boolean {
     override suspend fun initializeCallAudio(isVideo: Boolean): Boolean {
-        val defaultRoute =
-            if (isVideo) AudioOutputRoute.speaker else AudioOutputRoute.receiver
+        val available = capabilityService.availableCommunicationRoutes
+        val defaultRoute = if (isVideo) {
+            AudioOutputRoute.speaker
+        } else {
+            if (available.contains(AudioOutputRoute.receiver)) {
+                AudioOutputRoute.receiver
+            } else if (available.contains(AudioOutputRoute.speaker)) {
+                AudioOutputRoute.speaker
+            } else {
+                AudioOutputRoute.systemDefault
+            }
+        }
         val ok = coordinator.startCallSession(initialRoute = defaultRoute)
         if (ok && signalingService != null) {
             val targetSignalingRoute =
-                if (isVideo) AudioRouteType.speaker else AudioRouteType.earpiece
+                if (defaultRoute == AudioOutputRoute.speaker) AudioRouteType.speaker else AudioRouteType.earpiece
             try {
                 signalingService.setAudioRoute(targetSignalingRoute)
             } catch (e: Exception) {

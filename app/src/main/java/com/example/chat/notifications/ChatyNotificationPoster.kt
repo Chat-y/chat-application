@@ -80,6 +80,13 @@ object ChatyNotificationPoster {
         return PendingIntent.getActivity(context, req, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    private data class StoredMessage(val senderName: String, val body: String, val timestampMillis: Long)
+    private val messagesByTag = java.util.concurrent.ConcurrentHashMap<String, MutableList<StoredMessage>>()
+
+    internal fun clearAllMessages() {
+        messagesByTag.clear()
+    }
+
     /** replyNonce/readNonce null means that action is not offered. [tag] carries the lane's canonical
      *  m:<generation>:<conversationId> tag. R6: internal - the Coordinator's sink implementation and the
      *  fixture are the only callers; no other call site may post or cancel. */
@@ -90,13 +97,22 @@ object ChatyNotificationPoster {
         if (!canPost(context)) return
         ensureChannels(context)
         val nid = ChatyNotificationPolicy.messageNotificationId(tag)
-        val sender = Person.Builder().setName(title).build()
+        val history = synchronized(messagesByTag) {
+            val list = messagesByTag.getOrPut(tag) { mutableListOf() }
+            list.add(StoredMessage(title, body, timestampMillis))
+            while (list.size > 25) list.removeAt(0)
+            list.toList()
+        }
         val msgStyle = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
-            .addMessage(body, timestampMillis, sender)
+            .setConversationTitle(title)
+        for (m in history) {
+            val sender = Person.Builder().setName(m.senderName).build()
+            msgStyle.addMessage(m.body, m.timestampMillis, sender)
+        }
         val b = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_MESSAGES)
             .setSmallIcon(smallIcon(style)).setColor(style.accentArgb)
             .setStyle(msgStyle).setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setNumber(messageCount.coerceAtLeast(1))
+            .setNumber(history.size.coerceAtLeast(messageCount).coerceAtLeast(1))
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setGroup("chaty_messages")
             .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -119,6 +135,7 @@ object ChatyNotificationPoster {
     }
 
     internal fun cancelMessage(context: Context, tag: String) {
+        messagesByTag.remove(tag)
         NotificationManagerCompat.from(context).cancel(tag, ChatyNotificationPolicy.messageNotificationId(tag))
     }
 

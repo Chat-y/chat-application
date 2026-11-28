@@ -238,14 +238,25 @@ class AndroidChatyAudioPlatform(context: Context) : ChatyAudioPlatform {
             if (route == AudioOutputRoute.systemDefault) {
                 audioManager.clearCommunicationDevice()
             } else {
-// Previous implementation retained:                 val device = audioManager.availableCommunicationDevices.firstOrNull { it.type == targetType }
-// Previous implementation retained:                     ?: throw IllegalStateException("No communication device for route $route")
                 // Select from the live communication list and reject non-output devices.
-                val device = audioManager.availableCommunicationDevices.firstOrNull {
+                val matchingDevice = audioManager.availableCommunicationDevices.firstOrNull {
                     it.isSink && audioRouteMatchesDeviceType(route, it.type)
-                } ?: throw IllegalStateException("No communication device for route $route")
-                if (!audioManager.setCommunicationDevice(device)) {
-                    throw IllegalStateException("setCommunicationDevice rejected route $route")
+                }
+                val device = matchingDevice ?: if (route == AudioOutputRoute.receiver) {
+                    // Fall back to speaker if earpiece is missing on device (e.g. tablet or emulator)
+                    audioManager.availableCommunicationDevices.firstOrNull {
+                        it.isSink && audioRouteMatchesDeviceType(AudioOutputRoute.speaker, it.type)
+                    }
+                } else null
+
+                if (device != null) {
+                    if (!audioManager.setCommunicationDevice(device)) {
+                        throw IllegalStateException("setCommunicationDevice rejected route $route")
+                    }
+                } else if (route == AudioOutputRoute.receiver) {
+                    audioManager.clearCommunicationDevice()
+                } else {
+                    throw IllegalStateException("No communication device for route $route")
                 }
             }
         } else {

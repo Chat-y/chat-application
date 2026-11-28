@@ -40,9 +40,8 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                 urgent = message.priority == RemoteMessage.PRIORITY_HIGH)
         }
 
-        // When a visual notification payload is present, Google Play Services already
-        // displayed the system notification banner directly.
-        if (message.notification != null) return
+        // Do not abort if message.notification is present: background data sync
+        // and full-screen incoming call alerts must still be handled.
         if (binding == null) return
         if (type != "sync" && type != "incoming_call") return
 
@@ -55,13 +54,23 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                     handler.onAccountSyncNudgeAndWait(binding)
                 }
             }
-            "incoming_call" -> callId?.let { cid ->
+            "incoming_call" -> callId?.let { _ ->
+                val caller = message.data["caller_name"] ?: message.notification?.title ?: "Incoming Call"
+                val isVideo = message.data["is_video"] == "true"
+                ChatyNotificationPoster.postIncomingCall(
+                    applicationContext,
+                    ChatyNotificationStyle(),
+                    callerName = caller,
+                    isVideo = isVideo,
+                    declineNonce = null,
+                    tag = "c:fcm:$callId"
+                )
                 runBlocking {
                     withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                         // Same cold-process ensure-init as the sync branch; without it
                         // an incoming-call push is dropped on an uninitialized backend.
                         runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                        handler.onAccountIncomingCallNudgeAndWait(binding, cid)
+                        handler.onAccountIncomingCallNudgeAndWait(binding, callId)
                     }
                 }
             }
