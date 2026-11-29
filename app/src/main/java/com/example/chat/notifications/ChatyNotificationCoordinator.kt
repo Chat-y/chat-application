@@ -265,12 +265,17 @@ class ChatyNotificationCoordinator(
             quiet = quiet,
         )
         if (snap == null || !snap.live || !snap.incoming || snap.outgoing) {
-            lastIncomingCallId?.let { lane.cancelCallFor(api.authSnapshot(), it) }
+            snap?.callId?.let { ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:$it") }
+            lastIncomingCallId?.let {
+                ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:$it")
+                lane.cancelCallFor(api.authSnapshot(), it)
+            }
             lastIncomingCallId = null
             if (snap == null || !snap.live) registry.clearCalls()
             return
         }
         if (!foreground()) {
+            ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:${snap.callId}")
             val decline = registry.register(snap.account, ChatyNotificationPolicy.ACTION_DECLINE, callId = snap.callId)
             // Admission (scope + live call) is re-checked on the lane thread at execution time.
             lastIncomingCallId = snap.callId
@@ -278,7 +283,11 @@ class ChatyNotificationCoordinator(
         } else {
             // App came to the foreground while the full-screen alert was up: the in-app call
             // UI owns the incoming call now, so the system notification is withdrawn.
-            lastIncomingCallId?.let { lane.cancelCallFor(snap.account, it) }
+            ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:${snap.callId}")
+            lastIncomingCallId?.let {
+                ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:$it")
+                lane.cancelCallFor(snap.account, it)
+            }
             lastIncomingCallId = null
         }
     }

@@ -137,9 +137,28 @@ fun TaskCreateEditModal(
     // P2 (Bandi 2026-11-17): the Tasks tab hosts this sheet with no source conversation;
     // "shared in chat" was never true there.
     val sharesToChat = conversation != null
-    val candidateAssignees = (conversation?.participantIds ?: emptyList())
+    val candidateIds = if (conversation != null) {
+        conversation.participantIds
+    } else {
+        conversations.flatMap { it.participantIds }.distinct()
+    }
+    val candidateAssignees = candidateIds
         .filter { it != currentUser.id }
-        .mapNotNull(getUser)
+        .distinct()
+        .mapNotNull { id ->
+            getUser(id) ?: conversations.firstOrNull { it.isDirect && id in it.participantIds }?.let { direct ->
+                val display = direct.title.trim().ifEmpty { id }
+                UserProfile(
+                    id = id,
+                    displayName = display,
+                    username = display,
+                    avatarInitials = display.take(2).uppercase(),
+                    avatarColorHex = "#3B82F6",
+                    about = "",
+                    lastSeenAt = Instant.EPOCH,
+                )
+            }
+        }
 
     // P1 (Bandi 2026-11-17): the backend stores exactly one assignee
     // (ApiTasksClient.singleAssignee rejects 2+), so selection is single-select;
@@ -289,6 +308,7 @@ fun TaskCreateEditModal(
             Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (candidate in candidateAssignees) {
                     val selected = candidate.id in selectedAssigneeIds

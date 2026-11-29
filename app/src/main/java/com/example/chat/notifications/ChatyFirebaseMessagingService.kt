@@ -55,22 +55,31 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                 }
             }
             "incoming_call" -> callId?.let { _ ->
-                val caller = message.data["caller_name"] ?: message.notification?.title ?: "Incoming Call"
-                val isVideo = message.data["is_video"] == "true"
-                ChatyNotificationPoster.postIncomingCall(
-                    applicationContext,
-                    ChatyNotificationStyle(),
-                    callerName = caller,
-                    isVideo = isVideo,
-                    declineNonce = null,
-                    tag = "c:fcm:$callId"
-                )
                 runBlocking {
                     withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                         // Same cold-process ensure-init as the sync branch; without it
                         // an incoming-call push is dropped on an uninitialized backend.
                         runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                         handler.onAccountIncomingCallNudgeAndWait(binding, callId)
+                    }
+                    val alreadyHandledInSession = ServiceLocator.callSignaling.currentSession?.callId == callId
+                    val inForeground = runCatching {
+                        withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+                                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                        }
+                    }.getOrDefault(false)
+                    if (!alreadyHandledInSession && !inForeground) {
+                        val caller = message.data["caller_name"] ?: message.notification?.title ?: "Incoming Call"
+                        val isVideo = message.data["is_video"] == "true"
+                        ChatyNotificationPoster.postIncomingCall(
+                            applicationContext,
+                            ChatyNotificationStyle(),
+                            callerName = caller,
+                            isVideo = isVideo,
+                            declineNonce = null,
+                            tag = "c:fcm:$callId"
+                        )
                     }
                 }
             }
