@@ -63,6 +63,7 @@ data class ChatyCallSession(
     val isLocallyHeld: Boolean = false,
     val isRemotelyHeld: Boolean = false,
     val healthIssue: CallHealthIssue? = null,
+    val failureStage: CallFailureStage? = null,
 ) {
     /** Whether the session is currently active or establishing media. */
     val isActive: Boolean
@@ -352,7 +353,7 @@ class CallSignalingService(
     private val queuedRemoteCandidates = mutableListOf<QueuedCandidate>()
     private var remoteDescriptionReady = false
     private var localDescriptionSignaled = false
-    private val pendingLocalCandidates = linkedSetOf<QueuedCandidate>()
+    private val pendingLocalCandidates = java.util.Collections.synchronizedSet(linkedSetOf<QueuedCandidate>())
 
     private var upgrade: CallVideoUpgradeCoordinator? = null
     val videoUpgradePhase: VideoUpgradeState.Phase get() = upgrade?.state?.phase ?: VideoUpgradeState.Phase.AUDIO
@@ -492,8 +493,9 @@ class CallSignalingService(
     /** Run under the captured account/call/peer guard, after offer/answer enqueue. */
     private fun flushLocalCandidates(session: ChatyCallSession) {
         localDescriptionSignaled = true
-        val pending = pendingLocalCandidates.toList()
-        pendingLocalCandidates.clear()
+        val pending = synchronized(pendingLocalCandidates) {
+            pendingLocalCandidates.toList().also { pendingLocalCandidates.clear() }
+        }
         pending.forEach { candidate ->
             atCallStageSync(CallFailureStage.SIGNALING) { signalSender.sendCallSignal(session.remoteUserId,
                 CallSignalCodec.outgoingCandidate(session.callId, candidate.candidate, candidate.sdpMid, candidate.sdpMLineIndex)) }
@@ -1880,7 +1882,7 @@ val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
             val session = currentSession
             if (session == null || session.state.isTerminal) return@failed
             ringTimeoutJob?.cancel(); connectionTimeoutJob?.cancel(); stopDurationTimer()
-            currentSession = session.copy(state = CallSessionState.failed, endedAt = now())
+            currentSession = session.copy(state = CallSessionState.failed, endedAt = now(), failureStage = stage)
             val oldPeer = detachMediaTransport()
             // Debug observer runs only after native ownership has detached.
             runCatching { onFailureStage(stage) }

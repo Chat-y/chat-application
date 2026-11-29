@@ -348,6 +348,8 @@ class WebRtcCallMediaController(
 
         val rtcConfig = PeerConnection.RTCConfiguration(parseIceServers(iceServers)).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            iceCandidatePoolSize = 2
         }
         val peer = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate?) {

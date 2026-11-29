@@ -347,8 +347,23 @@ fun OngoingCallScreen(
                         .background(Color(argbWithAlpha(theme.dangerColor, 0.92)), RoundedCornerShape(12.dp))
                         .padding(14.dp),
                 ) {
+                    val failedMessage = when (session.failureStage) {
+                        com.example.chat.data.services.CallFailureStage.ICE_NEGOTIATION,
+                        com.example.chat.data.services.CallFailureStage.PEER_CONNECTION ->
+                            "The media connection failed (ICE/Network). A TURN relay may be required on this network."
+                        com.example.chat.data.services.CallFailureStage.MICROPHONE_UNAVAILABLE ->
+                            "Microphone is unavailable for this call."
+                        com.example.chat.data.services.CallFailureStage.FOREGROUND ->
+                            "Call background service was interrupted."
+                        com.example.chat.data.services.CallFailureStage.REMOTE_DESCRIPTION,
+                        com.example.chat.data.services.CallFailureStage.SDP_OFFER,
+                        com.example.chat.data.services.CallFailureStage.SDP_ANSWER ->
+                            "Call signaling handshake failed (${session.failureStage.name})."
+                        null -> "The media connection failed."
+                        else -> "The media connection failed (${session.failureStage.name})."
+                    }
                     Text(
-                        if (session.state == CallSessionState.busy) "User is on another call (Busy)" else setupError ?: "The media connection failed.",
+                        if (session.state == CallSessionState.busy) "User is on another call (Busy)" else setupError ?: failedMessage,
                         color = com.example.chat.ui.theme.LocalAppColors.current.onError,
                         fontWeight = FontWeight.SemiBold,
                     )
