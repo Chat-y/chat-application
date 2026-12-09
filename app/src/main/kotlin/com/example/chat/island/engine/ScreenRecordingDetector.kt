@@ -36,7 +36,10 @@ class ScreenRecordingDetector(
         }.getOrNull() ?: return
         val executor = Executor { command -> command.run() }
         val proxy = Proxy.newProxyInstance(interfaceClass.classLoader, arrayOf(interfaceClass)) { _, _, _ ->
-            onRecording(recording.getAndUpdate { !it })
+            // AtomicBoolean has no getAndUpdate; toggle with a CAS loop.
+            var prev = recording.get()
+            while (!recording.compareAndSet(prev, !prev)) prev = recording.get()
+            onRecording(!prev)
             null
         }
         runCatching { register.invoke(context, executor, proxy) }.onSuccess { callbackProxy = proxy }

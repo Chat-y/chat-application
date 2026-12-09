@@ -58,7 +58,9 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
     // pattern), pure core extracted in batch 5 for JVM tests. A chatty app
     // re-posting the same title cannot flash the island more than once per
     // window; fingerprint dedup below only catches identical reposts.
-    private val flashCooldown = com.example.chat.island.core.FlashCooldown(FLASH_COOLDOWN_MS) { SystemClock.elapsedRealtime() }
+    // Trailing lambda would bind to the last parameter (capacity: Int), so the
+    // clock is passed as a named argument.
+    private val flashCooldown = com.example.chat.island.core.FlashCooldown(FLASH_COOLDOWN_MS, clock = { SystemClock.elapsedRealtime() })
     private val timerSamples = mutableMapOf<String, Pair<Int, Long>>()
     private val callKeys = mutableSetOf<String>()
     private val settings get() = getSharedPreferences("chaty_dynamic_island", MODE_PRIVATE)

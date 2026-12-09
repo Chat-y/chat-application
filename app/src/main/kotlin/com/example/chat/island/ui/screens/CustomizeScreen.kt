@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.example.chat.island.ui.screens
 
 import com.example.chat.island.ui.components.IslandIcon as Icon

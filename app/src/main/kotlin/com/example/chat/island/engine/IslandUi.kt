@@ -219,8 +219,7 @@ fun DynamicIslandUi(
                                     // the threshold morphs the island open.
                                     tug = 0f
                                     onTug()
-                                    return@onDragEnd
-                                }
+                                } else {
                                 tug = 0f
                                 val direction = when {
                                     abs(horizontal) >= threshold && abs(horizontal) > abs(vertical) ->
@@ -237,6 +236,7 @@ fun DynamicIslandUi(
                                         SwipeDir.Right -> sideHandler(-1)
                                         SwipeDir.Down -> {}
                                     }
+                                }
                                 }
                             }
                         ) { change, distance ->
