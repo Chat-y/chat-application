@@ -31,6 +31,7 @@ import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -273,9 +274,19 @@ fun ChatyEventToastOverlay(
                 }
             }
         }
-        // Dart _buildDynamicIsland -> DynamicIslandOverlayHost(controller: locator<DynamicIslandController>()),
-        // shown only while heads-up is enabled and the island preference is on.
-        if (n != null && eventEnabled(n) && preferences.gbBool("dynamic_island_notifications", false) &&
+        // Audit batch 3 (2026-12-09): only-one-island arbitration (his rule
+        // 2026-11-14: "only the one share all"). When the system overlay island
+        // engine is active, its capsule already floats above the status bar, so
+        // the in-app island host stays unmounted. If the engine has no host
+        // (permissions off), the in-app island remains the fallback.
+        val engineIslandActive by com.example.chat.island.engine.IslandService.active
+            .collectAsState(initial = com.example.chat.island.engine.IslandService.isActive())
+        // Dart _buildDynamicIsland -> DynamicIslandOverlayHost(controller: locator<DynamicIslandController>()).
+        // Audit bug B1 fixed 2026-12-09: the host was mounted only while a toast
+        // (n != null && eventEnabled(n)) was visible, so ongoing call/media islands
+        // vanished with the toast. The host now persists on the island preference
+        // alone; privacy/route suppression still gates it.
+        if (!engineIslandActive && preferences.gbBool("dynamic_island_notifications", false) &&
             preferences.notification.enableGlobalNotifications &&
 // Superseded source retained below per additive-only review rule.
 //             !preferences.universal.disableHeadsUpNotification

@@ -109,6 +109,8 @@ object IslandSettings {
                         is Float -> source.getFloat(key, initial)
                         is Int -> source.getInt(key, initial)
                         is Boolean -> source.getBoolean(key, initial)
+                        // Batch 9 (2026-12-09): String settings (capsule photo URI).
+                        is String -> source.getString(key, initial) ?: initial
                         else -> initial
                     }) as T
                 } catch (_: ClassCastException) { initial }
@@ -118,6 +120,8 @@ object IslandSettings {
                     is Float -> target.putFloat(key, value)
                     is Int -> target.putInt(key, value)
                     is Boolean -> target.putBoolean(key, value)
+                    // Batch 9 (2026-12-09): String settings.
+                    is String -> target.putString(key, value)
                 }
             }
             override fun restore() { state.value = initial }
@@ -132,6 +136,7 @@ object IslandSettings {
     val corner = setting("corner", 1f)
     val animSpeed = setting("speed", 1f)
     val glow = setting("glow", true)
+    val motionStyle = setting("motionStyle", 1) // IslandMotionStyle.Expressive = Chaty's established feel
     val haptics = setting("haptics", true)
     val theme = setting("theme", 0)
     val accentSource = setting("accentSource", 0)
@@ -143,6 +148,34 @@ object IslandSettings {
     val idlePill = setting("idlePill", true)
     val swipeSkip = setting("swipeSkip", true)
     val stickyNotif = setting("stickyNotif", false)
+    // Omni parity (batch 8, 2026-12-09): HeadphoneIcon.from(key), 0 = Automatic.
+    val headphoneIcon = setting("headphoneIcon", 0)
+    // Omni parity (batch 8, 2026-12-09): media sleep timer minutes, 0 = off.
+    val sleepTimerMinutes = setting("sleepTimer", 0)
+    // Omni parity (batch 9, 2026-12-09): capsule photo fill ("" = off).
+    val capsulePhoto = setting("capsulePhoto", "")
+    // Omni parity (batch 9, 2026-12-09): island face (eyes) on the compact capsule.
+    val islandFace = setting("islandFace", false)
+    // Omni parity (batch 9, 2026-12-09): WeatherEffect.from(key), 0 = None.
+    val weatherEffect = setting("weatherFx", 0)
+    // Omni parity (batch 11, 2026-12-09): capsule shape - 0 Capsule (Chaty's
+    // established look), 1 Circle, 2 Rounded. Omni "camouflage/shapes" gallery.
+    val capsuleShape = setting("shape", 0)
+    // Omni parity (batch 12, 2026-12-09): per-event sounds (Omni "Sound" rows).
+    // Master toggle plus one picked tone URI per SoundEvent ("" = system
+    // default notification sound).
+    val islandSounds = setting("sounds", true)
+    // Omni parity (batch 14, 2026-12-09): thumb mode parks the island near the
+    // bottom edge for one-handed reach (overlay positioning).
+    val thumbMode = setting("thumbMode", false)
+    // Omni parity (batch 16, 2026-12-09): tugging - a downward pull on the
+    // compact capsule tracks the finger and morphs open past the threshold.
+    val tugExpand = setting("tugExpand", true)
+    // Omni parity (batch 18, 2026-12-09): long-press action - 0 = Chaty's
+    // established large island, 1 = Omni-style fan menu.
+    val longPressAction = setting("longPress", 0)
+    val soundUris: Map<SoundEvent, MutableStateFlow<String>> =
+        SoundEvent.entries.associateWith { setting("sound_" + it.key, "") }
     val onboarded = setting("onboarded", false)
     val enabled = setting("enabled", true)
     val kindStyles = MutableStateFlow<Map<String, KindStyle>>(emptyMap())

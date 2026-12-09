@@ -383,8 +383,11 @@ private fun Modifier.islandCapsuleGestures(
         }
 }
 
-/** Backdrop blur seam (documented above): the capsule's own blur modifier. */
-private fun Modifier.blurHostBackdrop(): Modifier = this.blur(20.dp)
+/** Backdrop blur seam (documented above): misport fixed 2026-12-09 (audit bug B2).
+ *  Flutter's BackdropFilter blurs what is BEHIND the widget; Modifier.blur blurs the
+ *  widget itself, so the island and its text were blurred on API 31+. The capsule now
+ *  keeps only the 0xF2 black background (the documented below-31 degradation class). */
+private fun Modifier.blurHostBackdrop(): Modifier = this
 
 /** _buildIslandContent dispatch, exact to the Dart switch. */
 @Composable

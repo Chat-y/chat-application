@@ -159,12 +159,18 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
     // Dart main.dart:808-830: the DynamicIslandController is always registered, so the call island is a controller
     // payload (id call_<callId>) while the session is active in island presentation, removed otherwise.
     // The standalone ChatyCallIsland is Dart's `showIsland`, which is false whenever the controller exists.
+    // Audit bug B3 fixed 2026-12-09: autoExpand fired on every recomposition, so the
+    // incoming-call island re-expanded after the user collapsed it. It now fires once
+    // per call id; payload content still refreshes with the session.
+    val autoExpandedCallId = remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.SideEffect {
         val islandCtrl = ServiceLocator.dynamicIslandController
         val cs = service.currentSession
         // isActive excludes incoming by model design, but incoming is still a live
         // call and must expose the approved Answer/Decline island controls.
         if (cs != null && !cs.state.isTerminal && presentation.isInAppIsland) {
+            val shouldAutoExpand = cs.state == CallSessionState.incoming && autoExpandedCallId.value != cs.callId
+            if (shouldAutoExpand) autoExpandedCallId.value = cs.callId
             islandCtrl.postPayload(
                 com.example.chat.ui.island.DynamicIslandPayload(
                     id = "call_${cs.callId}",
@@ -191,9 +197,10 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
                         if (service.currentSession?.state == CallSessionState.incoming) service.declineCall() else service.endCall()
                     } },
                 ),
-                autoExpand = cs.state == CallSessionState.incoming,
+                autoExpand = shouldAutoExpand,
             )
         } else {
+            autoExpandedCallId.value = null
             islandCtrl.removePayloadsWhere { it.id.startsWith("call_") }
         }
     }

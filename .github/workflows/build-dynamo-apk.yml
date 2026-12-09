@@ -1,0 +1,259 @@
+name: Build Dynamo APK
+
+on:
+  push:
+    branches:
+      - dynamo-omni-temp
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Compressed Release APK (dynamo-omni-temp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Firebase google-services.json
+        id: firebase
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+
+          if [ -f app/google-services.json ]; then
+            jq -e '.. | objects | select(.package_name? == "com.logybyte.chaty")' app/google-services.json >/dev/null || {
+              echo "::error::app/google-services.json is invalid JSON or missing package com.logybyte.chaty"
+              rm -f app/google-services.json
+              exit 1
+            }
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Configured Firebase google-services.json for com.logybyte.chaty"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_B64 secret not configured; release APK will build with FCM inactive"
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Set up Rust for MLS native
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mls-native -> target
+
+      - name: Install cargo-ndk and configure ANDROID_NDK_HOME
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
+          NDK_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            echo "::error::Android NDK not found under ANDROID_HOME/ndk"
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Configure release signing keystore
+        env:
+          CHATY_KEYSTORE_B64: ${{ secrets.CHATY_KEYSTORE_B64 }}
+          CHATY_KEYSTORE_PASSWORD: ${{ secrets.CHATY_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p ci/keystore
+          if [ -n "$CHATY_KEYSTORE_B64" ] && [ -n "$CHATY_KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$CHATY_KEYSTORE_B64" | base64 -d > ci/keystore/chaty-release.jks
+            echo "CHATY_KEYSTORE_PASSWORD=$CHATY_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Keystore secrets not set; generating ephemeral CI keystore"
+            rm -f ci/keystore/chaty-release.jks
+            keytool -genkeypair -v \
+              -keystore ci/keystore/chaty-release.jks \
+              -alias chaty \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Chaty CI, O=Chaty, C=US"
+            echo "CHATY_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build compressed release APK
+        run: gradle :app:assembleRelease -PsplitApks=true --no-daemon
+
+      - name: Select APK & Get Metadata
+        id: apk
+        run: |
+          set -euo pipefail
+          APK_PATH="$(find app/build/outputs/apk/release -type f -name '*arm64-v8a*.apk' -print -quit)"
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH="$(find app/build/outputs/apk/release -type f -name '*.apk' -print -quit)"
+          fi
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "::error::No release APK found under app/build/outputs/apk/release"
+            exit 1
+          fi
+
+          VERSION="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+          VERSION="${VERSION:-1.0.0}"
+
+          mkdir -p dist
+          DEST="dist/chaty-dynamo-arm64-v8a-release-${VERSION}-build-${GITHUB_RUN_NUMBER}.apk"
+          cp "$APK_PATH" "$DEST"
+          APK_SIZE="$(stat -c%s "$DEST")"
+          APK_SIZE_MB="$(awk "BEGIN { printf \"%.2f\", $APK_SIZE / 1048576 }")"
+
+          echo "path=$DEST" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
+          echo "Selected compressed APK: $DEST (${APK_SIZE_MB} MB / ${APK_SIZE} bytes)"
+
+      - name: Upload APK to Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaty-dynamo-arm64-v8a-release
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 14
+
+      # Bandi 2026-12-09 (dynamo-omni-temp): Telegram delivery disabled for this
+      # temp branch - he did not ask for a Telegram step. The APK is delivered
+      # from the workflow artifact above via a private Drive link instead.
+      # Original step retained below, commented out.
+      #       - name: Send APK to Telegram
+      #         env:
+      #           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      #           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID || secrets.TELEGRAM_CHAT_ID }}
+      #           APK_PATH: ${{ steps.apk.outputs.path }}
+      #           APK_VERSION: ${{ steps.apk.outputs.version }}
+      #           APK_SIZE: ${{ steps.apk.outputs.size }}
+      #           APK_SIZE_MB: ${{ steps.apk.outputs.size_mb }}
+      #         run: |
+      #           set -euo pipefail
+      #           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHANNEL_ID:-}" ]; then
+      #             echo "::notice::Telegram secrets not configured; skipping Telegram upload"
+      #             exit 0
+      #           fi
+
+      #           RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      #           SHORT_SHA="${GITHUB_SHA::7}"
+      #           BRANCH="${GITHUB_REF#refs/heads/}"
+      #           FCM_STATE="off"
+      #           if [ "${{ steps.firebase.outputs.enabled }}" = "true" ]; then
+      #             FCM_STATE="on"
+      #           fi
+      #           TELEGRAM_SINGLE_FILE_LIMIT=52000000
+      #           UPLOAD_PATH="$APK_PATH"
+      #           CAPTION="📱 Chaty DYNAMO | Release APK (${APK_SIZE_MB} MB, arm64-v8a) | v${APK_VERSION} | Build: ${GITHUB_RUN_NUMBER} | Branch: ${BRANCH} | Commit: ${SHORT_SHA} | FCM: ${FCM_STATE}"
+
+      #           if [ "$APK_SIZE" -gt "$TELEGRAM_SINGLE_FILE_LIMIT" ]; then
+      #             ZIP_PATH="${APK_PATH}.zip"
+      #             zip -j -9 "$ZIP_PATH" "$APK_PATH"
+      #             ZIP_SIZE="$(stat -c%s "$ZIP_PATH")"
+      #             ZIP_SIZE_MB="$(awk "BEGIN { printf \"%.2f\", $ZIP_SIZE / 1048576 }")"
+      #             if [ "$ZIP_SIZE" -le "$TELEGRAM_SINGLE_FILE_LIMIT" ]; then
+      #               UPLOAD_PATH="$ZIP_PATH"
+      #               CAPTION="📱 Chaty DYNAMO | Compressed APK ZIP (${ZIP_SIZE_MB} MB, arm64-v8a) | v${APK_VERSION} | Build: ${GITHUB_RUN_NUMBER} | Commit: ${SHORT_SHA} | FCM: ${FCM_STATE}"
+      #             else
+      #               MSG="📱 Chaty DYNAMO Release APK built (${APK_SIZE_MB} MB, compressed ${ZIP_SIZE_MB} MB — exceeds Telegram 50 MB limit). Download APK directly from GitHub Actions Artifacts: ${RUN_URL}"
+      #               curl --fail --silent --show-error --retry 2 \
+      #                 -d "chat_id=${TELEGRAM_CHANNEL_ID}" \
+      #                 --data-urlencode "text=${MSG}" \
+      #                 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" >/dev/null
+      #               exit 0
+      #             fi
+      #           fi
+
+      #           RESPONSE="$(curl --fail --silent --show-error --retry 3 --retry-all-errors \
+      #             -F "chat_id=${TELEGRAM_CHANNEL_ID}" \
+      #             -F "document=@${UPLOAD_PATH}" \
+      #             -F "caption=${CAPTION}" \
+      #             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument")"
+      #           echo "$RESPONSE" | jq -e '.ok == true' >/dev/null || {
+      #             echo "::error::Telegram upload failed: $RESPONSE"
+      #             exit 1
+      #           }
+      #           echo "Telegram confirmed delivery of ${UPLOAD_PATH}."
+
+      # One-time emulator check approved 2026-11-16. Offline demo only.
+      # Uses the x86_64 release split produced by the existing build step.
+      - name: Enable KVM for one-time emulator smoke test
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[one-time-emulator-2043]')
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: One-time release launch and offline demo login smoke test
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[one-time-emulator-2043]')
+        timeout-minutes: 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -euo pipefail
+            APK="$(find app/build/outputs/apk/release -type f -name '*x86_64*.apk' -print -quit)"
+            test -n "$APK" && test -f "$APK"
+            python3 ci/chat-open-release-probe.py "$APK"
+
+      - name: Upload one-time emulator evidence
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[one-time-emulator-2043]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaty-one-time-emulator-evidence
+          path: chat-open-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Clean up Firebase config file
+        if: always()
+        run: rm -f app/google-services.json
+
+      # Bandi 2026-12-09 (dynamo-omni-temp): failure notify via Telegram disabled too.
+      # Original step retained below, commented out.
+      #       - name: Notify failure on Telegram
+      #         if: failure()
+      #         env:
+      #           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      #           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID || secrets.TELEGRAM_CHAT_ID }}
+      #         run: |
+      #           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHANNEL_ID:-}" ]; then
+      #             exit 0
+      #           fi
+      #           RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      #           curl --fail --silent --show-error --retry 2 \
+      #             -d "chat_id=${TELEGRAM_CHANNEL_ID}" \
+      #             --data-urlencode "text=❌ Chaty Android release build failed (${GITHUB_SHA::7}): ${RUN_URL}" \
+      #             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" >/dev/null || true

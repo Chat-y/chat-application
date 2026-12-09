@@ -32,7 +32,7 @@ sealed interface IslandMode {
         val canReply: Boolean = false, val canMarkRead: Boolean = false) : IslandMode
     data class Charging(val percent: Int, val connected: Boolean = true) : IslandMode
     data class LowBattery(val percent: Int) : IslandMode
-    data class Device(val name: String, val headphones: Boolean) : IslandMode
+    data class Device(val name: String, val headphones: Boolean, val wired: Boolean = false) : IslandMode
     data class Toggle(val kind: ToggleKind, val on: Boolean) : IslandMode
     data class Call(val name: String, val incoming: Boolean, val since: Long,
         val canAnswer: Boolean = false, val canDecline: Boolean = false,
@@ -96,6 +96,41 @@ internal fun sameNotice(a: IslandMode, b: IslandMode): Boolean {
 }
 
 object IslandController {
+    // Omni parity (batch 8, 2026-12-09): notification swell state (1f = normal).
+    private val swell = com.example.chat.island.core.NotificationSwell({ SystemClock.elapsedRealtime() })
+    val swellFactor = kotlinx.coroutines.flow.MutableStateFlow(1f)
+    // Omni parity (batch 8, 2026-12-09): media sleep timer (SleepTimer core).
+    private val sleepTimer = com.example.chat.island.core.SleepTimer({ SystemClock.elapsedRealtime() })
+    val sleepEndsAt = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Media volume multiplier while the sleep timer runs (1f when off). */
+    fun sleepVolumeFactor(): Float = if (sleepEndsAt.value > 0L) sleepTimer.volumeAt() else 1f
+    // Omni parity (batch 12, 2026-12-09): per-event sounds. The overlay
+    // installs the player (it owns a Context); the controller only fires it.
+    var soundSink: ((com.example.chat.island.core.SoundEvent) -> Unit)? = null
+    // Omni parity (batch 15, 2026-12-09): eating animation - a timestamp pulse
+    // fired when the island eats a notification; the overlay plays the gulp.
+    val eatPulse = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    // Omni parity (batch 18, 2026-12-09): fan menu (Omni drawer/fan menu).
+    val fanOpen = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun toggleFan() { fanOpen.value = !fanOpen.value }
+    fun closeFan() { fanOpen.value = false }
+    /** Long-press follows the user's choice: Chaty's established large island
+     *  (default) or the Omni-style fan menu (batch 18). */
+    fun longPress() { if (IslandSettings.longPressAction.value == 1) toggleFan() else large() }
+    // Omni parity (batch 19, 2026-12-09): screen-recording island payload id
+    // (overlay's ScreenRecordingDetector shows/hides it).
+    const val SCREEN_RECORDING_LABEL = "Screen recording"
+    fun endScreenRecording() {
+        val current = display.value
+        if (current is IslandMode.Device && current.name == SCREEN_RECORDING_LABEL) dismiss()
+    }
+    // Omni parity (batch 20, 2026-12-09): time capsule - the last 50 eaten
+    // notifications with timestamps (TimeCapsule core). The history UI is
+    // deferred to the post-CI visual pass; the record is live now.
+    data class CapsuleEntry(val mode: IslandMode.Notification, val at: Long)
+    private val capsule = com.example.chat.island.core.TimeCapsule<CapsuleEntry>(50)
+    val capsuleEntries = kotlinx.coroutines.flow.MutableStateFlow<List<CapsuleEntry>>(emptyList())
+    fun capsuleHistory(): List<CapsuleEntry> = capsule.recent()
     private val dispatcher = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val tasks = mutableMapOf<String, Job>()
     private var context: Context? = null
@@ -224,6 +259,35 @@ object IslandController {
 
     init {
         dispatcher.launch { IslandSettings.autoCollapseSec.collect { scheduleCollapse() } }
+        // Omni parity (batch 8, 2026-12-09): media sleep timer. Setting changes
+        // (re)start or cancel it; the watch pauses the media session on expiry,
+        // matching Omni's "music fades out and stops" (the volume fade lives in
+        // IslandOverlay, which owns the AudioManager).
+        dispatcher.launch {
+            IslandSettings.sleepTimerMinutes.collect { min ->
+                if (min <= 0) {
+                    sleepTimer.cancel()
+                    sleepEndsAt.value = 0L
+                } else {
+                    sleepEndsAt.value = sleepTimer.start(min)
+                }
+            }
+        }
+        dispatcher.launch {
+            while (true) {
+                delay(1000)
+                if (sleepEndsAt.value > 0L && sleepTimer.expiredAt()) {
+                    sleepTimer.cancel()
+                    sleepEndsAt.value = 0L
+                    IslandSettings.sleepTimerMinutes.value = 0
+                    val controller = media
+                    if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING ||
+                        controller?.playbackState?.state == PlaybackState.STATE_BUFFERING) {
+                        controller.transportControls.pause()
+                    }
+                }
+            }
+        }
     }
 
     fun setPrivacySuppressed(suppressed: Boolean) {
@@ -284,6 +348,27 @@ object IslandController {
         open: PendingIntent? = null, pkg: String? = null, reply: Notification.Action? = null,
         markRead: PendingIntent? = null, key: String? = null, displayReceipt: Long? = null) {
         if (call != null) return
+        // Omni parity (batch 8, 2026-12-09, "gets full as it eats"): each eaten
+        // notification swells the capsule one step (cap 4, resets on tap or after
+        // 20 idle minutes). The pure core is unit-tested in IslandEffectsTest.
+        if (m is IslandMode.Notification) swellFactor.value = swell.run { eat(); widthFactor() }
+        if (m is IslandMode.Notification) eatPulse.value = SystemClock.elapsedRealtime()
+        // Omni parity (batch 20): every eaten notification lands in the time capsule.
+        if (m is IslandMode.Notification) {
+            capsule.record(CapsuleEntry(m, System.currentTimeMillis()))
+            capsuleEntries.value = capsule.recent()
+        }
+        // Omni parity (batch 12, 2026-12-09): per-event sound for this flash.
+        soundSink?.let { sink ->
+            when (m) {
+                is IslandMode.Notification -> sink(com.example.chat.island.core.SoundEvent.Notification)
+                is IslandMode.Charging -> sink(if (m.connected) com.example.chat.island.core.SoundEvent.Charging else com.example.chat.island.core.SoundEvent.Unplugged)
+                is IslandMode.LowBattery -> sink(com.example.chat.island.core.SoundEvent.LowBattery)
+                is IslandMode.Call -> sink(com.example.chat.island.core.SoundEvent.Call)
+                is IslandMode.Timer -> sink(com.example.chat.island.core.SoundEvent.Timer)
+                else -> Unit
+            }
+        }
         val duration = if (level == IslandLevel.Banner) IslandSettings.kindDurationMs(m) ?: durationMs else durationMs
         val next = Notice(m, duration, level, Source(open, pkg), reply, markRead, key,
             persistent = IslandSettings.stickyNotif.value && m is IslandMode.Notification && pkg != null,
@@ -311,6 +396,10 @@ object IslandController {
 
     fun toggle() {
         if (editor.value || privacy.value) return
+        // Batch 18 (2026-12-09): a tap while the fan menu is open closes it.
+        if (fanOpen.value) { fanOpen.value = false; return }
+        // Omni parity (batch 8): tapping the island returns the swell to normal.
+        swell.tap(); swellFactor.value = 1f
         when (expansion.value) {
             IslandLevel.Compact -> setLevel(IslandLevel.Expanded)
             IslandLevel.Banner -> {

@@ -19,8 +19,13 @@ import android.os.PowerManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,6 +60,16 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
         val tree = WindowTree()
         val content = ComposeView(host)
         val signals = SystemSignals(host) { position() }
+        // Omni parity (batch 19, 2026-12-09): screen-recording detection
+        // (API 35+, reflective; see ScreenRecordingDetector).
+        val screenRecording = ScreenRecordingDetector(host) { active ->
+            if (active) {
+                IslandController.flash(IslandMode.Device(IslandController.SCREEN_RECORDING_LABEL, false),
+                    durationMs = 8 * 60 * 60 * 1000L, level = IslandLevel.Compact)
+            } else {
+                IslandController.endScreenRecording()
+            }
+        }
         val layout = WindowManager.LayoutParams().apply {
             width = WindowManager.LayoutParams.WRAP_CONTENT
             height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -86,9 +101,15 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
             }
             content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
             signals.start()
+            // Omni parity (batch 19): screen-recording detection starts here.
+            screenRecording.start()
+            // Omni parity (batch 12, 2026-12-09): the overlay owns the Context,
+            // so it installs the per-event sound player on the controller.
+            val soundPlayer = IslandSoundPlayer(host)
+            IslandController.soundSink = { event -> soundPlayer.play(event) }
             windows.addView(content, layout)
             lifetime.launch {
-                combine(IslandSettings.offsetX, IslandSettings.offsetY) { x, y -> x to y }.collect { position() }
+                combine(IslandSettings.offsetX, IslandSettings.offsetY, IslandSettings.thumbMode) { x, y, _ -> x to y }.collect { position() }
             }
             lifetime.launch {
                 IslandController.privacySuppressed.collect { privateContent ->
@@ -115,8 +136,51 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
             @Suppress("DEPRECATION")
             val screenWidth = if (Build.VERSION.SDK_INT >= 30) windows.currentWindowMetrics.bounds.width()
                 else host.resources.displayMetrics.widthPixels
-            val left = (screenWidth - content.width) / 2 + (IslandSettings.offsetX.value * pixels).toInt()
-            val top = (IslandSettings.offsetY.value * pixels).toInt()
+            // Batch 4 (2026-12-09): camera-cutout-aware anchoring for the overlay island
+            // (audit gap: CutoutAnchorResolver existed only in the in-app stack). The
+            // pure resolver is reused with dp inputs; the island vertically centres on
+            // the punch-hole/notch and, on corner-cutout hardware, hugs the cutout side.
+            // Without a cutout the legacy behaviour (user offsetY from the top) is kept.
+            var left = (screenWidth - content.width) / 2 + (IslandSettings.offsetX.value * pixels).toInt()
+            var top = (IslandSettings.offsetY.value * pixels).toInt()
+            val insets = content.rootWindowInsets
+            val cutout = if (Build.VERSION.SDK_INT >= 28) insets?.displayCutout else null
+            if (cutout != null && cutout.boundingRects.isNotEmpty()) {
+                val statusTopPx = if (Build.VERSION.SDK_INT >= 30)
+                    insets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+                    else cutout.safeInsetTop
+                val rectsDp = cutout.boundingRects.map {
+                    doubleArrayOf(it.left / pixels.toDouble(), it.top / pixels.toDouble(),
+                        it.right / pixels.toDouble(), it.bottom / pixels.toDouble())
+                }
+                val anchor = com.example.chat.ui.island.CutoutAnchorResolver.resolve(
+                    com.example.chat.ui.island.CutoutAnchorInput(
+                        viewPaddingTop = statusTopPx / pixels.toDouble(),
+                        paddingTop = statusTopPx / pixels.toDouble(),
+                        screenWidth = screenWidth / pixels.toDouble(),
+                        cutoutBounds = rectsDp,
+                    ),
+                )
+                if (anchor.hasCutout) {
+                    // Default offsetY (10dp) lands exactly on the resolver anchor; user
+                    // tuning shifts from there, preserving the existing tuning range.
+                    top = ((anchor.topOffset + IslandSettings.offsetY.value - 10f) * pixels).toInt()
+                    if (anchor.alignment != com.example.chat.ui.island.CutoutAlignment.topCenter) {
+                        val rect = cutout.boundingRects.first()
+                        val centerX = (rect.left + rect.right) / 2
+                        left = centerX - content.width / 2 + (IslandSettings.offsetX.value * pixels).toInt()
+                    }
+                }
+            }
+            // Omni parity (batch 14, 2026-12-09): thumb mode parks the island
+            // near the bottom edge for one-handed reach (offsetY becomes the
+            // bottom margin). Cutout anchoring is skipped in this mode.
+            if (IslandSettings.thumbMode.value) {
+                @Suppress("DEPRECATION")
+                val screenHeight = if (Build.VERSION.SDK_INT >= 30) windows.currentWindowMetrics.bounds.height()
+                    else host.resources.displayMetrics.heightPixels
+                top = (screenHeight - content.height - (IslandSettings.offsetY.value * pixels).toInt()).coerceAtLeast(0)
+            }
             if (layout.x == left && layout.y == top) return
             layout.x = left
             layout.y = top
@@ -130,6 +194,8 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
         fun close() {
             lifetime.cancel()
             signals.close()
+            screenRecording.stop()
+            if (IslandController.soundSink != null) IslandController.soundSink = null
             try { if (content.isAttachedToWindow) windows.removeViewImmediate(content) } catch (_: Exception) {}
             content.disposeComposition()
             tree.close()
@@ -177,6 +243,46 @@ private fun OverlayContent() {
     val level by IslandController.level.collectAsState()
     val scale by IslandSettings.scale.collectAsState()
     val width by IslandSettings.widthScale.collectAsState()
+    // Omni parity (batch 8, 2026-12-09): notification swell multiplies the
+    // compact capsule width (NotificationSwell core, IslandController.swellFactor).
+    val swell by IslandController.swellFactor.collectAsState()
+    // Smooth the swell change (Omni "swells a bit"): a light spring, instant
+    // under reduced motion.
+    val swellAnim by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = swell,
+        animationSpec = if (reduceMotionIsland) androidx.compose.animation.core.snap()
+            else androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f),
+        label = "islandSwell",
+    )
+    // Omni parity (batch 15, 2026-12-09): eating animation - a quick gulp
+    // (scale overshoot and settle) when the island eats a notification.
+    val eatPulse by IslandController.eatPulse.collectAsState()
+    val eatScale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(eatPulse) {
+        if (eatPulse <= 0L || reduceMotionIsland) return@LaunchedEffect
+        eatScale.snapTo(1f)
+        eatScale.animateTo(1.12f, androidx.compose.animation.core.tween(110))
+        eatScale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 300f))
+    }
+    // Omni parity (batch 8, 2026-12-09): sleep timer fades media volume to zero
+    // and restores the original volume afterwards (Omni: "volume returns to
+    // normal"). The pause on expiry happens in IslandController's watch.
+    val sleepEndsAt by IslandController.sleepEndsAt.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(sleepEndsAt) {
+        if (sleepEndsAt <= 0L) return@LaunchedEffect
+        val am = view.context.getSystemService(AudioManager::class.java) ?: return@LaunchedEffect
+        val original = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        try {
+            while (true) {
+                val factor = IslandController.sleepVolumeFactor()
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, (original * factor).toInt(), 0)
+                if (factor <= 0f) break
+                kotlinx.coroutines.delay(500)
+            }
+        } finally {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
+        }
+    }
     val height by IslandSettings.heightScale.collectAsState()
     val corner by IslandSettings.corner.collectAsState()
     val speed by IslandSettings.animSpeed.collectAsState()
@@ -187,6 +293,9 @@ private fun OverlayContent() {
     val editor by IslandController.replying.collectAsState()
     val waiting by IslandController.queued.collectAsState()
     val music by IslandController.secondary.collectAsState()
+    // Omni parity (batch 18, 2026-12-09): fan menu state.
+    val fanOpen by IslandController.fanOpen.collectAsState()
+    Box {
     androidx.compose.animation.AnimatedVisibility(
         visible = islandVisible,
         enter = if (reduceMotionIsland) androidx.compose.animation.EnterTransition.None
@@ -196,7 +305,10 @@ private fun OverlayContent() {
             else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) +
             androidx.compose.animation.scaleOut(targetScale = .8f, animationSpec = androidx.compose.animation.core.tween(160)),
     ) {
-    DynamicIslandUi(modifier = Modifier.drawWithContent {
+    DynamicIslandUi(modifier = Modifier.graphicsLayer {
+        scaleX = eatScale.value
+        scaleY = eatScale.value
+    }.drawWithContent {
         drawContent()
         // Posting runs after this draw pass. Revalidate at callback time: a
         // privacy/settings/call transition may have replaced the payload.
@@ -214,9 +326,11 @@ private fun OverlayContent() {
         }
     // Previous implementation retained:
     // }, mode = mode, level = level, scale = scale, widthScale = width, heightScale = height,
-    }, mode = if (islandVisible) mode else lastLive.value, level = level, scale = scale, widthScale = width, heightScale = height,
+    }, mode = if (islandVisible) mode else lastLive.value, level = level, scale = scale, widthScale = width * swellAnim, heightScale = height,
         cornerFactor = corner, animSpeed = speed, glow = glow, haptics = haptics,
-        onClick = { IslandController.toggle() }, onLongPress = { IslandController.large() },
+        onClick = { IslandController.toggle() }, onLongPress = { IslandController.longPress() },
+        // Omni parity (batch 16, 2026-12-09): tugging morphs the island open.
+        onTug = { IslandController.large() },
         onDismiss = { IslandController.dismiss() }, onOpenNotification = { IslandController.openNotification() }, onPrev = { IslandController.prev() },
         onNext = { IslandController.next() }, onPlayPause = { IslandController.playPause() },
         onSeek = { IslandController.seekTo(it) }, onAnswer = { IslandController.answerCall() },
@@ -226,6 +340,17 @@ private fun OverlayContent() {
         onCancelReply = { IslandController.cancelReply() }, replying = editor,
         secondary = music, queued = waiting, onOpenMedia = { IslandController.openMedia() },
         onSwipe = { IslandController.swipe(it) }, appAccent = if (appAccent) Color(seed) else null)
+    }
+    // Omni parity (batch 18, 2026-12-09): the fan menu hangs under the capsule.
+    if (fanOpen) {
+        IslandFanMenu(
+            onExpand = { IslandController.closeFan(); IslandController.large() },
+            onPlayPause = { IslandController.closeFan(); IslandController.playPause() },
+            onNext = { IslandController.closeFan(); IslandController.next() },
+            onDismiss = { IslandController.closeFan(); IslandController.dismiss() },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+        )
+    }
     }
 }
 
@@ -327,7 +452,9 @@ private class SystemSignals(private val context: Context, private val configurat
                 if (percentage >= 0) emit(Trigger.Charging, IslandMode.Charging(percentage, intent.action == Intent.ACTION_POWER_CONNECTED))
             }
             Intent.ACTION_HEADSET_PLUG -> if (intent.getIntExtra("state", 0) == 1 && !intent.getBooleanExtra("initial", false)) {
-                emit(Trigger.Devices, IslandMode.Device(intent.getStringExtra("name") ?: "Wired headphones", true), 3000)
+                // Batch 17 (2026-12-09): wired flag feeds the HeadphoneIcon
+                // automatic rule (Omni: wired -> headband).
+                emit(Trigger.Devices, IslandMode.Device(intent.getStringExtra("name") ?: "Wired headphones", true, wired = true), 3000)
             }
             BluetoothDevice.ACTION_ACL_CONNECTED -> if (IslandSettings.isOn(Trigger.Devices) && !IslandController.privacySuppressed.value) bluetooth(intent)
             AudioManager.RINGER_MODE_CHANGED_ACTION -> {

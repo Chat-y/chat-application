@@ -1,5 +1,12 @@
 package com.example.chat.ui.island
 
+// REMOVED DUPLICATE (2026-12-09, Omni island consolidation, Bandi-approved):
+// IslandTokens (port of chaty_island_tokens.dart) was never referenced: the engine island uses island/ui/theme tokens and the in-app host computes dimensions in DynamicIslandOverlayHost. Unused duplicate token definition.
+// Verified zero references across main, unit-test and androidTest sources.
+// Retained as comments per the additive-only rule; delete for real once
+// Bandi confirms. Everything below is the original file, unchanged.
+/*
+
 import androidx.compose.ui.graphics.Color
 
 /** Exact port of lib/ui/core/design_system/chaty_island_tokens.dart.
@@ -43,3 +50,5 @@ object IslandTokens {
     const val collapseStiffness = 520.0
     const val collapseDamping = 0.90
 }
+
+*/

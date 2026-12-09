@@ -471,6 +471,55 @@ object SettingsRegistry {
             ),
             ),
         ),
+        // Omni redesign batch 3 (2026-12-09): the island settings existed (root row ->
+        // DynamicIslandHostScreen) but were absent from search. Data-only entries below;
+        // they navigate to the existing island settings screen.
+        SettingsCluster(
+            id = "cluster_dynamic_island", title = "Dynamic Island", description = "Floating island for notifications, music, calls, timers and more",
+            category = SettingsCategory.notifications,
+            settings = listOf(
+            SettingDefinition(
+                id = "island_enable", title = "Dynamic Island", description = "Show the floating island for notifications, media, calls and timers",
+                category = SettingsCategory.notifications, subcategory = "Dynamic Island",
+                controlType = SettingControlType.toggle,
+                iconName = "widgets",
+                searchKeywords = listOf("dynamic island", "island", "floating island", "notification pill", "island notifications"),
+                canonicalRoute = "/settings/dynamic_island", defaultValue = true,
+            ),
+            SettingDefinition(
+                id = "island_appearance", title = "Island Appearance", description = "Island size, position, corner, theme, accent and background",
+                category = SettingsCategory.notifications, subcategory = "Dynamic Island",
+                controlType = SettingControlType.navigationLink,
+                iconName = "palette_outlined",
+                searchKeywords = listOf("island appearance", "island position", "island size", "island color", "island theme", "camera hole"),
+                canonicalRoute = "/settings/dynamic_island", defaultValue = null,
+            ),
+            SettingDefinition(
+                id = "island_animation", title = "Island Animation", description = "Motion style, animation speed and auto-collapse delay",
+                category = SettingsCategory.notifications, subcategory = "Dynamic Island",
+                controlType = SettingControlType.navigationLink,
+                iconName = "animation_rounded",
+                searchKeywords = listOf("island animation", "island motion", "island speed", "spring", "auto collapse"),
+                canonicalRoute = "/settings/dynamic_island", defaultValue = null,
+            ),
+            SettingDefinition(
+                id = "island_media", title = "Island Media Player", description = "Album artwork, playback controls and progress on the island",
+                category = SettingsCategory.notifications, subcategory = "Dynamic Island",
+                controlType = SettingControlType.navigationLink,
+                iconName = "music_note_rounded",
+                searchKeywords = listOf("island media", "island music", "album art", "music island", "now playing"),
+                canonicalRoute = "/settings/dynamic_island", defaultValue = null,
+            ),
+            SettingDefinition(
+                id = "island_gestures", title = "Island Gestures", description = "Tap, long press and swipe actions for the island",
+                category = SettingsCategory.notifications, subcategory = "Dynamic Island",
+                controlType = SettingControlType.navigationLink,
+                iconName = "touch_app_rounded",
+                searchKeywords = listOf("island gestures", "island swipe", "swipe action", "long press island"),
+                canonicalRoute = "/settings/dynamic_island", defaultValue = null,
+            ),
+            ),
+        ),
     ) + settingsSearchExpansionClusters + conversationVisualSearchClusters
 
     val allSettings: List<SettingDefinition> get() = clusters.flatMap { it.settings }

@@ -1,5 +1,12 @@
 package com.example.chat.ui.calls
 
+// REMOVED DUPLICATE (2026-12-09, Omni island consolidation, Bandi-approved):
+// ChatyCallIsland is Dart showIsland, which is false whenever the DynamicIslandController exists (always). The standalone call island was never invoked; calls route through the controller payload path (GlobalCallHost) or the engine island.
+// Verified zero references across main, unit-test and androidTest sources.
+// Retained as comments per the additive-only rule; delete for real once
+// Bandi confirms. Everything below is the original file, unchanged.
+/*
+
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -110,3 +117,5 @@ fun ChatyCallIsland(
         }
     }
 }
+
+*/

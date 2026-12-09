@@ -104,6 +104,8 @@ class DynamicIslandController(
 
     private var collapseTimer: IslandTimerHandle? = null
     private var dismissTimer: IslandTimerHandle? = null
+    /** Payload ids the user dismissed, with the title at dismissal time (audit B5). */
+    private val dismissedContent = mutableMapOf<String, String>()
     private var _isPinned = false
     val isPinned: Boolean get() = _isPinned
 
@@ -150,6 +152,14 @@ class DynamicIslandController(
 
     /** Posts or updates a payload in the priority queue. */
     fun postPayload(payload: DynamicIslandPayload, autoExpand: Boolean = true) {
+        // Audit bug B5 fixed 2026-12-09: a payload the user dismissed stays dismissed
+        // while its content identity is unchanged (e.g. per-second media progress
+        // re-posts). Genuinely new content (new track, new caller) posts normally.
+        val dismissedTitle = dismissedContent[payload.id]
+        if (dismissedTitle != null) {
+            if (dismissedTitle == payload.title) return
+            dismissedContent.remove(payload.id)
+        }
         val existingIndex = _queue.indexOfFirst { it.id == payload.id }
         if (existingIndex >= 0) {
             _queue[existingIndex] = payload
@@ -178,6 +188,7 @@ class DynamicIslandController(
 
     /** Removes a payload by its ID. */
     fun removePayload(id: String) {
+        dismissedContent.remove(id)
         _queue.removeAll { it.id == id }
         reconcileStateAfterRemoval()
         notifyListeners()
@@ -185,6 +196,8 @@ class DynamicIslandController(
 
     /** Removes all payloads matching a predicate. */
     fun removePayloadsWhere(test: (DynamicIslandPayload) -> Boolean) {
+        val dismissed = _queue.filter(test).map { it.id }
+        dismissed.forEach { dismissedContent.remove(it) }
         _queue.removeAll(test)
         reconcileStateAfterRemoval()
         notifyListeners()
@@ -192,6 +205,7 @@ class DynamicIslandController(
 
     /** Clears all payloads and transitions to idle. */
     fun clearAll() {
+        dismissedContent.clear()
         _queue.clear()
         _mode = IslandMode.idle
         cancelTimers()
@@ -282,6 +296,7 @@ class DynamicIslandController(
         if (_queue.isNotEmpty()) {
             val indexToRemove = if (_carouselIndex < _queue.size) _carouselIndex else 0
             val removed = _queue.removeAt(indexToRemove)
+            dismissedContent[removed.id] = removed.title
             removed.onDismiss?.invoke()
             if (_carouselIndex >= _queue.size && _queue.isNotEmpty()) {
                 _carouselIndex = _queue.size - 1
@@ -408,8 +423,12 @@ class DynamicIslandController(
         }
         dismissTimer = timerScheduler.schedule(COMPACT_IDLE_TIMEOUT_MS) {
             if (_queue.isNotEmpty() && !_queue.first().isOngoingActivity) {
-                _queue.clear()
-                _mode = IslandMode.idle
+                // Audit bug B8 fixed 2026-12-09: only transient payloads expire; an
+                // ongoing call/media payload deeper in the queue must survive.
+                _queue.removeAll { !it.isOngoingActivity }
+                if (_queue.isEmpty()) {
+                    _mode = IslandMode.idle
+                }
                 notifyListeners()
             }
         }

@@ -2027,6 +2027,7 @@ fun AppRoot() {
                                     "/settings/templates" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.TemplateStudio)
                                     "/settings/notifications" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.Notifications)
                                     "/settings/notifications/toasts" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.ToastNotifications)
+                                    "/settings/dynamic_island" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.DynamicIsland)
                                     "/settings/calls" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.Calls)
                                     "/settings/storage" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.StorageMedia)
                                     "/settings/effects" -> settingsNavigate(com.example.chat.ui.settings.SettingsDestination.Effects)

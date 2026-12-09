@@ -54,6 +54,11 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
     private var players = emptyList<MediaController>()
     private val registration get() = ComponentName(this, DynamicIslandNotificationListener::class.java)
     private val fingerprints = linkedMapOf<String, Int>()
+    // Batch 4 (2026-12-09): per-app+title flash cooldown (SmartIsland anti-spam
+    // pattern), pure core extracted in batch 5 for JVM tests. A chatty app
+    // re-posting the same title cannot flash the island more than once per
+    // window; fingerprint dedup below only catches identical reposts.
+    private val flashCooldown = com.example.chat.island.core.FlashCooldown(FLASH_COOLDOWN_MS) { SystemClock.elapsedRealtime() }
     private val timerSamples = mutableMapOf<String, Pair<Int, Long>>()
     private val callKeys = mutableSetOf<String>()
     private val settings get() = getSharedPreferences("chaty_dynamic_island", MODE_PRIVATE)
@@ -298,6 +303,8 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         if (fingerprints[item.key] == signature) return
         fingerprints[item.key] = signature
         while (fingerprints.size > 256) fingerprints.remove(fingerprints.keys.first())
+        val spamKey = item.packageName + '|' + title
+        if (!flashCooldown.allow(spamKey)) return
         val actions = value.actions.orEmpty()
         val reply = actions.firstOrNull { action -> action.remoteInputs.orEmpty().any { it.allowFreeFormInput } }
         val read = actions.firstOrNull { action ->
@@ -437,6 +444,7 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        private const val FLASH_COOLDOWN_MS = 30_000L
         private fun prefs(context: Context) = context.getSharedPreferences("chaty_dynamic_island", Context.MODE_PRIVATE)
         fun isEnabled(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
         fun isHideSystemNotificationsEnabled(context: Context): Boolean = prefs(context).getBoolean("hide_system_notifications", false)

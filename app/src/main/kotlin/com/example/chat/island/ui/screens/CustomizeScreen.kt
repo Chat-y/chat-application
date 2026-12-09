@@ -79,6 +79,8 @@ fun CustomizeScreen() {
         AnimationSection()
         PositionSection()
         BehaviorSection()
+        EffectsSection()
+        SoundsSection()
         SwipeSection()
         AccentSection()
         BackgroundSection()
@@ -165,6 +167,21 @@ private fun ShapeSection() {
 
     SectionCard(stringResource(R.string.customize_shape_title)) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Omni parity (batch 11, 2026-12-09): Omni "shapes" gallery choices.
+            PresetButton(stringResource(R.string.shape_capsule)) {
+                IslandSettings.capsuleShape.value = 0
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.shape_circle)) {
+                IslandSettings.capsuleShape.value = 1
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.shape_rounded)) {
+                IslandSettings.capsuleShape.value = 2
+                IslandSettings.save()
+            }
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PresetButton(stringResource(R.string.customize_preset_small)) {
                 IslandSettings.scale.value = 0.8f
                 IslandSettings.widthScale.value = 0.85f
@@ -214,6 +231,142 @@ private fun ShapeSection() {
             value = corner,
             range = 0.2f..1f,
         ) { IslandSettings.corner.value = it }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun EffectsSection() {
+    // Omni parity (batch 9, 2026-12-09): island face, weather effects, capsule
+    // photo fill (cores: Blink, WeatherEffect; renderers: IslandDecorations.kt).
+    val islandFace by IslandSettings.islandFace.collectAsState()
+    val weatherFx by IslandSettings.weatherEffect.collectAsState()
+    val capsulePhoto by IslandSettings.capsulePhoto.collectAsState()
+    val context = LocalContext.current
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            // Keep read access to the picked image across reboots.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            IslandSettings.capsulePhoto.value = uri.toString()
+        }
+        IslandSettings.save()
+    }
+
+    SectionCard(stringResource(R.string.customize_effects_title)) {
+        ToggleRow(
+            label = stringResource(R.string.customize_island_face),
+            checked = islandFace,
+        ) { IslandSettings.islandFace.value = it }
+        Text(
+            stringResource(R.string.customize_weather) + " (" + when (com.example.chat.island.core.WeatherEffect.from(weatherFx)) {
+                com.example.chat.island.core.WeatherEffect.None -> stringResource(R.string.weather_none)
+                com.example.chat.island.core.WeatherEffect.Rain -> stringResource(R.string.weather_rain)
+                com.example.chat.island.core.WeatherEffect.Lightning -> stringResource(R.string.weather_lightning)
+                com.example.chat.island.core.WeatherEffect.Snow -> stringResource(R.string.weather_snow)
+                com.example.chat.island.core.WeatherEffect.Sun -> stringResource(R.string.weather_sun)
+            } + ")",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PresetButton(stringResource(R.string.weather_none)) {
+                IslandSettings.weatherEffect.value = com.example.chat.island.core.WeatherEffect.None.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.weather_rain)) {
+                IslandSettings.weatherEffect.value = com.example.chat.island.core.WeatherEffect.Rain.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.weather_lightning)) {
+                IslandSettings.weatherEffect.value = com.example.chat.island.core.WeatherEffect.Lightning.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.weather_snow)) {
+                IslandSettings.weatherEffect.value = com.example.chat.island.core.WeatherEffect.Snow.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.weather_sun)) {
+                IslandSettings.weatherEffect.value = com.example.chat.island.core.WeatherEffect.Sun.key
+                IslandSettings.save()
+            }
+        }
+        Text(
+            stringResource(R.string.customize_photo_fill) + " (" +
+                (if (capsulePhoto.isEmpty()) stringResource(R.string.weather_none) else stringResource(R.string.customize_photo_set)) + ")",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PresetButton(stringResource(R.string.customize_photo_choose)) {
+                pickPhoto.launch(arrayOf("image/*"))
+            }
+            PresetButton(stringResource(R.string.customize_photo_clear)) {
+                IslandSettings.capsulePhoto.value = ""
+                IslandSettings.save()
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Sounds
+
+/** Omni parity (batch 12, 2026-12-09): per-event sounds (Omni "Sound" rows). */
+@Composable
+private fun SoundsSection() {
+    val sounds by IslandSettings.islandSounds.collectAsState()
+    SectionCard(stringResource(R.string.customize_sounds_title)) {
+        ToggleRow(
+            label = stringResource(R.string.customize_sounds_enabled),
+            checked = sounds,
+        ) { IslandSettings.islandSounds.value = it }
+        for (event in com.example.chat.island.core.SoundEvent.entries) {
+            SoundRow(event)
+        }
+    }
+}
+
+@Composable
+private fun SoundRow(event: com.example.chat.island.core.SoundEvent) {
+    val flow = IslandSettings.soundUris[event] ?: return
+    val picked by flow.collectAsState()
+    val label = stringResource(when (event) {
+        com.example.chat.island.core.SoundEvent.Notification -> R.string.sound_notification
+        com.example.chat.island.core.SoundEvent.Charging -> R.string.sound_charging
+        com.example.chat.island.core.SoundEvent.Unplugged -> R.string.sound_unplugged
+        com.example.chat.island.core.SoundEvent.Call -> R.string.sound_call
+        com.example.chat.island.core.SoundEvent.Timer -> R.string.sound_timer
+        com.example.chat.island.core.SoundEvent.LowBattery -> R.string.sound_lowbattery
+    })
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri: android.net.Uri? = if (Build.VERSION.SDK_INT >= 33) {
+            result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        flow.value = uri?.toString() ?: ""
+        IslandSettings.save()
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(
+            if (picked.isEmpty()) stringResource(R.string.sound_default) else stringResource(R.string.sound_custom),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(onClick = {
+            val intent = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_NOTIFICATION)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, label)
+            if (picked.isNotEmpty()) {
+                intent.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, android.net.Uri.parse(picked))
+            }
+            picker.launch(intent)
+        }) { Text(stringResource(R.string.customize_choose)) }
     }
 }
 
@@ -290,11 +443,54 @@ private fun PositionSection() {
             range = 0f..300f,
             format = { stringResource(R.string.customize_dp_value, it.roundToInt()) },
         ) { IslandSettings.offsetY.value = it }
+        // Omni parity (batch 14, 2026-12-09): thumb mode (bottom reach).
+        val thumbMode by IslandSettings.thumbMode.collectAsState()
+        ToggleRow(
+            label = stringResource(R.string.customize_thumb_mode),
+            checked = thumbMode,
+        ) { IslandSettings.thumbMode.value = it }
+        // Omni parity (batch 16, 2026-12-09): tugging.
+        val tugExpand by IslandSettings.tugExpand.collectAsState()
+        ToggleRow(
+            label = stringResource(R.string.customize_tug_expand),
+            checked = tugExpand,
+        ) { IslandSettings.tugExpand.value = it }
+        // Omni parity (batch 18, 2026-12-09): long-press action choice.
+        val longPress by IslandSettings.longPressAction.collectAsState()
+        Text(
+            stringResource(R.string.customize_long_press) + " (" +
+                stringResource(if (longPress == 1) R.string.longpress_fan else R.string.longpress_large) + ")",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PresetButton(stringResource(R.string.longpress_large)) {
+                IslandSettings.longPressAction.value = 0
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.longpress_fan)) {
+                IslandSettings.longPressAction.value = 1
+                IslandSettings.save()
+            }
+        }
+        // Omni parity (batch 21, 2026-12-09): reminder - pick minutes, the
+        // countdown island starts (Chaty's established Timer mode).
+        Text(
+            stringResource(R.string.customize_reminder),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (minutes in listOf(5, 10, 15, 30, 60)) {
+                PresetButton(stringResource(R.string.customize_minutes_value, minutes)) {
+                    com.example.chat.island.engine.IslandController.startTimer(minutes * 60)
+                }
+            }
+        }
     }
 }
 
 // ---------------------------------------------------------------- Behavior
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun BehaviorSection() {
     val autoCollapseSec by IslandSettings.autoCollapseSec.collectAsState()
@@ -302,6 +498,9 @@ private fun BehaviorSection() {
     val stickyNotif by IslandSettings.stickyNotif.collectAsState()
     val islandAppAccent by IslandSettings.islandAppAccent.collectAsState()
     val swipeSkip by IslandSettings.swipeSkip.collectAsState()
+    // Omni parity (batch 8, 2026-12-09): sleep timer + headphone icon choice.
+    val sleepTimer by IslandSettings.sleepTimerMinutes.collectAsState()
+    val headphoneIcon by IslandSettings.headphoneIcon.collectAsState()
 
     SectionCard(stringResource(R.string.customize_behavior_title)) {
         FlowSlider(
@@ -333,6 +532,56 @@ private fun BehaviorSection() {
             label = stringResource(R.string.customize_swipe_skip),
             checked = swipeSkip,
         ) { IslandSettings.swipeSkip.value = it }
+        // Omni parity (batch 8, 2026-12-09): fades music out and pauses it after
+        // the chosen minutes (SleepTimer core, IslandController sleep timer).
+        FlowSlider(
+            label = stringResource(R.string.customize_sleep_timer),
+            value = sleepTimer.toFloat(),
+            range = 0f..120f,
+            format = {
+                val min = it.roundToInt()
+                if (min == 0) {
+                    stringResource(R.string.customize_sleep_timer_off)
+                } else {
+                    stringResource(R.string.customize_minutes_value, min)
+                }
+            },
+        ) { IslandSettings.sleepTimerMinutes.value = it.roundToInt() }
+        // Omni parity (batch 8, 2026-12-09): icon for the headphone island
+        // (HeadphoneIcon core). Omni list order: Automatic, In-ear, Headband,
+        // Over-ear, Neckband.
+        Text(
+            stringResource(R.string.customize_headphone_icon) + " (" + when (com.example.chat.island.core.HeadphoneIcon.from(headphoneIcon)) {
+                com.example.chat.island.core.HeadphoneIcon.Automatic -> stringResource(R.string.customize_headphone_auto)
+                com.example.chat.island.core.HeadphoneIcon.InEar -> stringResource(R.string.customize_headphone_inear)
+                com.example.chat.island.core.HeadphoneIcon.Headband -> stringResource(R.string.customize_headphone_headband)
+                com.example.chat.island.core.HeadphoneIcon.OverEar -> stringResource(R.string.customize_headphone_overear)
+                com.example.chat.island.core.HeadphoneIcon.Neckband -> stringResource(R.string.customize_headphone_neckband)
+            } + ")",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PresetButton(stringResource(R.string.customize_headphone_auto)) {
+                IslandSettings.headphoneIcon.value = com.example.chat.island.core.HeadphoneIcon.Automatic.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.customize_headphone_inear)) {
+                IslandSettings.headphoneIcon.value = com.example.chat.island.core.HeadphoneIcon.InEar.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.customize_headphone_headband)) {
+                IslandSettings.headphoneIcon.value = com.example.chat.island.core.HeadphoneIcon.Headband.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.customize_headphone_overear)) {
+                IslandSettings.headphoneIcon.value = com.example.chat.island.core.HeadphoneIcon.OverEar.key
+                IslandSettings.save()
+            }
+            PresetButton(stringResource(R.string.customize_headphone_neckband)) {
+                IslandSettings.headphoneIcon.value = com.example.chat.island.core.HeadphoneIcon.Neckband.key
+                IslandSettings.save()
+            }
+        }
     }
 }
 

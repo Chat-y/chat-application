@@ -97,6 +97,8 @@ fun DynamicIslandUi(
     heightScale: Float = 1f, cornerFactor: Float = 1f, animSpeed: Float = 1f,
     glow: Boolean = true, haptics: Boolean = true, onClick: () -> Unit,
     onLongPress: () -> Unit = {}, onDismiss: () -> Unit = {}, onPrev: () -> Unit = {},
+    // Omni parity (batch 16, 2026-12-09): tugging - pull down morphs open.
+    onTug: () -> Unit = {},
     onPlayPause: () -> Unit = {}, onNext: () -> Unit = {}, onSeek: (Long) -> Unit = {},
     onAnswer: () -> Unit = {}, onDecline: () -> Unit = {}, onMarkRead: () -> Unit = {},
     onOpenNotification: () -> Unit = {},
@@ -107,8 +109,35 @@ fun DynamicIslandUi(
     onSwipe: ((SwipeDir) -> Unit)? = null, modifier: Modifier = Modifier, styleOverride: KindStyle? = null
 ) {
     val reducedMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val motionStyle by IslandSettings.motionStyle.collectAsState()
+    val motionSpec = IslandMotion.spec<androidx.compose.ui.unit.IntSize>(reducedMotion, IslandMotionStyle.from(motionStyle), animSpeed)
     val customizations by IslandSettings.kindStyles.collectAsState()
     val style = styleOverride ?: customizations[kindOf(mode)?.key] ?: KindStyle()
+    // Omni parity (batch 9, 2026-12-09): capsule decorations - photo fill,
+    // island face (eyes), weather effects (cores: Blink, WeatherEffect).
+    val capsulePhoto by IslandSettings.capsulePhoto.collectAsState()
+    val islandFace by IslandSettings.islandFace.collectAsState()
+    val weatherFx = com.example.chat.island.core.WeatherEffect.from(IslandSettings.weatherEffect.collectAsState().value)
+    // Omni parity (batch 11, 2026-12-09): capsule shapes (Omni "camouflage/
+    // shapes" gallery). Circle forces a square compact capsule; Rounded uses a
+    // small corner; Capsule keeps Chaty's established corner math.
+    val capsuleShape by IslandSettings.capsuleShape.collectAsState()
+    // Omni parity (batch 16, 2026-12-09): tugging (pull down to expand).
+    val tugExpand by IslandSettings.tugExpand.collectAsState()
+    var tug by remember { mutableStateOf(0f) }
+    val photoContext = LocalContext.current
+    val fillPhoto by produceState<ImageBitmap?>(null, capsulePhoto) {
+        value = null
+        if (capsulePhoto.isNotEmpty()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    photoContext.contentResolver.openInputStream(android.net.Uri.parse(capsulePhoto))?.use { input ->
+                        android.graphics.BitmapFactory.decodeStream(input)?.asImageBitmap()
+                    }
+                }.getOrNull()
+            }
+        }
+    }
     val expanded = level == IslandLevel.Expanded || level == IslandLevel.Large
     val effectiveRoundness = (if (style.corner < 0) cornerFactor else style.corner).coerceIn(.2f, 1f)
     val density = LocalDensity.current
@@ -118,7 +147,10 @@ fun DynamicIslandUi(
         onMarkRead, onReply, onSendReply, onCancelReply, onOpenMedia, replying, onOpenNotification, onDismiss, onCallMute, onCallSpeaker)
     val mini = secondary.takeIf { mode is IslandMode.Timer || mode is IslandMode.Live }
     val accent = appAccent ?: (mode as? IslandMode.Media)?.accent?.let { Color(it) } ?: positive
-    val targetWidth = if (expanded) 356f * style.cardW else when (level) {
+    // Omni parity (batch 13, 2026-12-09): the expanded panel follows Omni's
+    // measured 400dp panel (screen - 24dp margins on narrower phones).
+    // Previous implementation retained: if (expanded) 356f * style.cardW
+    val targetWidth = if (expanded) (screen - 24f).coerceAtMost(400f) * style.cardW else when (level) {
         IslandLevel.Banner -> 308f * style.w
         else -> (if (mini == null) 224f else 286f) * style.w
     }
@@ -134,12 +166,17 @@ fun DynamicIslandUi(
     }
     val paddingY = (if (expanded) 18f * style.cardH else 10f * style.h) * heightScale
     val animatedCorner by animateFloatAsState(
-        targetValue = (if (expanded) 30f else 50f) * effectiveRoundness,
+        targetValue = (if (expanded) 30f else 50f) * when (capsuleShape) {
+            1 -> 1f
+            2 -> 0.3f
+            else -> effectiveRoundness
+        },
         // Previous implementation retained:
         // animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = 380f * animSpeed.coerceIn(.5f, 2f)),
         // Bandi 2026-11-14: open must be smoother motion, "not like a slow" - lightly
         // under-damped spring with a faster settle gives the fluid water-type feel.
-        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = .75f, stiffness = 520f * animSpeed.coerceIn(.5f, 2f)),
+        // Batch 2 (2026-12-09): the shared IslandMotion factory now owns this spec.
+        animationSpec = IslandMotion.spec(reducedMotion, IslandMotionStyle.from(motionStyle), animSpeed),
         label = "islandCorner",
     )
     // An expanded media card draws the real session artwork behind the whole card.
@@ -151,20 +188,40 @@ fun DynamicIslandUi(
                     // Place animation before width so both width and height share one surface.
                     // Previous implementation retained:
                     // .animateContentSize(if (reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = 380f * animSpeed.coerceIn(.5f, 2f)))
-                    .animateContentSize(if (reducedMotion) snap() else spring(dampingRatio = .75f, stiffness = 520f * animSpeed.coerceIn(.5f, 2f)))
+                    // Batch 2 (2026-12-09): the shared IslandMotion factory now owns this spec.
+                    .animateContentSize(motionSpec)
                     .width(width.dp)
+                    // Omni parity (batch 11): Circle shape - square compact capsule.
+                    .then(if (capsuleShape == 1 && !expanded) Modifier.aspectRatio(1f) else Modifier)
                     .clip(RoundedCornerShape(animatedCorner))
                     .background(panelInk)
                     .border(if (glow) 1.dp else 0.dp, if (glow) accent.copy(alpha = .35f) else Color.Transparent,
                         RoundedCornerShape(animatedCorner))
                     .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                    // Omni parity (batch 16, 2026-12-09): the compact capsule
+                    // tracks a downward tug (translation + slight stretch).
+                    .graphicsLayer {
+                        if (tug > 0f && !expanded) {
+                            translationY = tug * 0.4f
+                            scaleY = 1f + (tug / 400f).coerceAtMost(0.15f)
+                        }
+                    }
                     .pointerInput(Unit) {
                         var horizontal = 0f
                         var vertical = 0f
                         detectDragGestures(
-                            onDragStart = { horizontal = 0f; vertical = 0f },
+                            onDragStart = { horizontal = 0f; vertical = 0f; tug = 0f },
                             onDragEnd = {
                                 val threshold = 40.dp.toPx()
+                                val tugged = tugExpand && !expanded && vertical > threshold && vertical > abs(horizontal)
+                                if (tugged) {
+                                    // Omni parity (batch 16): a downward tug past
+                                    // the threshold morphs the island open.
+                                    tug = 0f
+                                    onTug()
+                                    return@onDragEnd
+                                }
+                                tug = 0f
                                 val direction = when {
                                     abs(horizontal) >= threshold && abs(horizontal) > abs(vertical) ->
                                         if (horizontal > 0) SwipeDir.Right else SwipeDir.Left
@@ -185,10 +242,20 @@ fun DynamicIslandUi(
                         ) { change, distance ->
                             horizontal += distance.x
                             vertical += distance.y
+                            // Omni parity (batch 16): track the downward pull
+                            // while dragging so the capsule follows the finger.
+                            tug = if (tugExpand && !expanded && vertical > 0f && vertical > abs(horizontal)) vertical else 0f
                             change.consume()
                         }
                     }
             ) {
+                // Omni parity (batch 9, 2026-12-09): decorations sit behind the
+                // content; the Box clip keeps them inside the capsule shape.
+                fillPhoto?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                if (islandFace && !expanded) IslandFaceOverlay(Modifier.matchParentSize())
+                if (weatherFx != com.example.chat.island.core.WeatherEffect.None) {
+                    WeatherOverlay(weatherFx, Modifier.matchParentSize())
+                }
                 if (backdrop != null) {
                     Image(backdrop.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                     // Scrim keeps text and controls readable over busy artwork.
@@ -238,7 +305,15 @@ private fun ModeIcon(mode: IslandMode, tint: Color, modifier: Modifier = Modifie
         is IslandMode.Notification -> Icons.Rounded.Notifications
         is IslandMode.Charging -> if (mode.connected) Icons.Rounded.Bolt else Icons.Rounded.BatteryStd
         is IslandMode.LowBattery -> Icons.Rounded.BatteryAlert
-        is IslandMode.Device -> if (mode.headphones) Icons.Rounded.Headphones else Icons.Rounded.Bluetooth
+        // Omni parity (batch 17, 2026-12-09): the headphone island honors the
+        // user's icon choice (Customize > Behavior); Automatic resolves in-ear
+        // for wireless and headband for wired (HeadphoneIcon core).
+        is IslandMode.Device -> if (mode.headphones) when (com.example.chat.island.core.HeadphoneIcon.resolve(
+            com.example.chat.island.core.HeadphoneIcon.from(IslandSettings.headphoneIcon.value), mode.wired)) {
+            com.example.chat.island.core.HeadphoneIcon.InEar -> Icons.Rounded.Earbuds
+            com.example.chat.island.core.HeadphoneIcon.Neckband -> Icons.Rounded.Headset
+            else -> Icons.Rounded.Headphones
+        } else Icons.Rounded.Bluetooth
         is IslandMode.Call -> Icons.Rounded.Call
         is IslandMode.Timer -> Icons.Rounded.Timer
         is IslandMode.Media -> Icons.Rounded.MusicNote

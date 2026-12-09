@@ -1027,6 +1027,24 @@ fun SystemPermissionsScreen(
                     ChatySettingsTile(icon = Icons.Rounded.Settings, title = "Display over other apps",
                         subtitle = if (Settings.canDrawOverlays(context)) "Allowed. Used by call or Island overlays." else "Off. Optional call or Island overlays may not appear.",
                         onTap = { showOverlayWarning = true })
+                    // Omni redesign batch 3 (2026-12-09): the island's two special-access
+                    // hosts were missing here (audit worker C). Read-only status + a link
+                    // to the Android screen; each explanation follows the per-permission
+                    // documentation model.
+                    run {
+                        val enabledListeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: ""
+                        val listenerOn = enabledListeners.contains(context.packageName)
+                        ChatySettingsTile(icon = Icons.Rounded.Notifications, title = "Notification access (Island)",
+                            subtitle = if (listenerOn) "On. The Island can show incoming notifications and media. Content stays on this phone." else "Off. The Island cannot show notifications until you enable Chaty here.",
+                            onTap = { openSystemPage(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, true) })
+                    }
+                    run {
+                        val enabledA11y = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+                        val a11yOn = enabledA11y.contains(context.packageName)
+                        ChatySettingsTile(icon = Icons.Rounded.Accessibility, title = "Accessibility (Island)",
+                            subtitle = if (a11yOn) "On. The Island floats above the status bar and can be tapped. It reads no screen content." else "Off. Optional. The Island then uses the ordinary overlay, which sits below the status bar.",
+                            onTap = { openSystemPage(Settings.ACTION_ACCESSIBILITY_SETTINGS, true) })
+                    }
                     if (Build.VERSION.SDK_INT >= 31) {
                         val bluetoothOn = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
                         ChatySettingsTile(icon = Icons.Rounded.Settings, title = "Nearby devices",
