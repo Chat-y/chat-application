@@ -145,7 +145,11 @@ object IslandSettings {
     val bgColor = setting("bgColor", 0xFF14121C.toInt())
     val islandAppAccent = setting("islandAppAccent", false)
     val autoCollapseSec = setting("autoCollapse", 6)
-    val idlePill = setting("idlePill", true)
+    // Batch 27 (2026-12-09): off by default. The idle pill repeated the status-bar
+    // clock in a half-screen capsule; Omni's island is absent when idle. The
+    // Customize toggle still turns it on for anyone who wants it.
+    // Previous default retained: setting("idlePill", true)
+    val idlePill = setting("idlePill", false)
     val swipeSkip = setting("swipeSkip", true)
     val stickyNotif = setting("stickyNotif", false)
     // Omni parity (batch 8, 2026-12-09): HeadphoneIcon.from(key), 0 = Automatic.

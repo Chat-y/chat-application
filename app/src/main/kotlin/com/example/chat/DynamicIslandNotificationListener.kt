@@ -226,6 +226,21 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
             canSeek = ((playback?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L))
     }
 
+    /**
+     * Batch 27 (2026-12-09): system and OEM housekeeping notices must never
+     * become island alerts. The recording Bandi sent showed the OS notice
+     * "Chaty is displaying over other apps" presented as an island card: that
+     * text is posted by the system (it exists nowhere in this repo), so the
+     * own-package filter never saw it.
+     */
+    private fun systemNoise(sbn: StatusBarNotification): Boolean {
+        val pkg = sbn.packageName
+        if (pkg == "android" || pkg.startsWith("com.android.systemui") ||
+            pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.") ||
+            pkg.startsWith("com.google.android.gms")) return true
+        return sbn.notification?.category == Notification.CATEGORY_SYSTEM
+    }
+
     private fun snapshot(): List<StatusBarNotification> = try { activeNotifications?.toList().orEmpty() } catch (_: Exception) { emptyList() }
 
     private fun reconcile() {
@@ -234,7 +249,7 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         syncMediaObservation()
         updatePlayer()
         if (!capture()) return
-        val current = snapshot().filter { it.packageName != packageName }
+        val current = snapshot().filter { it.packageName != packageName && !systemNoise(it) }
         callKeys.retainAll(current.map { it.key }.toSet())
         if (!IslandSettings.isOn(Trigger.Calls)) IslandController.clearCall()
         else current.firstOrNull { callNotification(it) }?.let { presentCall(it) } ?: IslandController.clearCall()
@@ -247,7 +262,7 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName || !capture()) return
+        if (sbn.packageName == packageName || systemNoise(sbn) || !capture()) return
         if (callNotification(sbn)) { presentCall(sbn); return }
         if (sbn.packageName in IslandSettings.blockedApps.value) return
         if (clockNotification(sbn) || liveNotification(sbn) || progressNotification(sbn)) return

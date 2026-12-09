@@ -139,6 +139,9 @@ fun DynamicIslandUi(
         }
     }
     val expanded = level == IslandLevel.Expanded || level == IslandLevel.Large
+    // Batch 27 (2026-12-09): the idle pill hugs its content instead of taking the
+    // full compact width (Bandi's recording, 2026-12-09 14:38).
+    val idleCompact = mode == IslandMode.Idle && !expanded
     val effectiveRoundness = (if (style.corner < 0) cornerFactor else style.corner).coerceIn(.2f, 1f)
     val density = LocalDensity.current
     val screen = LocalConfiguration.current.screenWidthDp
@@ -150,7 +153,7 @@ fun DynamicIslandUi(
     // Omni parity (batch 13, 2026-12-09): the expanded panel follows Omni's
     // measured 400dp panel (screen - 24dp margins on narrower phones).
     // Previous implementation retained: if (expanded) 356f * style.cardW
-    val targetWidth = if (expanded) (screen - 24f).coerceAtMost(400f) * style.cardW else when (level) {
+    val targetWidth = if (expanded) (screen - 24f).coerceAtMost(400f) * style.cardW else if (idleCompact) 118f * style.w else when (level) {
         IslandLevel.Banner -> 308f * style.w
         else -> (if (mini == null) 224f else 286f) * style.w
     }
@@ -190,7 +193,7 @@ fun DynamicIslandUi(
                     // .animateContentSize(if (reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = 380f * animSpeed.coerceIn(.5f, 2f)))
                     // Batch 2 (2026-12-09): the shared IslandMotion factory now owns this spec.
                     .animateContentSize(motionSpec)
-                    .width(width.dp)
+                    .then(if (idleCompact) Modifier.widthIn(min = 96.dp) else Modifier.width(width.dp))
                     // Omni parity (batch 11): Circle shape - square compact capsule.
                     .then(if (capsuleShape == 1 && !expanded) Modifier.aspectRatio(1f) else Modifier)
                     .clip(RoundedCornerShape(animatedCorner))
@@ -351,7 +354,15 @@ private fun summary(mode: IslandMode): Pair<String, String> = when (mode) {
 private fun SmallContent(mode: IslandMode, banner: Boolean, waiting: Int, accent: Color) {
     if (mode == IslandMode.Idle) {
         val clock by wallClock()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Batch 27 (2026-12-09): content-hugging idle row. The previous full-width
+        // SpaceBetween row pushed the clock to the far edge and left an empty middle
+        // across half the status bar, repeating the system clock.
+        // Previous implementation retained: a fillMaxWidth row with
+        // Arrangement.SpaceBetween.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             ModeIcon(mode, accent)
             Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(clock)), color = panelText)
         }
@@ -376,7 +387,7 @@ private fun SmallContent(mode: IslandMode, banner: Boolean, waiting: Int, accent
         if (mode is IslandMode.Media) Spacer(Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
             Text(title, color = panelText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLarge)
-            if (banner) Caption(detail, maxLines = 2)
+            if (banner) Caption(detail, maxLines = 1)
         }
         when (mode) {
             is IslandMode.Timer -> CircularProgressIndicator(

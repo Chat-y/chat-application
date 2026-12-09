@@ -75,7 +75,11 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
             height = WindowManager.LayoutParams.WRAP_CONTENT
             type = windowType
             format = PixelFormat.TRANSLUCENT
-            gravity = Gravity.TOP or Gravity.LEFT
+            // Batch 27 (2026-12-09): centre horizontally through the window manager
+            // instead of an absolute x. Absolute x came from the measured content
+            // width, so a stale or oversized measurement parked the capsule flush
+            // left over the status-bar clock (Bandi's recording, 2026-12-09 14:38).
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             // Ordinary status must not block screenshots of the entire display.
             // Private modes still suppress content immediately and retain protection.
             flags = (if (IslandController.privacySuppressed.value) WindowManager.LayoutParams.FLAG_SECURE else 0) or
@@ -99,7 +103,12 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) IslandController.cancelReply()
                 false
             }
-            content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
+            content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                position()
+                // Batch 27 (2026-12-09): the first layout callback can arrive before
+                // the capsule has its settled size; re-position once it has.
+                content.post { position() }
+            }
             signals.start()
             // Omni parity (batch 19): screen-recording detection starts here.
             screenRecording.start()
@@ -181,8 +190,12 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
                     else host.resources.displayMetrics.heightPixels
                 top = (screenHeight - content.height - (IslandSettings.offsetY.value * pixels).toInt()).coerceAtLeast(0)
             }
-            if (layout.x == left && layout.y == top) return
-            layout.x = left
+            // Batch 27 (2026-12-09): with CENTER_HORIZONTAL gravity x is an offset
+            // from the centred position, so a width change re-centres by itself and
+            // the island can no longer jump to the left edge over the status clock.
+            val relativeX = left - (screenWidth - content.width) / 2
+            if (layout.x == relativeX && layout.y == top) return
+            layout.x = relativeX
             layout.y = top
             update()
         }
