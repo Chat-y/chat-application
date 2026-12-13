@@ -43,7 +43,12 @@ class IncomingCallRingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val callId = intent?.getStringExtra(EXTRA_CALL_ID).orEmpty()
+        // A null intent is a restart with nothing to serve: there is no call id to ring for.
+        val startIntent = intent ?: run {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val callId = startIntent.getStringExtra(EXTRA_CALL_ID).orEmpty()
         if (callId.isBlank()) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -56,7 +61,7 @@ class IncomingCallRingService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        startForegroundWithRing(intent, callId)
+        startForegroundWithRing(startIntent, callId)
         if (loop?.isActive != true) loop = scope.launch { ringLoop(callId) }
         return START_NOT_STICKY
     }
