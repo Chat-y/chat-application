@@ -1,5 +1,6 @@
 package com.example.chat.ui.calls
 
+import com.example.chat.CALL_TEST_ICE_SERVERS
 import com.example.chat.data.services.CallSessionState
 import com.example.chat.data.services.CallSignalingService
 import kotlinx.coroutines.CoroutineScope
@@ -32,8 +33,7 @@ class CallPresentationRestoreTest {
         scope = scope,
         currentUserId = { "self" },
         signalSender = { _, _ -> },
-        mediaFactory = { throw UnsupportedOperationException("demo calls never open media") },
-    )
+        mediaFactory = { throw UnsupportedOperationException("demo calls never open media") }, iceServersProvider = { CALL_TEST_ICE_SERVERS })
 
     private fun awaitCondition(timeoutMs: Long, what: String, cond: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs

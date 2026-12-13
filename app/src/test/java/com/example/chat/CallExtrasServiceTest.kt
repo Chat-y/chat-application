@@ -1,4 +1,6 @@
 package com.example.chat.data.services
+
+import com.example.chat.CALL_TEST_ICE_SERVERS
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -31,7 +33,7 @@ private class ExtrasMedia : CallMediaController {
 }
 class CallExtrasServiceTest {
  private suspend fun connected(scope:CoroutineScope,media:ExtrasMedia,capable:Boolean,clock:()->Long,sent:MutableList<Map<String,Any?>>):CallSignalingService {
-  val service=CallSignalingService(scope=scope,currentUserId={"me"},signalSender=CallSignalSender { _,data -> sent.add(data) },mediaFactory={media},callExtrasCapability={_,_,_->capable},monotonicMillis=clock)
+  val service=CallSignalingService(scope=scope,currentUserId={"me"},signalSender=CallSignalSender { _,data -> sent.add(data) },mediaFactory={media},callExtrasCapability={_,_,_->capable},monotonicMillis=clock, iceServersProvider = { CALL_TEST_ICE_SERVERS })
   service.initiateCall(remoteUserId="peer",remoteDisplayName="Peer",isVideo=false)
   media.onConnectionState?.invoke(CallTransportState.connected)
   return service
@@ -66,7 +68,7 @@ class CallExtrasServiceTest {
   val job=SupervisorJob(); val sc=CoroutineScope(coroutineContext+job); val m=ExtrasMedia()
   val service=CallSignalingService(scope=sc,currentUserId={"me"},
    signalSender=CallSignalSender { _, data -> if(data["signal_type"]=="call_hold") error("offline") },
-   mediaFactory={m},callExtrasCapability={_,_,_->true})
+   mediaFactory={m},callExtrasCapability={_,_,_->true}, iceServersProvider = { CALL_TEST_ICE_SERVERS })
   service.initiateCall(remoteUserId="peer",remoteDisplayName="Peer",isVideo=false)
   m.onConnectionState?.invoke(CallTransportState.connected)
   var changes=0; service.addStateListener { changes++ }

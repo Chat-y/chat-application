@@ -58,7 +58,7 @@ class CallIceRestartTest {
         scope = scope,
         currentUserId = { "me" },
         signalSender = sender.fn,
-        mediaFactory = { media }, monotonicMillis = { 0L })
+        mediaFactory = { media }, monotonicMillis = { 0L }, iceServersProvider = { CALL_TEST_ICE_SERVERS })
 
     private suspend fun connectOutgoingCall(
         service: CallSignalingService,
@@ -211,7 +211,7 @@ class CallIceRestartTest {
     }
     @Test fun peerRefreshNeedsCurrentIdentityAndIsRateLimited() = runTest {
         val sender=Sender();val media=RestartMedia();var tick=0L
-        val service=CallSignalingService(backgroundScope,{"me"},signalSender=sender.fn,mediaFactory={media},monotonicMillis={tick})
+        val service=CallSignalingService(backgroundScope,{"me"},signalSender=sender.fn,mediaFactory={media},monotonicMillis={tick}, iceServersProvider = { CALL_TEST_ICE_SERVERS })
         val id=connectOutgoingCall(service,media,backgroundScope)
         fun request(senderId:String,callId:String)=mapOf("signal_type" to "ice_refresh_request","sender_id" to senderId,"call_id" to callId)
         service.handleRemoteSignal(request("foreign",id));service.handleRemoteSignal(request("peer","stale"));runCurrent()

@@ -1490,6 +1490,9 @@ object ServiceLocator {
                         audioPolicyCoordinator.onInterruption(interrupted)
                     }
                     media.onTrafficBytes = { uploaded, downloaded ->
+                        // 13 Dec 2026: debug-only counters so a device test can show inbound RTP
+                        // bytes actually climbing instead of trusting a "connected" label.
+                        if (com.example.chat.BuildConfig.DEBUG) android.util.Log.d("ChatyRtp", "sent=$uploaded received=$downloaded")
                         transferMonitor.update(uploadId, uploaded)
                         transferMonitor.update(downloadId, downloaded)
                     }
