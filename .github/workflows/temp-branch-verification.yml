@@ -1,10 +1,10 @@
-name: Temp branch verification (tests only)
+name: Temp branch verification (tests + debug APK)
 
 # 13 Dec 2026: exists only on the temporary audit branch. The production workflow
 # (build-kotlin-apk.yml) is not on the default branch, so it cannot be dispatched for a
-# non-default branch, and its push trigger is kotlin-only. This file gives one CI run on
-# this branch that executes the unit tests and nothing else: no APK, no Telegram, no
-# release, no writes to the repository.
+# non-default branch, and its push trigger is kotlin-only. This file gives CI runs on this
+# branch: the unit tests and a debug APK artifact. No release build, no Telegram, no
+# release, no writes to the repository (contents: read only).
 #
 # Delete this file (or the branch) once the changes have been reviewed.
 
@@ -18,14 +18,39 @@ permissions:
   contents: read
 
 jobs:
-  unit-tests:
-    name: Unit tests
+  unit-tests-and-apk:
+    name: Unit tests and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # Same contract as production: the file is per-environment, comes from a secret,
+      # and without it FCM is inert (the app still builds and runs).
+      - name: Configure Firebase google-services.json
+        id: firebase
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          if [ -f app/google-services.json ]; then
+            jq -e '.. | objects | select(.package_name? == "com.logybyte.chaty")' app/google-services.json >/dev/null || {
+              echo "::error::app/google-services.json is invalid JSON or missing package com.logybyte.chaty"
+              rm -f app/google-services.json
+              exit 1
+            }
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GOOGLE_SERVICES_JSON secret not configured; APK builds with FCM inactive"
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -39,11 +64,35 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      # The app links a Rust MLS library through UniFFI, and the build task is part of
+      # preBuild. Same toolchain steps as the production workflow.
+      - name: Set up Rust for MLS native
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mls-native -> target
+
+      - name: Install cargo-ndk and configure ANDROID_NDK_HOME
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
+          NDK_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            echo "::error::Android NDK not found under ANDROID_HOME/ndk"
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
       # The five changes under review: socket auth header, paged history, catch-up,
       # active-call resume, server-only ICE.
       - name: Focused tests for the reviewed changes
         run: |
-          gradle :app:testDebugUnitTest -PskipMlNative=true --no-daemon \
+          gradle --no-daemon :app:testDebugUnitTest \
             --tests "com.example.chat.ApiRealtimeSocketAuthHeaderTest" \
             --tests "com.example.chat.ApiChatHistoryPagingTest" \
             --tests "com.example.chat.CallIceServersUnavailableTest" \
@@ -54,7 +103,20 @@ jobs:
       # must not mask the focused result, so this step is allowed to fail on its own.
       - name: Full unit suite (regression signal)
         continue-on-error: true
-        run: gradle :app:testDebugUnitTest -PskipMlNative=true --no-daemon
+        run: gradle --no-daemon :app:testDebugUnitTest
+
+      # Debug APK for the browser Android environment. No -PsplitApks, so this is the
+      # universal APK carrying arm64-v8a, armeabi-v7a and x86_64.
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaty-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload test reports
         if: always()
@@ -66,3 +128,7 @@ jobs:
             app/build/test-results/**
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Clean up Firebase config file
+        if: always()
+        run: rm -f app/google-services.json
