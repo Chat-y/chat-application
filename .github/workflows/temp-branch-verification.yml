@@ -1,0 +1,68 @@
+name: Temp branch verification (tests only)
+
+# 13 Dec 2026: exists only on the temporary audit branch. The production workflow
+# (build-kotlin-apk.yml) is not on the default branch, so it cannot be dispatched for a
+# non-default branch, and its push trigger is kotlin-only. This file gives one CI run on
+# this branch that executes the unit tests and nothing else: no APK, no Telegram, no
+# release, no writes to the repository.
+#
+# Delete this file (or the branch) once the changes have been reviewed.
+
+on:
+  push:
+    branches:
+      - codex/chaty-kotlin-messaging-calls-20261213
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      # The five changes under review: socket auth header, paged history, catch-up,
+      # active-call resume, server-only ICE.
+      - name: Focused tests for the reviewed changes
+        run: |
+          gradle :app:testDebugUnitTest -PskipMlNative=true --no-daemon \
+            --tests "com.example.chat.ApiRealtimeSocketAuthHeaderTest" \
+            --tests "com.example.chat.ApiChatHistoryPagingTest" \
+            --tests "com.example.chat.CallIceServersUnavailableTest" \
+            --tests "com.example.chat.CallSignalingParityTest" \
+            --tests "com.example.chat.LatestApiCallParityTest"
+
+      # The whole suite, so a regression anywhere else is visible. A pre-existing failure
+      # must not mask the focused result, so this step is allowed to fail on its own.
+      - name: Full unit suite (regression signal)
+        continue-on-error: true
+        run: gradle :app:testDebugUnitTest -PskipMlNative=true --no-daemon
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/reports/tests/**
+            app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 7
