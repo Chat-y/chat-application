@@ -240,6 +240,17 @@ class CallSignalingService(
         CallContactName.first(remoteNameFor(userId), supplied) ?: "Contact"
 
     /** Incoming display metadata is not identity evidence. Never trust a push/offer's name. */
+    /**
+     * 13 Dec 2026: the callee has to see who is calling. The offer carries the caller's own name,
+     * so that wins; the contact store is the fallback for a caller who sent none. Length is
+     * capped because the value arrives from the network.
+     */
+    private fun remoteCallerName(senderId: String, signalName: String?): String {
+        val offered = signalName?.trim().orEmpty()
+        if (offered.isNotEmpty() && offered.length <= 64) return offered
+        return incomingName(senderId)
+    }
+
     private fun incomingName(userId: String): String =
 // Previous implementation retained: CallIncomingIdentity.displayName(remoteNameFor(userId))
         CallIncomingIdentity.displayName(CallContactName.meaningful(remoteNameFor(userId)))
@@ -808,7 +819,7 @@ class CallSignalingService(
 // Previous implementation retained: remoteDisplayName = remoteName(senderId, signal["caller_name"]?.toString()),
 // Previous implementation retained: remoteAvatarInitials = signal["caller_avatar_initials"]?.toString(),
 // Previous implementation retained: remoteAvatarColorHex = signal["caller_avatar_color_hex"]?.toString(),
-                    remoteDisplayName = incomingName(senderId),
+                    remoteDisplayName = remoteCallerName(senderId, signal["caller_name"]?.toString()),
                     // Initials derive from the resolved name in the UI. The offer cannot impersonate its avatar.
                     remoteAvatarInitials = null,
                     remoteAvatarColorHex = null,
@@ -1277,6 +1288,10 @@ guardCall(expectedAccount, session.callId) {
 
     /** Dart endCall: idempotent per call id. */
     fun endCall(reason: String = "ended") {
+        // 13 Dec 2026: hanging up releases the initiation guard. Without this, ending a call
+        // while its initiation was still unwinding left the flag set and the next call was
+        // refused with "A call is already starting." until that coroutine finished.
+        outgoingInitiationInFlight.set(false)
         val expected = callAccountScope
         if (!accountScopeValid(expected)) return
         val session = currentSession

@@ -350,8 +350,11 @@ class CallSignalingParityTest {
         assertEquals("call-9", session.callId)
         assertEquals("peer", session.remoteUserId)
         assertEquals("Priya", session.remoteDisplayName)
-        assertEquals("P", session.remoteAvatarInitials)
-        assertEquals("0xFFAA00", session.remoteAvatarColorHex)
+        // 13 Dec 2026: the offer carries the caller's name, so the callee sees who is calling,
+        // but it never carries an avatar. The picture comes from the callee's own contact data,
+        // so a caller cannot impersonate one; these two stay null on purpose.
+        assertNull(session.remoteAvatarInitials)
+        assertNull(session.remoteAvatarColorHex)
         assertTrue(session.isVideo)
         assertFalse(session.isOutgoing)
         assertEquals(CallSessionState.incoming, session.state)
