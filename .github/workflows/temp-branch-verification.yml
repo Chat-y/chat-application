@@ -196,13 +196,13 @@ jobs:
         name: CallSignalingParityTest (kotlin)
         continue-on-error: true
         timeout-minutes: 12
-        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
+        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
 
       - id: base-api-call
         name: LatestApiCallParityTest (kotlin)
         continue-on-error: true
         timeout-minutes: 12
-        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
+        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
 
       - name: Upload kotlin control reports
         if: always()

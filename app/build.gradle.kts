@@ -133,6 +133,11 @@ android {
     testOptions {
         // Emulator UI tests: system animations off to cut flake in the shard runs.
         animationsDisabled = true
+        // Local unit tests run against the android.jar stubs, where every android.util.Log call
+        // throws "Method e in android.util.Log not mocked". The call service logs its failure
+        // path, so a test that exercises a failed call died with that RuntimeException instead
+        // of the exception it was asserting on. Returning defaults makes the stubs no-ops.
+        unitTests.isReturnDefaultValues = true
     }
 
     packaging {
