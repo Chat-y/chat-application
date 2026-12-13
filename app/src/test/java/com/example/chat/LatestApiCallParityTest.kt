@@ -123,7 +123,8 @@ class LatestApiCallParityTest {
             val service = CallSignalingService(scope, { "me" }, signalSender = CallSignalSender { _, _ -> },
                 mediaFactory = { LatestFakeMedia() }, iceServersProvider = {
                     requests++; if (requests == 1) throw java.io.IOException("offline")
-                    CallSignalingService.defaultIceServers()
+                    // 13 Dec 2026: was the retired built-in STUN list.
+                    listOf(mapOf("urls" to "stun:test.invalid:3478"))
                 }, monotonicMillis = { 0L })
             service.handleRemoteSignal(mapOf("signal_type" to "offer", "sender_id" to "peer", "call_id" to "incoming", "sdp" to "offer"))
             yield(); assertTrue(scope.isActive)
@@ -137,7 +138,7 @@ class LatestApiCallParityTest {
         try {
             var tick = 0L; var requests = 0
             val service = CallSignalingService(scope, { "me" }, signalSender = CallSignalSender { _, _ -> },
-                mediaFactory = { LatestFakeMedia() }, iceServersProvider = { requests++; CallSignalingService.defaultIceServers() },
+                mediaFactory = { LatestFakeMedia() }, iceServersProvider = { requests++; listOf(mapOf("urls" to "stun:test.invalid:3478")) },
                 monotonicMillis = { tick })
             service.handleRemoteSignal(mapOf("signal_type" to "offer", "sender_id" to "peer", "call_id" to "incoming", "sdp" to "offer"))
             yield(); tick = 30_001

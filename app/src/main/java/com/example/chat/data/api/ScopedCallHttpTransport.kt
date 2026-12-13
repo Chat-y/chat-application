@@ -19,7 +19,7 @@ class ScopedCallHttpTransport(
     private val expected: ApiAccountScope,
     private val guarded: (ApiAccountScope, () -> Unit) -> Boolean,
     private val registry: CallRequestRegistry,
-) : ApiHttpTransport {
+) : ApiHeaderHttpTransport {
     private val client = ChatyOkHttp.shared.newBuilder().callTimeout(5, TimeUnit.SECONDS)
         .connectTimeout(3, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
@@ -31,5 +31,22 @@ class ScopedCallHttpTransport(
         if (!guarded(expected) { registry.register(cancel) }) { call.cancel(); throw java.io.IOException("Call scope expired") }
         try { return call.execute().use { it.code to (it.body?.string() ?: "") } }
         finally { registry.remove(cancel) }
+    }
+
+    /** 13 Dec 2026: same request and scope guards, keeping the paging cursors. */
+    override fun executeWithHeaders(
+        method: String, url: String, headers: Map<String, String>, body: String?,
+    ): ApiHeaderResponse {
+        val request = Request.Builder().url(url).apply { headers.forEach { (k,v) -> header(k,v) } }
+            .method(method, if (method == "GET") null else (body ?: "").toRequestBody("application/json".toMediaType())).build()
+        val call = client.newCall(request)
+        val cancel: () -> Unit = { call.cancel() }
+        if (!guarded(expected) { registry.register(cancel) }) { call.cancel(); throw java.io.IOException("Call scope expired") }
+        try {
+            return call.execute().use {
+                ApiHeaderResponse(it.code, it.body?.string() ?: "", it.header("ETag"), it.header("Retry-After"),
+                    it.header("X-Next-Cursor"), it.header("X-Latest-Cursor"))
+            }
+        } finally { registry.remove(cancel) }
     }
 }

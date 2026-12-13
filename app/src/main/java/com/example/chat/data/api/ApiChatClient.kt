@@ -138,6 +138,83 @@ class ApiChatClient(
         }
     }
 
+    /** 13 Dec 2026: one page of room history plus the server's paging cursors.
+     *  [nextCursor] is the cursor for the next OLDER page (null = nothing older);
+     *  [latestCursor] locates the NEWEST message in the page and bootstraps catch-up. */
+    data class MessagesPage(val messages: List<ChatMessage>, val nextCursor: String?, val latestCursor: String?)
+
+    /** Same GET, but keeps the response headers when the transport can report them. */
+    private fun getWithHeaders(path: String): ApiHeaderResponse? {
+        val headerAware = transport as? ApiHeaderHttpTransport ?: return null
+        var response = headerAware.executeWithHeaders("GET", "${base()}/$path", authHeaders(), null)
+        if (response.code == 404) {
+            response = headerAware.executeWithHeaders("GET", "${base()}/api/v1/$path", authHeaders(), null)
+        }
+        return response
+    }
+
+    private fun parseMessageList(rawJson: String): List<ChatMessage> {
+        val data = extractJsonArray(rawJson, "messages")
+        val messages = ArrayList<ChatMessage>(data.length())
+        for (i in 0 until data.length()) messages.add(ChatMessage.fromApi(deepMap(data.getJSONObject(i))))
+        return messages
+    }
+
+    private fun encodeQuery(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+
+    /**
+     * 13 Dec 2026: the newest page of a room, or the page before [beforeCursor].
+     * The server requires paged=true whenever a cursor is sent (422 otherwise), returns
+     * messages oldest-first, and omits X-Next-Cursor when nothing older exists.
+     * A transport without header support still returns the page, just without cursors.
+     */
+    fun listMessagesPage(roomId: String, beforeCursor: String? = null, limit: Int = HISTORY_PAGE_LIMIT): MessagesPage? {
+        if (token() == null) return null
+        val roomPath = safePathSegment(roomId) ?: return null
+        val path = StringBuilder("chat/rooms/$roomPath/messages?paged=true&limit=${limit.coerceIn(1, HISTORY_PAGE_LIMIT)}")
+        if (!beforeCursor.isNullOrBlank()) path.append("&before_cursor=").append(encodeQuery(beforeCursor))
+        return try {
+            val response = getWithHeaders(path.toString())
+                ?: return listMessages(roomId)?.let { MessagesPage(it, null, null) }
+            if (response.code != 200) return null
+            MessagesPage(
+                messages = parseMessageList(response.body),
+                nextCursor = response.nextCursor?.takeIf { it.isNotBlank() },
+                latestCursor = response.latestCursor?.takeIf { it.isNotBlank() },
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 13 Dec 2026: every message newer than [afterCursor], oldest first.
+     * [MessagesPage.nextCursor] is set while more newer messages remain and absent once the
+     * catch-up is complete. The server answers 422 for an unparseable cursor, never a silent
+     * empty page, so a null here means the request itself failed.
+     */
+    fun listMessagesSince(roomId: String, afterCursor: String, limit: Int = HISTORY_PAGE_LIMIT): MessagesPage? {
+        if (token() == null) return null
+        val roomPath = safePathSegment(roomId) ?: return null
+        if (afterCursor.isBlank()) return null
+        val path = "chat/rooms/$roomPath/messages?after_cursor=${encodeQuery(afterCursor)}&limit=${limit.coerceIn(1, HISTORY_PAGE_LIMIT)}"
+        return try {
+            val response = getWithHeaders(path) ?: return null
+            if (response.code != 200) return null
+            MessagesPage(
+                messages = parseMessageList(response.body),
+                nextCursor = response.nextCursor?.takeIf { it.isNotBlank() },
+                latestCursor = response.latestCursor?.takeIf { it.isNotBlank() },
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** POST /chat/rooms/<id>/messages {content} -> confirmed message on 200
      *  (body['data'] ?? body), null otherwise. The WebSocket send fallback in
      *  Dart lands with the realtime slice; without it a failed send leaves
@@ -573,6 +650,9 @@ class ApiChatClient(
     }
 
     companion object {
+        /** 13 Dec 2026: the server caps a page at 100; ask for exactly that. */
+        const val HISTORY_PAGE_LIMIT = 100
+
         /** Safe JSON array extraction from either a direct array or wrapping object. */
         fun extractJsonArray(rawJson: String, preferredKey: String): JSONArray {
             val trimmed = rawJson.trim()

@@ -1515,15 +1515,17 @@ object ServiceLocator {
             // verified, and CallHistoryService here is Postgrest-backed. Sink is a
             // no-op until the record plane is confirmed.
             callRecordSink = { },
+            // 13 Dec 2026: only what /chat/call/ice-servers returns. No STUN substitution:
+            // an empty list makes the call fail with a plain reason instead of quietly
+            // falling back to Google's servers.
             iceServersProvider = {
                 try {
-                    apiBackend.loadIceServers().ifEmpty {
-                        com.example.chat.data.services.CallSignalingService.defaultIceServers()
-                    }
+                    apiBackend.loadIceServers()
                 } catch (t: Throwable) {
                     if (t is kotlinx.coroutines.CancellationException) throw t
-                    android.util.Log.w("ChatyICE", "Custom ICE endpoint failed; using STUN fallback: ${t.message}")
-                    com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                    android.util.Log.w("ChatyICE", "Custom ICE endpoint failed; no call servers available: ${t.message}")
+                    // Previous: CallSignalingService.defaultIceServers()
+                    emptyList()
                 }
             },
             lowDataUsageEnabled = { callPresentationPrefs.value.lowDataUsageEnabled },
@@ -1535,6 +1537,11 @@ object ServiceLocator {
         ).also { svc ->
             // Token refresh waits while a call is active (a refresh is an account-scope transition).
             apiBackend.isCallActive = { svc.hasActiveSession }
+            // 13 Dec 2026: lets the active-call check skip a call already ringing here.
+            apiBackend.isCallRinging = { callId ->
+                val session = svc.currentSession
+                session != null && session.callId == callId && !session.state.isTerminal
+            }
             svc.addStateListener { apiBackend.onCallSessionStateChanged() }
             apiBackend.addAuthScopeListener { next ->
                 // Callback only detaches state under auth lock; disposal owns

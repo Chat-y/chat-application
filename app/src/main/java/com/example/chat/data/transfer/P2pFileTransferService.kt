@@ -727,7 +727,11 @@ class P2pFileTransferService(
         if (session.directOriginal) ChatyDirectProtocol.directSdp(sdp) else sdp
 
     private suspend fun createPeer(session: Session): PeerConnection {
-        val servers = iceServers().ifEmpty { defaultIceServers() }
+        // 13 Dec 2026: no STUN substitution. Without server-provided ICE there is no path,
+        // so the transfer fails with a reason instead of quietly using Google's servers.
+        // Previous: val servers = iceServers().ifEmpty { defaultIceServers() }
+        val servers = iceServers()
+        check(servers.isNotEmpty()) { "Chaty did not provide any transfer servers." }
         val safeServers = if (session.directOriginal) servers.flatMap { server ->
             server.urls.filter(ChatyDirectProtocol::allowedIceUrl).map { PeerConnection.IceServer.builder(it).createIceServer() }
         } else servers
@@ -1527,9 +1531,8 @@ class P2pFileTransferService(
             }
         }
 
-        fun defaultIceServers(): List<PeerConnection.IceServer> = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-        )
+        /** 13 Dec 2026: retired, same rule as calls. Kept so existing callers compile.
+         *  Previous: stun.l.google.com:19302 and stun1.l.google.com:19302. */
+        fun defaultIceServers(): List<PeerConnection.IceServer> = emptyList()
     }
 }

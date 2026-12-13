@@ -867,6 +867,17 @@ private fun ChatDetailHostContent(
             Unit
         }),
         messages = messages,
+        // 13 Dec 2026: paged history. The server says whether an older page exists, and the
+        // page is fetched on demand instead of the conversation stopping at the newest one.
+        hasOlderMessages = api.hasOlderMessages(conversation.id),
+        loadingOlderMessages = api.isLoadingOlderMessages(conversation.id),
+        onLoadOlder = {
+            val expected = messageAccountScope
+            if (api.authSnapshot() === expected) scope.launch {
+                api.loadOlderMessages(conversation.id, expected)
+                rev++
+            }
+        },
         initialMessageId = initialMessageId,
         currentUserId = myId,
         currentUserMentionHandles = listOfNotNull(me?.username?.takeIf { it.isNotBlank() }),

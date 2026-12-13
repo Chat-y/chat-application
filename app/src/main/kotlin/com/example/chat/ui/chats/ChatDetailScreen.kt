@@ -368,6 +368,11 @@ fun ChatDetailScreen(
     onGifSend: ((com.example.chat.core.gif.GifResult) -> Unit)? = null,
     dateChip: com.example.chat.ui.chats.detail.ConversationDateChip = com.example.chat.ui.chats.detail.ConversationDateChip.Default,
     unreadChatCount: Int = 0,
+    // 13 Dec 2026: paged history. The host owns the state; the screen only renders it, so a
+    // conversation is never cut off at the server's newest page with no way to go further back.
+    hasOlderMessages: Boolean = false,
+    loadingOlderMessages: Boolean = false,
+    onLoadOlder: (() -> Unit)? = null,
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         com.example.chat.ui.chats.detail.LocalEmojiPack provides
@@ -1496,6 +1501,34 @@ fun ChatDetailScreen(
                         .alpha(if (initialPositionSettled || messages.isEmpty()) 1f else 0f),
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
+                    // 13 Dec 2026: the top of the list offers the next older page. It is
+                    // shown while more history exists or a page is in flight, and disappears
+                    // once the server stops returning X-Next-Cursor.
+                    val loadOlder: (() -> Unit)? = onLoadOlder
+                    if (loadOlder != null && (hasOlderMessages || loadingOlderMessages)) {
+                        item(key = "load-older-messages", contentType = "load-older") {
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (loadingOlderMessages) {
+                                    Text(
+                                        "Loading older messages...",
+                                        color = Color(theme.secondaryTextColor),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.testTag("load-older-progress"),
+                                    )
+                                } else {
+                                    TextButton(
+                                        onClick = { loadOlder() },
+                                        modifier = Modifier.testTag("load-older-messages"),
+                                    ) {
+                                        Text("Load older messages", color = Color(theme.accentColor), fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     itemsIndexed(
                         timelineRows,
                         key = { index, row -> timelineRowKeys.getOrNull(index) ?: "row_${row.anchor.id}_$index" },

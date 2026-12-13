@@ -48,7 +48,10 @@ class OkHttpApiTransport(private val allowRedirects: Boolean = true) : ApiHeader
         val cancellation=AuthHttpCallContext.onCancellation {call.cancel()}
         try {
             call.execute().use {response->
-                return ApiHeaderResponse(response.code,response.body?.string() ?: "",response.header("ETag"),response.header("Retry-After"))
+                // 13 Dec 2026: carry the paging cursors so history can page and catch up.
+                // Previous: ApiHeaderResponse(response.code, response.body?.string() ?: "", response.header("ETag"), response.header("Retry-After"))
+                return ApiHeaderResponse(response.code,response.body?.string() ?: "",response.header("ETag"),response.header("Retry-After"),
+                    response.header("X-Next-Cursor"),response.header("X-Latest-Cursor"))
             }
         } finally {cancellation?.dispose()}
     }

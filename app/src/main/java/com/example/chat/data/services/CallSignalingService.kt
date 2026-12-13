@@ -180,6 +180,10 @@ interface CallMediaController {
 /** Outbound signaling sink: ApiBackendService.sendCallSignal on the api
  *  branch - fire-and-forget over the custom-backend WebSocket with payload
  *  {"type":"call_signal","target_user_id":...,"data":signalData}. */
+/** 13 Dec 2026: raised when the authenticated ICE endpoint returns nothing usable, so a
+ *  call cannot gather any candidate. Carries a message the call screen shows verbatim. */
+class CallIceServersUnavailable : IllegalStateException(CallSignalingService.CALL_SERVERS_MISSING_MESSAGE)
+
 fun interface CallSignalSender {
     fun sendCallSignal(targetUserId: String, data: Map<String, Any?>)
 }
@@ -295,12 +299,15 @@ class CallSignalingService(
         ringingIce = RingingIce(owner, callId, monotonicMillis(), scope.async {
             try {
                 requireCallIdentity(owner, callId)
+                // 13 Dec 2026: no STUN substitution. An empty list now means the call
+                // fails plainly in createMediaTransport instead of quietly using Google STUN.
+                // Previous: iceServersProvider().ifEmpty { defaultIceServers() } / catch { defaultIceServers() }
                 val servers = try {
-                    iceServersProvider().ifEmpty { defaultIceServers() }
+                    iceServersProvider()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    defaultIceServers()
+                    emptyList()
                 }
                 requireCallIdentity(owner, callId)
                 Result.success(servers)
@@ -321,12 +328,14 @@ class CallSignalingService(
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { requireCallIdentity(owner, callId) }
         } else cached?.result?.cancel()
+        // 13 Dec 2026: no STUN substitution here either; empty means "no call servers".
+        // Previous: iceServersProvider().ifEmpty { defaultIceServers() } / catch { defaultIceServers() }
         return try {
-            iceServersProvider().ifEmpty { defaultIceServers() }
+            iceServersProvider()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            defaultIceServers()
+            emptyList()
         }
     }
     private fun requireCallScope(expected: Any?) {
@@ -573,13 +582,16 @@ class CallSignalingService(
         try {
             iceServersProvider()
         } catch (error: Exception) {
+            // 13 Dec 2026: no STUN substitution for file transfers either. Empty means the
+            // transfer fails plainly rather than quietly relying on Google's servers.
             android.util.Log.w(
                 "ChatyICE",
-                "TURN credentials unavailable; falling back to STUN-only connectivity",
+                "TURN credentials unavailable; no relay or STUN will be substituted",
                 // Previous implementation retained: error,
                 // Network/provider exceptions can include credential-bearing URLs or response text.
             )
-            defaultIceServers()
+            // Previous: defaultIceServers()
+            emptyList()
         }
 
     fun initialize() {
@@ -1630,6 +1642,15 @@ guardCall(expectedAccount, session.callId) {
 val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
             callOperationDeadline(CallOperationDeadline.SDP_MILLIS) { iceForCall(expectedAccount, callId) }
         }
+        // 13 Dec 2026: with nothing from the authenticated ICE endpoint there is no
+        // candidate path at all, so the call fails with a reason the UI can show, instead
+        // of silently substituting Google STUN and failing later as an ICE timeout.
+        if (iceServers.isEmpty()) {
+            guardCall(expectedAccount, callId) {
+                markTransportFailed(CALL_SERVERS_MISSING_MESSAGE, CallFailureStage.ICE_CONFIG)
+            }
+            throw CallIceServersUnavailable()
+        }
         requireCallIdentity(expectedAccount, callId)
         var previous: CallMediaController? = null
         if (!guardCall(expectedAccount, callId) {
@@ -2026,18 +2047,21 @@ val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
     }
 
     companion object {
-        /** Dart _loadIceServers fallback list. */
-        fun defaultIceServers(): List<Map<String, Any?>> = listOf(
-            mapOf(
-                "urls" to listOf(
-                    "stun:stun.l.google.com:19302",
-                    "stun:stun1.l.google.com:19302",
-                    "stun:stun2.l.google.com:19302",
-                    "stun:stun3.l.google.com:19302",
-                    "stun:stun4.l.google.com:19302",
-                    "stun:stun.cloudflare.com:3478",
-                ),
-            ),
-        )
+        /** Message shown when the server provides no ICE servers. */
+        const val CALL_SERVERS_MISSING_MESSAGE: String =
+            "Chaty did not provide any call servers. Check your connection and try again."
+
+        /** 13 Dec 2026: the built-in Google/Cloudflare STUN list is retired. The app uses
+         *  only what the authenticated /chat/call/ice-servers endpoint returns, so a server
+         *  with no relay configured surfaces as a plain "no call servers" failure instead of
+         *  a silent fallback to a third party. Kept as a function so existing callers compile.
+         *
+         *  Previous body, kept for review:
+         *  return listOf(mapOf("urls" to listOf(
+         *      "stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
+         *      "stun:stun2.l.google.com:19302", "stun:stun3.l.google.com:19302",
+         *      "stun:stun4.l.google.com:19302", "stun:stun.cloudflare.com:3478")))
+         */
+        fun defaultIceServers(): List<Map<String, Any?>> = emptyList()
     }
 }

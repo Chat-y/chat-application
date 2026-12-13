@@ -49,6 +49,12 @@ class ApiRealtimeClient(
 
     interface SocketFactory {
         fun connect(url: String, listener: SocketListener): Socket
+
+        /** 13 Dec 2026: a transport that can attach headers to the upgrade request
+         *  receives the session token here instead of in the URL. The default ignores
+         *  [headers], so existing JVM fakes and call sites keep working unchanged. */
+        fun connect(url: String, listener: SocketListener, headers: Map<String, String>): Socket =
+            connect(url, listener)
     }
 
     /** Socket callbacks. May arrive on any thread; the client re-posts them
@@ -168,6 +174,11 @@ class ApiRealtimeClient(
         scheduler.schedule(0, task)
     }
 
+    /** 13 Dec 2026: the upgrade request carries the access token as a bearer header.
+     *  Empty when there is no token (connect() already refuses that case). */
+    private fun socketAuthHeaders(token: String?): Map<String, String> =
+        if (token.isNullOrBlank()) emptyMap() else mapOf("Authorization" to "Bearer $token")
+
     /** Dart _connectWebSocket: no-op without a session or while
      *  connecting/connected; cancels any pending reconnect; on immediate
      *  failure cleans up and schedules the 4s reconnect. */
@@ -191,7 +202,11 @@ class ApiRealtimeClient(
         val created = try {
             if (!connectionScopeGuard(expectedScope) {
                 if (socketToken == token() && socketUrl == webSocketUrl()) {
-                    registered = socketFactory.connect(withAuthToken(url, socketToken), socketListener)
+                    // 13 Dec 2026: the session token travels as an Authorization header on the
+                    // upgrade instead of ?token= in the URL, which leaks into proxy, browser and
+                    // server access logs. The previous query-token form is kept below for review.
+                    // Previous: registered = socketFactory.connect(withAuthToken(url, socketToken), socketListener)
+                    registered = socketFactory.connect(url, socketListener, socketAuthHeaders(socketToken))
                     socket = registered
                 }
             } || registered == null) {
@@ -693,13 +708,18 @@ class ApiRealtimeClient(
     }
 
     companion object {
-        /** The backend authenticates the socket with ?token=<access token> (browsers and
-         *  OkHttp both send it on the upgrade request); without it the server closes with 4401. */
-        fun withAuthToken(url: String, token: String?): String {
-            if (token.isNullOrBlank() || Regex("[?&]token=").containsMatchIn(url)) return url
-            val encoded = java.net.URLEncoder.encode(token, "UTF-8")
-            return url + (if (url.contains('?')) "&" else "?") + "token=" + encoded
-        }
+        /** 13 Dec 2026: retired. The socket now authenticates with an
+         *  `Authorization: Bearer <token>` header on the upgrade request (see connect()),
+         *  so the token never appears in the URL. The function is kept, returning the URL
+         *  untouched, so any remaining caller or test still compiles.
+         *
+         *  Previous behaviour, kept for review:
+         *  if (token.isNullOrBlank() || Regex("[?&]token=").containsMatchIn(url)) return url
+         *  val encoded = java.net.URLEncoder.encode(token, "UTF-8")
+         *  return url + (if (url.contains('?')) "&" else "?") + "token=" + encoded
+         */
+        @Suppress("UNUSED_PARAMETER")
+        fun withAuthToken(url: String, token: String?): String = url
 
         const val PING_INTERVAL_MS = 25_000L  // Dart Timer.periodic(25s); also keeps proxies from killing the socket
         /** No pong for this many ms => the connection is silently dead. */
@@ -824,7 +844,10 @@ class ApiRealtimeClient(
     class OkHttpSocketFactory : SocketFactory {
         private val client = okhttp3.OkHttpClient()
 
-        override fun connect(url: String, listener: SocketListener): Socket {
+        override fun connect(url: String, listener: SocketListener): Socket =
+            connect(url, listener, emptyMap())
+
+        override fun connect(url: String, listener: SocketListener, headers: Map<String, String>): Socket {
             lateinit var webSocket: okhttp3.WebSocket
             val socket = object : Socket {
                 override fun send(text: String): Boolean = webSocket.send(text)
@@ -832,8 +855,11 @@ class ApiRealtimeClient(
                     webSocket.close(1000, null)
                 }
             }
+            // 13 Dec 2026: headers (the Authorization bearer) ride the HTTP upgrade request.
+            val upgrade = okhttp3.Request.Builder().url(url)
+            for ((name, value) in headers) upgrade.addHeader(name, value)
             webSocket = client.newWebSocket(
-                okhttp3.Request.Builder().url(url).build(),
+                upgrade.build(),
                 object : okhttp3.WebSocketListener() {
                     override fun onMessage(ws: okhttp3.WebSocket, text: String) =
                         listener.onMessage(socket, text)

@@ -348,6 +348,9 @@ fun OngoingCallScreen(
                         .padding(14.dp),
                 ) {
                     val failedMessage = when (session.failureStage) {
+                        // 13 Dec 2026: no call servers came back from the authenticated endpoint.
+                        com.example.chat.data.services.CallFailureStage.ICE_CONFIG ->
+                            com.example.chat.data.services.CallSignalingService.CALL_SERVERS_MISSING_MESSAGE
                         com.example.chat.data.services.CallFailureStage.ICE_NEGOTIATION,
                         com.example.chat.data.services.CallFailureStage.PEER_CONNECTION ->
                             "The media connection failed (ICE/Network). A TURN relay may be required on this network."

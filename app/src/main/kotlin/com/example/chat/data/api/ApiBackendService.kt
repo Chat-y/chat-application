@@ -241,19 +241,23 @@ class ApiBackendService(
      * The authenticated user identity is taken from the current account scope;
      * credentials are never requested from Supabase and are never cached.
      */
+    // 13 Dec 2026: every fallback to the app's built-in Google/Cloudflare STUN list is
+    // removed. The call plane now receives exactly what the authenticated endpoint returns,
+    // so a server with nothing configured produces an empty list (CallSignalingService then
+    // fails the call with a plain "no call servers" message) instead of a third-party fallback.
     suspend fun loadIceServers(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
         val expected = authSnapshot()
         val bearer = expected.token?.takeIf { it.isNotBlank() }
-            ?: return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            ?: return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
         val base = expected.baseUrl.trimEnd('/')
         val uri = runCatching { java.net.URI(base) }.getOrNull()
-            ?: return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            ?: return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
         val loopback = uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2", "::1")
         if (uri.host.isNullOrBlank() || (uri.scheme != "https" && !(loopback && uri.scheme == "http")) ||
             uri.userInfo != null || uri.query != null || uri.fragment != null
         ) {
             android.util.Log.w("ChatyICE", "Custom API URL scheme/host insecure for ICE, using default STUN")
-            return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
         }
 
         try {
@@ -273,14 +277,14 @@ class ApiBackendService(
             if (authSnapshot() !== expected) throw kotlinx.coroutines.CancellationException("Account changed while loading ICE credentials.")
             if (response.first !in 200..299) {
                 android.util.Log.w("ChatyICE", "Custom ICE endpoint returned ${response.first}; falling back to default STUN")
-                return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
             }
 
             val json = org.json.JSONObject(response.second)
             val raw = json.optJSONArray("ice_servers")
                 ?: (json.optJSONObject("data")?.optJSONArray("ice_servers"))
-                ?: return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
-            if (raw.length() > 16) return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                ?: return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
+            if (raw.length() > 16) return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
             val servers = ArrayList<Map<String, Any?>>(raw.length())
             for (index in 0 until raw.length()) {
                 val item = raw.optJSONObject(index) ?: continue
@@ -294,7 +298,7 @@ class ApiBackendService(
                 }.onEach { url ->
                     if (!url.startsWith("stun:", true) && !url.startsWith("stuns:", true) &&
                         !url.startsWith("turn:", true) && !url.startsWith("turns:", true)
-                    ) return@withContext com.example.chat.data.services.CallSignalingService.defaultIceServers()
+                    ) return@withContext emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
                 }
                 if (urls.isEmpty()) continue
                 val entry = linkedMapOf<String, Any?>("urls" to if (rawUrls is String) urls.first() else urls)
@@ -302,11 +306,11 @@ class ApiBackendService(
                 item.optString("credential").takeIf { it.isNotBlank() }?.let { entry["credential"] = it }
                 servers += entry
             }
-            if (servers.isEmpty()) com.example.chat.data.services.CallSignalingService.defaultIceServers() else servers
+            if (servers.isEmpty()) emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */ else servers
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             android.util.Log.w("ChatyICE", "Failed loading ICE servers from backend: ${t.message}", t)
-            com.example.chat.data.services.CallSignalingService.defaultIceServers()
+            emptyList<Map<String, Any?>>() /* 13 Dec 2026: was defaultIceServers() */
         }
     }
 
@@ -366,6 +370,9 @@ class ApiBackendService(
         if (authSnapshot() !== expected) return
         if (usesDurableCallInbox(expected)) onDurableCallInboxWake?.invoke(expected)
         else if (callProtocolOwner === expected) callCoordinator.pollNow(expected)?.join()
+        // 13 Dec 2026: a wake with no signal in the inbox can still mean a call is ringing
+        // whose offer expired. Ask the server which calls are live and request the offer.
+        resumeActiveCalls(expected)
     }
     fun addScopedCallSignalListener(listener: (ApiAccountScope, Map<String, Any?>) -> Unit) = scopedCallListeners.add(listener)
     private val callRequests = CallRequestRegistry()
@@ -399,6 +406,17 @@ class ApiBackendService(
                     callCoordinator.foreground(true)
                     if (!DemoMode.active) realtime.connect()
                     startBackgroundSync()
+                    // 13 Dec 2026: returning to the foreground repairs missed history and
+                    // re-checks for a call that is ringing for this user right now.
+                    val returningOwner = authSnapshot()
+                    chatScope.launch {
+                        val targets = buildSet {
+                            activeConversationId?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                            addAll(activeConversationIds)
+                        }
+                        targets.forEach { catchUpMissedMessages(it, returningOwner) }
+                        resumeActiveCalls(returningOwner)
+                    }
                 }
                 if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                     syncForeground = false
@@ -467,6 +485,9 @@ class ApiBackendService(
                         addAll(activeConversationIds)
                     }
                     activeTargets.forEach { loadMessagesIfNeeded(it, force = false) }
+                    // 13 Dec 2026: after a reconnect, pull everything newer than the last
+                    // message held, page by page, so a gap during the outage cannot persist.
+                    activeTargets.forEach { catchUpMissedMessages(it, connectedOwner) }
                 }
             }
         }
@@ -1329,6 +1350,242 @@ class ApiBackendService(
     @Volatile private var socketWasDisconnected = false
     private val syncedRooms = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val dirtyRooms = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    // ── 13 Dec 2026: paged history, older pages and after_cursor catch-up ──────────
+    /** Cursor for the next OLDER page per room. Absent = no older page known (or none left). */
+    private val olderCursorByRoom = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** X-Latest-Cursor per room: the position of the newest message this process holds. */
+    private val latestCursorByRoom = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val olderExhaustedRooms = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val olderLoadingRooms = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val olderPagesLoadedByRoom = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val CATCH_UP_MAX_PAGES = 20
+
+    /** True when the server said there is more history for this room. */
+    fun hasOlderMessages(chatId: String): Boolean =
+        !olderExhaustedRooms.contains(chatId) && olderCursorByRoom.containsKey(chatId)
+
+    fun isLoadingOlderMessages(chatId: String): Boolean = olderLoadingRooms.contains(chatId)
+
+    /** Increments after every older page so a screen can recompose without watching the map. */
+    fun olderPagesLoaded(chatId: String): Int = olderPagesLoadedByRoom[chatId] ?: 0
+
+    enum class OlderPageOutcome { LOADED, NO_MORE, BUSY, UNAVAILABLE, OWNER_CHANGED }
+
+    /** Scope-bound transport that keeps the paging cursors from the response headers. */
+    private fun historyTransport(expected: ApiAccountScope): ApiHeaderHttpTransport = object : ApiHeaderHttpTransport {
+        override fun execute(method: String, url: String, headers: Map<String, String>, body: String?) =
+            executeWithHeaders(method, url, headers, body).let { it.code to it.body }
+        override fun executeWithHeaders(
+            method: String, url: String, headers: Map<String, String>, body: String?,
+        ): ApiHeaderResponse {
+            if (authSnapshot() !== expected) throw ApiScopeChangedException()
+            val headerAware = ordinaryChatTransport as? ApiHeaderHttpTransport
+            val response = if (headerAware != null) headerAware.executeWithHeaders(method, url, headers, body)
+            else ordinaryChatTransport.execute(method, url, headers, body).let { ApiHeaderResponse(it.first, it.second, null) }
+            if (authSnapshot() !== expected) throw ApiScopeChangedException()
+            return response
+        }
+    }
+
+    /** Scope-bound reader for paged history and catch-up. */
+    private fun historyReader(expected: ApiAccountScope) = ApiChatClient(
+        baseUrl = { expected.baseUrl }, tenantId = { expected.tenantId }, token = { expected.token },
+        transport = historyTransport(expected),
+    )
+
+    /** 13 Dec 2026: history pages are additive. Unlike applyLoadedMessages (which replaces
+     *  the room with server truth), a page must never drop messages it does not contain. */
+    private fun applyAppendedMessages(chatId: String, page: List<ChatMessage>, expected: ApiAccountScope): Boolean {
+        if (page.isEmpty()) return false
+        val applied = withAuthScope(expected) {
+            synchronized(chatLock) {
+                val current = _messages[chatId] ?: mutableListOf()
+                val byId = LinkedHashMap<String, ChatMessage>(current.size + page.size)
+                for (m in current) if (m.id.isNotBlank()) byId[m.id] = m
+                for (m in page) {
+                    if (m.id.isBlank()) continue
+                    byId[m.id] = ApiMessageDeliveryMerge.preserveMonotonicDelivery(byId[m.id], m)
+                }
+                _messages[chatId] = byId.values.sortedBy { it.createdAt }.toMutableList()
+                syncedRooms[chatId] = System.currentTimeMillis()
+                dirtyRooms.remove(chatId)
+                hydratedRoomSnapshots.add(chatId)
+            }
+        }
+        if (!applied) return false
+        schedulePersistRoomMessages(chatId, expected)
+        notifyChatListeners()
+        return true
+    }
+
+    /** 13 Dec 2026: fetch the page before the oldest message this process holds. */
+    suspend fun loadOlderMessages(chatId: String, expected: ApiAccountScope = authSnapshot()): OlderPageOutcome {
+        if (authSnapshot() !== expected || expected.token.isNullOrBlank()) return OlderPageOutcome.OWNER_CHANGED
+        val cursor = olderCursorByRoom[chatId] ?: return OlderPageOutcome.NO_MORE
+        if (!olderLoadingRooms.add(chatId)) return OlderPageOutcome.BUSY
+        notifyChatListeners()
+        try {
+            val page = withContext(Dispatchers.IO) { historyReader(expected).listMessagesPage(chatId, beforeCursor = cursor) }
+                ?: return OlderPageOutcome.UNAVAILABLE
+            if (authSnapshot() !== expected) return OlderPageOutcome.OWNER_CHANGED
+            applyAppendedMessages(chatId, page.messages, expected)
+            val next = page.nextCursor
+            if (next != null) {
+                olderCursorByRoom[chatId] = next
+                olderExhaustedRooms.remove(chatId)
+            } else {
+                olderCursorByRoom.remove(chatId)
+                olderExhaustedRooms.add(chatId)
+            }
+            page.latestCursor?.let { latestCursorByRoom.putIfAbsent(chatId, it) }
+            olderPagesLoadedByRoom.merge(chatId, 1) { current, one -> current + one }
+            return if (next == null) OlderPageOutcome.NO_MORE else OlderPageOutcome.LOADED
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return OlderPageOutcome.UNAVAILABLE
+        } finally {
+            olderLoadingRooms.remove(chatId)
+            notifyChatListeners()
+        }
+    }
+
+    /** 13 Dec 2026: pull everything newer than the last message held, page by page.
+     *  Returns how many messages were applied. */
+    suspend fun catchUpMissedMessages(chatId: String, expected: ApiAccountScope = authSnapshot()): Int {
+        if (authSnapshot() !== expected || expected.token.isNullOrBlank()) return 0
+        var cursor = latestCursorByRoom[chatId] ?: return 0
+        var applied = 0
+        var pages = 0
+        while (pages < CATCH_UP_MAX_PAGES) {
+            if (authSnapshot() !== expected) return applied
+            val page = withContext(Dispatchers.IO) { historyReader(expected).listMessagesSince(chatId, cursor) }
+                ?: return applied
+            if (authSnapshot() !== expected) return applied
+            if (page.messages.isNotEmpty()) {
+                applyAppendedMessages(chatId, page.messages, expected)
+                applied += page.messages.size
+            }
+            page.latestCursor?.let { latestCursorByRoom[chatId] = it }
+            cursor = page.nextCursor ?: return applied
+            pages += 1
+        }
+        return applied
+    }
+
+    /** 13 Dec 2026: one active call as the server reports it. Summary only, no SDP. */
+    data class ActiveCallSummary(
+        val callId: String,
+        val callerId: String,
+        val calleeIds: List<String>,
+        val kind: String,
+        val state: String,
+        val role: String,
+        val startedAt: String?,
+        val answeredAt: String?,
+        val ringDeadline: String?,
+        val canRequestOffer: Boolean,
+    )
+
+    private fun callBase(expected: ApiAccountScope) = expected.baseUrl.trimEnd('/')
+
+    private fun callHeaders(expected: ApiAccountScope, json: Boolean = false): Map<String, String> {
+        val headers = mutableMapOf(
+            "Authorization" to "Bearer ${expected.token}",
+            "x-tenant-id" to expected.tenantId,
+            "Accept" to "application/json",
+        )
+        if (json) headers["Content-Type"] = "application/json"
+        return headers
+    }
+
+    /** 13 Dec 2026: ringing and answered calls for this user, from GET /chat/call/active. */
+    suspend fun fetchActiveCalls(expected: ApiAccountScope = authSnapshot()): List<ActiveCallSummary> {
+        if (authSnapshot() !== expected || expected.token.isNullOrBlank()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            try {
+                val transport = ScopedCallHttpTransport(expected, ::withAuthScope, callRequests)
+                var response = transport.execute("GET", "${callBase(expected)}/chat/call/active", callHeaders(expected), null)
+                if (response.first == 404) {
+                    response = transport.execute("GET", "${callBase(expected)}/api/v1/chat/call/active", callHeaders(expected), null)
+                }
+                if (response.first !in 200..299) return@withContext emptyList()
+                val json = org.json.JSONObject(response.second)
+                val array = json.optJSONArray("calls")
+                    ?: json.optJSONObject("data")?.optJSONArray("calls")
+                    ?: org.json.JSONArray()
+                (0 until array.length()).mapNotNull { index ->
+                    val item = array.optJSONObject(index) ?: return@mapNotNull null
+                    val callId = item.optString("call_id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val callees = item.optJSONArray("callee_ids")
+                    ActiveCallSummary(
+                        callId = callId,
+                        callerId = item.optString("caller_id"),
+                        calleeIds = if (callees == null) emptyList()
+                        else (0 until callees.length()).mapNotNull { callees.optString(it).takeIf(String::isNotBlank) },
+                        kind = item.optString("kind", "audio"),
+                        state = item.optString("state"),
+                        role = item.optString("role"),
+                        startedAt = item.optString("started_at").takeIf { it.isNotBlank() },
+                        answeredAt = item.optString("answered_at").takeIf { it.isNotBlank() },
+                        ringDeadline = item.optString("ring_deadline").takeIf { it.isNotBlank() },
+                        canRequestOffer = item.optBoolean("can_request_offer", false),
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    /** 13 Dec 2026: ask the caller to re-send its offer. The fresh offer then arrives over
+     *  the normal signal path (socket or durable inbox) and rings this device normally. */
+    suspend fun requestCallOffer(callId: String, callerId: String, expected: ApiAccountScope = authSnapshot()): Boolean {
+        if (authSnapshot() !== expected || expected.token.isNullOrBlank()) return false
+        if (callId.isBlank() || callerId.isBlank()) return false
+        return withContext(Dispatchers.IO) {
+            try {
+                val body = org.json.JSONObject()
+                    .put("target_user_id", callerId)
+                    .put("room_id", org.json.JSONObject.NULL)
+                    .put("client_event_id", java.util.UUID.randomUUID().toString())
+                    .put("data", org.json.JSONObject().put("call_id", callId).put("signal_type", "request_offer"))
+                    .toString()
+                val transport = ScopedCallHttpTransport(expected, ::withAuthScope, callRequests)
+                var response = transport.execute("POST", "${callBase(expected)}/chat/call/signal", callHeaders(expected, json = true), body)
+                if (response.first == 404) {
+                    response = transport.execute("POST", "${callBase(expected)}/api/v1/chat/call/signal", callHeaders(expected, json = true), body)
+                }
+                response.first in 200..299
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    /** Set by the locator so a call already ringing here is never re-requested. */
+    var isCallRinging: (String) -> Boolean = { false }
+
+    /** 13 Dec 2026: a ringing call this process does not know about (missed offer, dead
+     *  socket, cold start) is surfaced by asking the caller for a fresh offer.
+     *  Returns how many offers were requested. */
+    suspend fun resumeActiveCalls(expected: ApiAccountScope = authSnapshot()): Int {
+        if (authSnapshot() !== expected) return 0
+        val ringing = fetchActiveCalls(expected).filter { it.state == "ringing" && it.role == "callee" }
+        var requested = 0
+        for (call in ringing) {
+            if (authSnapshot() !== expected) return requested
+            // Set by the locator: a call this process already shows must not be re-requested.
+            if (isCallRinging(call.callId)) continue
+            if (call.canRequestOffer && requestCallOffer(call.callId, call.callerId, expected)) requested += 1
+        }
+        return requested
+    }
     private val hydratedRoomSnapshots = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     fun configureSnapshotCache(store: SnapshotCacheStore) {
@@ -1857,15 +2114,26 @@ class ApiBackendService(
         // Bind credentials/routing without substituting call-only timeouts or retry behavior.
         val scopedReader = ApiChatClient(
             baseUrl = { expected.baseUrl }, tenantId = { expected.tenantId }, token = { expected.token },
-            transport = ApiHttpTransport { method, url, headers, body ->
-                if (authSnapshot() !== expected) throw ApiScopeChangedException()
-                val response = ordinaryChatTransport.execute(method, url, headers, body)
-                if (authSnapshot() !== expected) throw ApiScopeChangedException()
-                response
-            },
+            // 13 Dec 2026: header-capable so the paged call can read X-Next-Cursor and
+            // X-Latest-Cursor. Same two scope checks as the previous plain lambda.
+            transport = historyTransport(expected),
         )
-        val remote = withContext(Dispatchers.IO) { scopedReader.listMessages(chatId) } ?: return
-        applyLoadedMessages(chatId, remote, expected)
+        // 13 Dec 2026: the newest page is fetched paged=true so the response carries the
+        // paging cursors. The previous unpaged call is kept below for review.
+        // Previous: val remote = withContext(Dispatchers.IO) { scopedReader.listMessages(chatId) } ?: return
+        //           applyLoadedMessages(chatId, remote, expected)
+        val page = withContext(Dispatchers.IO) { scopedReader.listMessagesPage(chatId) } ?: return
+        if (authSnapshot() !== expected) return
+        page.latestCursor?.let { latestCursorByRoom[chatId] = it }
+        val older = page.nextCursor
+        if (older != null) {
+            olderCursorByRoom[chatId] = older
+            olderExhaustedRooms.remove(chatId)
+        } else {
+            olderCursorByRoom.remove(chatId)
+            olderExhaustedRooms.add(chatId)
+        }
+        applyLoadedMessages(chatId, page.messages, expected)
     }
 
     /** Checked refresh for privacy-sensitive consumers. Does not adopt, refresh, or clear credentials. */

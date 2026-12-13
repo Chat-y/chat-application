@@ -151,6 +151,8 @@ class CallSignalingParityTest {
         records: MutableList<CallRecord> = mutableListOf(),
         lowData: Boolean = false,
         clock: () -> Long = { 0L },
+        // 13 Dec 2026: the built-in STUN list is retired; a call needs server-provided ICE.
+        iceServers: List<Map<String, Any?>> = listOf(mapOf("urls" to "stun:test.invalid:3478")),
     ): CallSignalingService = CallSignalingService(
         scope = scope,
         currentUserId = { userId },
@@ -162,6 +164,7 @@ class CallSignalingParityTest {
         callRecordSink = { records.add(it) },
         lowDataUsageEnabled = { lowData },
         monotonicMillis = clock,
+        iceServersProvider = { iceServers },
     )
 
     // ── initiateCall guards (Dart initiateCall) ──────────────────────────
@@ -233,7 +236,8 @@ class CallSignalingParityTest {
         assertTrue(session.isOutgoing)
         assertTrue(session.isVideo)
         assertEquals(AudioRouteType.speaker, session.audioRoute)
-        assertEquals(CallSignalingService.defaultIceServers(), media.iceServersSeen)
+        // 13 Dec 2026: exactly the server-provided list reaches the media layer, unmodified.
+        assertEquals(listOf(mapOf("urls" to "stun:test.invalid:3478")), media.iceServersSeen)
     }
 
     @Test
