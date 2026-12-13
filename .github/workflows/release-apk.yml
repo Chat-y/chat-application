@@ -20,6 +20,16 @@ on:
         description: 'Send the APK to Telegram after the build'
         type: boolean
         default: false
+  # 13 Dec 2026: workflow_dispatch cannot be called through the API for a workflow that only exists
+  # on a non-default branch (the dispatch endpoint returns 404), and the Actions tab only lists
+  # workflows from the default branch, so it cannot be clicked either. A push that touches this file
+  # is the one trigger that works from here. temp-branch-verification.yml ignores this path, so the
+  # push starts exactly one run.
+  push:
+    branches:
+      - codex/chaty-kotlin-messaging-calls-20261213
+    paths:
+      - '.github/workflows/release-apk.yml'
 
 permissions:
   contents: read
@@ -112,7 +122,7 @@ jobs:
 
   send-apk:
     name: Send the APK to Telegram
-    if: ${{ inputs.send_to_telegram }}
+    if: ${{ github.event_name == 'push' || inputs.send_to_telegram }}
     needs: release-apk
     runs-on: ubuntu-latest
     timeout-minutes: 10
