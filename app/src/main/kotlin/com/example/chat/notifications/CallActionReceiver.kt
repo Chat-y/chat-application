@@ -26,6 +26,8 @@ class CallActionReceiver : BroadcastReceiver() {
                     if (active?.callId == callId && active.isActive) {
                         calls.endCall(reason = "notification_hangup")
                     }
+                    // 13 Dec 2026: the ring-scoped foreground service ends with the call.
+                    IncomingCallRingService.stop(context)
                 } catch (e: Exception) {
                     android.util.Log.w("CallActionReceiver", "end call failed: $e")
                 } finally {
@@ -39,6 +41,8 @@ class CallActionReceiver : BroadcastReceiver() {
         val owner = ChatyNotifications.incomingActionOwner(intent) ?: return
         ChatyNotifications.cancelIncomingCall(context, callId)
         ChatyNotifications.forgetCall(callId)
+        // 13 Dec 2026: declining ends the ring, so the ring-scoped service goes with it.
+        IncomingCallRingService.stop(context)
         declineProbe?.let { it(); return }
         if (callId.isEmpty()) return
         val pending = goAsync()

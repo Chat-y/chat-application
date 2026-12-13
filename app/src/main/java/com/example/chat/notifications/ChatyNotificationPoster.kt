@@ -1,6 +1,7 @@
 package com.example.chat.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -155,8 +156,11 @@ object ChatyNotificationPoster {
 
     /** Incoming call. The only action OPENS the app (accept happens in-app after auth/lock/permissions).
      *  [tag] is the lane's canonical c:<generation>:<callId> tag (null for the fixture/direct calls). */
-    internal fun postIncomingCall(context: Context, style: ChatyNotificationStyle, callerName: String, isVideo: Boolean, declineNonce: String?, tag: String? = null, quiet: Boolean = false, acceptNonce: String? = null) {
-        if (!canPost(context)) return
+    /** Builds the incoming-call notification. Split out of [postIncomingCall] on 13 Dec 2026 so the
+     *  ring-scoped foreground service can own the same notification object instead of posting a second
+     *  one beside it. Returns null when the app cannot post notifications at all. */
+    internal fun buildIncomingCall(context: Context, style: ChatyNotificationStyle, callerName: String, isVideo: Boolean, declineNonce: String?, tag: String? = null, quiet: Boolean = false, acceptNonce: String? = null): Notification? {
+        if (!canPost(context)) return null
         ensureChannels(context)
         val open = openApp(context, ChatyNotificationPolicy.INCOMING_CALL_ID)
         val b = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_INCOMING_CALL)
@@ -187,10 +191,28 @@ object ChatyNotificationPoster {
             }?.let { intent -> PendingIntent.getActivity(context, nonce.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
         }
+        // 13 Dec 2026: on API 31+ render this as a platform call (CallStyle), so the system treats the
+        // ring as a call - lock-screen call UI, the standard answer/decline presentation, and call
+        // audio focus - instead of a chat alert. Below 31 the plain CATEGORY_CALL notification stands.
+        if (Build.VERSION.SDK_INT >= 31) {
+            val decline = declineNonce?.let { broadcast(context, ChatyNotificationPolicy.ACTION_DECLINE, it) } ?: open
+            val answer = accept ?: open
+            if (decline != null && answer != null) {
+                runCatching {
+                    val person = androidx.core.app.Person.Builder().setName(callerName).setImportant(true).build()
+                    b.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer))
+                }
+            }
+        }
         if (accept != null) b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notif_call, "Accept", accept)
             .setShowsUserInterface(true).setAuthenticationRequired(true).build())
         else if (open != null) b.addAction(R.drawable.ic_notif_call, "Open to answer", open)
-        try { NotificationManagerCompat.from(context).notify(tag, ChatyNotificationPolicy.INCOMING_CALL_ID, b.build()) } catch (_: SecurityException) {}
+        return runCatching { b.build() }.getOrNull()
+    }
+
+    internal fun postIncomingCall(context: Context, style: ChatyNotificationStyle, callerName: String, isVideo: Boolean, declineNonce: String?, tag: String? = null, quiet: Boolean = false, acceptNonce: String? = null) {
+        val notification = buildIncomingCall(context, style, callerName, isVideo, declineNonce, tag, quiet, acceptNonce) ?: return
+        try { NotificationManagerCompat.from(context).notify(tag, ChatyNotificationPolicy.INCOMING_CALL_ID, notification) } catch (_: SecurityException) {}
     }
 
     /** Generic copy never exposes a caller identity on locked/shared devices. */

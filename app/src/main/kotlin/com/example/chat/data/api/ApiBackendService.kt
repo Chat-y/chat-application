@@ -330,6 +330,13 @@ class ApiBackendService(
         callCoordinator.send(expected, targetUserId, event)
         return queued // Enqueue only, not delivery/receipt.
     }
+    /** 13 Dec 2026: the ring-scoped foreground service (IncomingCallRingService) has to be able to
+     *  (re)open the call-signal socket without owning the UI, as its recovery path for a push that
+     *  never arrived. Same connect path the foreground loop uses; safe to call from any thread
+     *  because ApiRealtimeClient.connect() posts to its own scheduler. */
+    fun ensureRealtimeConnected() {
+        if (!realtime.isConnected) realtime.connect()
+    }
     fun removeCallSignalListener(listener: (Map<String, Any?>) -> Unit) { callSignalListeners.remove(listener) }
 
     private val scopedCallListeners = java.util.concurrent.CopyOnWriteArrayList<(ApiAccountScope, Map<String, Any?>) -> Unit>()

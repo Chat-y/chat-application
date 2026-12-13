@@ -56,33 +56,49 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                     handler.onAccountSyncNudgeAndWait(route.binding)
                 }
             }
-            is PushEnvelope.Route.IncomingCall -> runBlocking {
-                withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
-                    // Same cold-process ensure-init as the sync branch; without it
-                    // an incoming-call push is dropped on an uninitialized backend.
-                    runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                    handler.onAccountIncomingCallNudgeAndWait(route.binding, route.callId)
-                }
-                val session = ServiceLocator.callSignaling.currentSession
-                val alreadyHandledInSession = session?.callId == route.callId
-                val inForeground = runCatching {
-                    withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
-                            .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            is PushEnvelope.Route.IncomingCall -> {
+                // 13 Dec 2026: hold the process for the length of the ring before doing any network
+                // work. onMessageReceived returns in a few seconds and the OS may then kill this
+                // process; without a foreground service the ring, the answer and the decline all race
+                // that kill. The service owns the incoming-call notification from here on.
+                IncomingCallRingService.start(
+                    applicationContext,
+                    callId = route.callId,
+                    callerName = null,
+                    isVideo = route.isVideo,
+                )
+                runBlocking {
+                    withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
+                        // Same cold-process ensure-init as the sync branch; without it
+                        // an incoming-call push is dropped on an uninitialized backend.
+                        runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                        handler.onAccountIncomingCallNudgeAndWait(route.binding, route.callId)
                     }
-                }.getOrDefault(false)
-                if (!alreadyHandledInSession && !inForeground) {
-                    // The payload no longer carries a caller name or a message; take both from app data.
-                    val caller = session?.remoteDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: FALLBACK_CALLER
-                    val isVideo = session?.isVideo ?: route.isVideo
-                    ChatyNotificationPoster.postIncomingCall(
-                        applicationContext,
-                        ChatyNotificationStyle(),
-                        callerName = caller,
-                        isVideo = isVideo,
-                        declineNonce = null,
-                        tag = "c:fcm:${route.callId}"
-                    )
+                    val session = ServiceLocator.callSignaling.currentSession
+                    val alreadyHandledInSession = session?.callId == route.callId
+                    val inForeground = runCatching {
+                        withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+                                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                        }
+                    }.getOrDefault(false)
+                    if (!alreadyHandledInSession && !inForeground) {
+                        // The payload no longer carries a caller name or a message; take both from app data.
+                        val caller = session?.remoteDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: FALLBACK_CALLER
+                        val isVideo = session?.isVideo ?: route.isVideo
+                        // 13 Dec 2026: the ring service owns the incoming-call notification (it started
+                        // above and keeps it alive for the length of the ring). Posting here as well put a
+                        // second, untracked call notification beside it, so this post is retired.
+                        // ChatyNotificationPoster.postIncomingCall(
+                        //     applicationContext,
+                        //     ChatyNotificationStyle(),
+                        //     callerName = caller,
+                        //     isVideo = isVideo,
+                        //     declineNonce = null,
+                        //     tag = "c:fcm:${route.callId}"
+                        // )
+                        android.util.Log.i("ChatyPush", "incoming call ring owned by service; caller=${if (caller == FALLBACK_CALLER) "unknown" else "known"} video=$isVideo")
+                    }
                 }
             }
             PushEnvelope.Route.Ignore -> Unit

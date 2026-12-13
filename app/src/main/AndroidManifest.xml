@@ -292,6 +292,14 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging"
             android:stopWithTask="false" />
+        <!-- Ring-scoped foreground service: exists only while a call is ringing, so the incoming-call
+             notification appears with the call and disappears when it ends. shortService (API 34+)
+             bounds it to three minutes, which is longer than the ring timeout. -->
+        <service
+            android:name="com.example.chat.notifications.IncomingCallRingService"
+            android:exported="false"
+            android:foregroundServiceType="shortService"
+            android:stopWithTask="false" />
         <service
             android:name=".notifications.ChatyFirebaseMessagingService"
             android:exported="false">

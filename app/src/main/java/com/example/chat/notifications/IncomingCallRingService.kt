@@ -1,0 +1,184 @@
+package com.example.chat.notifications
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import com.example.chat.ServiceLocator
+import com.example.chat.data.services.CallRingPolicy
+import com.example.chat.data.services.CallSessionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Ring-scoped foreground service (13 Dec 2026).
+ *
+ * The app stays asleep. A high-priority FCM data message wakes it for an incoming call, and this
+ * service exists only for the length of that ring: it holds the process up long enough to fetch the
+ * queued offer, ring, and accept or decline, then stops and takes its notification with it.
+ *
+ * It is also the recovery path for a push that never arrived: every tick reconnects the call-signal
+ * socket and drains the durable call inbox, so an offer the server queued in `call_signals` still
+ * reaches this device. Nothing here is permanent - the service is bounded by the ring timeout and
+ * exits as soon as the call leaves the ringing state.
+ *
+ * Android 14+ bounds this with the shortService type (three minutes, longer than the ring timeout);
+ * older releases run it as an untyped foreground service. No always-on notification, no boot start.
+ */
+class IncomingCallRingService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var loop: Job? = null
+    @Volatile private var announcedCaller: String? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val callId = intent?.getStringExtra(EXTRA_CALL_ID).orEmpty()
+        if (callId.isBlank()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        // A cold process reaches here before any UI: wire the locator and holders first.
+        runCatching { ServiceLocator.ensurePushReady(applicationContext) }
+        // With the app already in front the in-app ring owns the call; a second foreground service
+        // here would put a duplicate call notification beside it.
+        if (isForeground()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        startForegroundWithRing(intent, callId)
+        if (loop?.isActive != true) loop = scope.launch { ringLoop(callId) }
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundWithRing(intent: Intent, callId: String) {
+        val callerName = intent.getStringExtra(EXTRA_CALLER_NAME).orEmpty().ifBlank { "Incoming call" }
+        val isVideo = intent.getBooleanExtra(EXTRA_IS_VIDEO, false)
+        val declineNonce = intent.getStringExtra(EXTRA_DECLINE_NONCE)
+        val acceptNonce = intent.getStringExtra(EXTRA_ACCEPT_NONCE)
+        val notification = ChatyNotificationPoster.buildIncomingCall(
+            context = this,
+            style = ChatyNotificationStyle(),
+            callerName = callerName,
+            isVideo = isVideo,
+            declineNonce = declineNonce,
+            tag = null,
+            quiet = false,
+            acceptNonce = acceptNonce,
+        ) ?: minimalRingNotification(callerName)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }
+    }
+
+    /** Fallback when notifications are blocked: the service still needs a foreground notification. */
+    private fun minimalRingNotification(callerName: String) = androidx.core.app.NotificationCompat
+        .Builder(this, ChatyNotificationPolicy.CH_INCOMING_CALL)
+        .setSmallIcon(com.example.chat.R.drawable.ic_notif_call)
+        .setContentTitle(callerName)
+        .setContentText("Incoming call")
+        .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+        .setOngoing(true)
+        .setSilent(true)
+        .build()
+
+    private fun isForeground(): Boolean = runCatching {
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    }.getOrDefault(false)
+
+    private suspend fun ringLoop(callId: String) {
+        val deadline = SystemClock.elapsedRealtime() + CallRingPolicy.TIMEOUT_MILLIS + RING_GRACE_MS
+        while (scope.isActive && SystemClock.elapsedRealtime() < deadline) {
+            val api = ServiceLocator.apiBackend
+            val meta = runCatching { api.multiAccount.activeAccountMeta() }.getOrNull() ?: break
+            if (meta.sessionExpired) break
+            // Recovery for a missed push: socket first, then the durable inbox.
+            runCatching { api.ensureRealtimeConnected() }
+            runCatching { ServiceLocator.replayAccountCallInbox(meta.accountHash) }
+            val session = runCatching { ServiceLocator.callSignaling.currentSession }.getOrNull()
+            if (session != null && session.callId == callId && session.state != CallSessionState.incoming) break
+            // The push payload carries no caller identity; once the offer is in hand, redraw the same
+            // notification with the real name instead of leaving a generic "Incoming call" on screen.
+            if (session != null && session.callId == callId && session.state == CallSessionState.incoming) {
+                val name = session.remoteDisplayName?.trim()?.takeIf { it.isNotEmpty() }
+                if (name != null && name != announcedCaller) {
+                    announcedCaller = name
+                    runCatching {
+                        ChatyNotificationPoster.buildIncomingCall(
+                            context = this,
+                            style = ChatyNotificationStyle(),
+                            callerName = name,
+                            isVideo = session.isVideo,
+                            declineNonce = null,
+                            tag = null,
+                            quiet = false,
+                            acceptNonce = null,
+                        )?.let { notification ->
+                            if (Build.VERSION.SDK_INT >= 34) {
+                                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+                            } else {
+                                startForeground(NOTIFICATION_ID, notification)
+                            }
+                        }
+                    }
+                }
+            }
+            delay(DRAIN_INTERVAL_MS)
+        }
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        loop = null
+        scope.cancel()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val NOTIFICATION_ID = ChatyNotificationPolicy.INCOMING_CALL_ID
+        private const val DRAIN_INTERVAL_MS = 5_000L
+        private const val RING_GRACE_MS = 5_000L
+
+        const val EXTRA_CALL_ID = "call_id"
+        const val EXTRA_CALLER_NAME = "caller_name"
+        const val EXTRA_IS_VIDEO = "is_video"
+        const val EXTRA_DECLINE_NONCE = "decline_nonce"
+        const val EXTRA_ACCEPT_NONCE = "accept_nonce"
+
+        fun start(context: Context, callId: String, callerName: String?, isVideo: Boolean, declineNonce: String? = null, acceptNonce: String? = null) {
+            if (callId.isBlank()) return
+            val intent = Intent(context, IncomingCallRingService::class.java).apply {
+                putExtra(EXTRA_CALL_ID, callId)
+                putExtra(EXTRA_CALLER_NAME, callerName.orEmpty())
+                putExtra(EXTRA_IS_VIDEO, isVideo)
+                putExtra(EXTRA_DECLINE_NONCE, declineNonce)
+                putExtra(EXTRA_ACCEPT_NONCE, acceptNonce)
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                else context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, IncomingCallRingService::class.java)) }
+        }
+    }
+}
