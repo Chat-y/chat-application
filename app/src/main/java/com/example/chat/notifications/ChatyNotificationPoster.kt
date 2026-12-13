@@ -36,6 +36,20 @@ object ChatyNotificationPoster {
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             },
         )
+        // FCM phase two (13 Dec 2026): the backend names this id in its payload, and FCM needs the channel
+        // to exist before such a notification arrives. Created unconditionally at process start so a push can
+        // never land on FCM's own fallback channel. Pushes are data-only now, so this is the safety net.
+        nm.createNotificationChannel(
+            NotificationChannel(
+                ChatyPushChannels.SERVER_MESSAGES,
+                ChatyPushChannels.SERVER_MESSAGES_LABEL,
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = ChatyPushChannels.SERVER_MESSAGES_DESCRIPTION
+                enableVibration(true)
+                setShowBadge(true)
+            },
+        )
         nm.createNotificationChannel(
             NotificationChannel(ChatyNotificationPolicy.CH_INCOMING_CALL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Incoming voice and video calls"; enableVibration(true); setShowBadge(false)

@@ -383,15 +383,28 @@ object ServiceLocator {
         startNetworkRecovery(service)
     }
 
+    /** Last platform token this installation registered (FCM phase two, 13 Dec 2026). Sign-out needs it in
+     *  a process that never fetched one, otherwise the server binding outlives the session. The token is a
+     *  routing handle, not a credential: the server already stores it and it is useless without a project key. */
+    private val pushTokenPrefs by lazy {
+        requireContext().getSharedPreferences("chaty_push_token_v1", android.content.Context.MODE_PRIVATE)
+    }
+
     /** FCM token lifecycle (firebase_notification_service.dart port),
      *  installed into FcmRegistrarHolder so the framework-created
      *  ChatyFirebaseMessagingService reaches it. Runtime delivery stays
      *  inert until a real google-services.json lands. */
+
     val fcmRegistrar: com.example.chat.data.api.FcmTokenRegistrar by lazy {
         com.example.chat.data.api.FcmTokenRegistrar(
             apiDevices = (apiBackendUnderConstruction ?: apiBackend).deviceTokenClient,
             log = { android.util.Log.d("FcmTokenRegistrar", it) },
             runAsync = { block -> Thread(block, "fcm-register").start() },
+            loadPersistedToken = { pushTokenPrefs.getString("token", null) },
+            persistToken = { token ->
+                if (token == null) pushTokenPrefs.edit().remove("token").apply()
+                else pushTokenPrefs.edit().putString("token", token).apply()
+            },
 // Prior source:             registerRetainedAccounts = { token -> appScope.launch(kotlinx.coroutines.Dispatchers.IO) { accountPushBindings.registerRetained(token) } },
             registerRetainedAccounts = { _ -> com.example.chat.notifications.PushRegistrationRecoveryWorker.enqueue(requireContext()) },
             // Dart FirebaseMessaging.getToken(); throws IllegalStateException while FirebaseApp is
@@ -1132,6 +1145,10 @@ object ServiceLocator {
         callNotificationsStarted = true
         val ctx = requireContext()
         com.example.chat.notifications.ChatyNotifications.ensureChannels(ctx)
+        // FCM phase two (13 Dec 2026): create the channels the backend names in its payload at process
+        // start, not on the first local post, so a push that arrives before any notification exists cannot
+        // land on FCM's fallback channel. Previous source created only the legacy ids here.
+        com.example.chat.notifications.ChatyNotificationPoster.ensureChannels(ctx)
         callLifecycle // keeps the active-call foreground service in sync with the session
         apiBackend.onConversationRead = { roomId ->
             com.example.chat.notifications.ChatyNotifications.cancelMessages(ctx, roomId)

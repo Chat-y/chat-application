@@ -55,12 +55,23 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Chaty"
         android:networkSecurityConfig="@xml/network_security_config">
-        <!-- Firebase's eager provider is replaced by explicit authenticated initialization below. -->
-        <provider android:name="com.google.firebase.provider.FirebaseInitProvider"
-            android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" />
+        <!-- FCM phase two (13 Dec 2026): the eager provider is RESTORED.
+             A process Android starts because a push arrived reaches the FCM receiver before
+             ChatyApplication.onCreate's asynchronous, session-gated Firebase init, so the SDK had no default
+             FirebaseApp and the message was dropped. FirebaseApp now exists from process start; this
+             provider does not fetch a token (firebase_messaging_auto_init_enabled stays false below) and it
+             does not enable analytics. Previous source retained:
+             <provider android:name="com.google.firebase.provider.FirebaseInitProvider"
+                 android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" /> -->
         <!-- Auth is analytics-free; messaging token registration is explicitly enabled after sign-in. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <!-- FCM phase two: the backend names chat_messages for message pushes. A payload that names no
+             channel, or names one this build did not create, must not land on FCM's fallback channel. -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="chat_messages" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notif_chat" />
 
 
         <activity

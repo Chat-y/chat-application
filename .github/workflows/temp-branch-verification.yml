@@ -44,7 +44,7 @@ jobs:
           google_services_json_b64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
       # No -PsplitApks, so this is the universal APK: arm64-v8a, armeabi-v7a and x86_64.
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: bash ci/gradle-retry.sh --no-daemon :app:assembleDebug
       - name: Upload debug APK
         if: always()
         uses: actions/upload-artifact@v4
@@ -71,31 +71,31 @@ jobs:
         name: ApiRealtimeSocketAuthHeaderTest
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.ApiRealtimeSocketAuthHeaderTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.ApiRealtimeSocketAuthHeaderTest"
 
       - id: history-paging
         name: ApiChatHistoryPagingTest
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.ApiChatHistoryPagingTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.ApiChatHistoryPagingTest"
 
       - id: ice-unavailable
         name: CallIceServersUnavailableTest
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallIceServersUnavailableTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallIceServersUnavailableTest"
 
       - id: signaling-parity
         name: CallSignalingParityTest
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
 
       - id: api-call-parity
         name: LatestApiCallParityTest
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
 
       - name: Upload focused test reports
         if: always()
@@ -196,13 +196,13 @@ jobs:
         name: CallSignalingParityTest (kotlin)
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
 
       - id: base-api-call
         name: LatestApiCallParityTest (kotlin)
         continue-on-error: true
         timeout-minutes: 12
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
 
       - name: Upload kotlin control reports
         if: always()
@@ -238,7 +238,7 @@ jobs:
       - name: Full unit suite
         continue-on-error: true
         timeout-minutes: 45
-        run: gradle --no-daemon :app:testDebugUnitTest
+        run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -254,7 +254,7 @@ jobs:
   # call reaches connected on both devices with inbound RTP bytes climbing, and nothing about
   # audio: the emulators run with -no-audio.
   two-device-call:
-    name: Two-device call proof
+    name: Two-device call and notification proof
     if: github.event_name == 'workflow_dispatch' && inputs.run_call_proof == 'true'
     needs: debug-apk
     runs-on: ubuntu-latest
@@ -292,8 +292,24 @@ jobs:
           done
           adb devices
 
-      - name: Run the two-device call proof
-        timeout-minutes: 30
+      # The notification part cannot work without this: an APK built without
+      # google-services.json has no Firebase options, so no token is ever registered and no
+      # push can arrive. The driver reports BLOCKED with this reason rather than skipping.
+      - name: Record whether the APK is FCM-capable
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ] || [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "GOOGLE_SERVICES_PRESENT=1" >> "$GITHUB_ENV"
+            echo "google-services.json secret: present"
+          else
+            echo "GOOGLE_SERVICES_PRESENT=0" >> "$GITHUB_ENV"
+            echo "::warning::No google-services.json secret. The notification part will be reported BLOCKED, not skipped."
+          fi
+
+      - name: Run the two-device call and notification proof
+        timeout-minutes: 45
         run: |
           APK="$(find apk -name '*.apk' | head -1)"
           echo "using $APK"

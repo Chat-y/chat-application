@@ -25,7 +25,7 @@ class ApiDeviceTokenClientParityTest {
     @Test
     fun registerPostsExactBodyHeadersAndUrl() {
         val t = FakeTransport()
-        client(t).registerDeviceToken("fcm-abc")
+        client(t).registerDeviceToken("fcm-abc", "android")
         assertEquals(
             """POST https://api.example.com/me/devices Bearer tok tenant-1 {"fcm_token":"fcm-abc","device_type":"android"}""",
             t.calls.single(),
@@ -35,7 +35,7 @@ class ApiDeviceTokenClientParityTest {
     @Test
     fun registerFallsBackToAppUsersPathOn404() {
         val t = FakeTransport(mutableListOf(404, 200))
-        client(t).registerDeviceToken("fcm-abc")
+        client(t).registerDeviceToken("fcm-abc", "android")
         assertEquals(2, t.calls.size)
         assertTrue(t.calls[1].startsWith("POST https://api.example.com/app-users/me/devices "))
     }
@@ -43,8 +43,8 @@ class ApiDeviceTokenClientParityTest {
     @Test
     fun registerSkipsWhenUnauthenticatedOrEmptyToken() {
         val t = FakeTransport()
-        client(t, token = null).registerDeviceToken("fcm-abc")
-        client(t).registerDeviceToken("")
+        client(t, token = null).registerDeviceToken("fcm-abc", "android")
+        client(t).registerDeviceToken("", "android")
         assertTrue(t.calls.isEmpty())
     }
 
@@ -61,8 +61,8 @@ class ApiDeviceTokenClientParityTest {
     @Test
     fun registerRejectsMalformedTokenAndSkipsMissingBearer() {
         val t = FakeTransport()
-        client(t, token = null).registerDeviceToken("fcm-valid")
-        client(t).registerDeviceToken("fcm-token\\r\\n\\\"attack")
+        client(t, token = null).registerDeviceToken("fcm-valid", "android")
+        client(t).registerDeviceToken("fcm-token\\r\\n\\\"attack", "android")
         assertTrue(t.calls.isEmpty())
     }
 
@@ -73,7 +73,7 @@ class ApiDeviceTokenClientParityTest {
                 throw RuntimeException("boom")
             }
         }
-        client(t).registerDeviceToken("fcm-abc")
+        client(t).registerDeviceToken("fcm-abc", "android")
     }
 
     @Test

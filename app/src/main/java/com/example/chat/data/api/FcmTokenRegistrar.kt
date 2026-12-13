@@ -1,5 +1,18 @@
 package com.example.chat.data.api
 
+/** Device-token plane this registrar talks to. Implemented by [ApiDeviceTokenClient] in production and by
+ *  a fake in JVM tests, so the registration policy stays context-free. */
+interface DeviceTokenSink {
+    fun registerDeviceToken(fcmToken: String, deviceType: String)
+    fun unregisterDeviceToken(fcmToken: String)
+
+    /** Logout variant: capture the session credentials now, perform the DELETE on [runAsync].
+     *  Sign-out clears the session immediately after this call, so a delete dispatched later would
+     *  otherwise find no bearer. Default keeps simple fakes working. */
+    fun unregisterDeviceTokenOnLogout(fcmToken: String, runAsync: (() -> Unit) -> Unit) =
+        runAsync { unregisterDeviceToken(fcmToken) }
+}
+
 /** Port of the api branch's FirebaseNotificationService token lifecycle
  *  (lib/core/services/firebase_notification_service.dart:120-172):
  *  _registerWithBackends / syncTokenOnLogin / unregisterOnLogout. The
@@ -14,7 +27,7 @@ package com.example.chat.data.api
  *  after logging, exactly like Dart.
  */
 class FcmTokenRegistrar(
-    private val apiDevices: ApiDeviceTokenClient,
+    private val apiDevices: DeviceTokenSink,
     /** Supabase PushTokenService.registerPlatformToken equivalent; null while
      *  the Supabase device registry remains unported. */
     private val pushRegistry: ((String) -> Unit)? = null,
@@ -28,6 +41,10 @@ class FcmTokenRegistrar(
      *  because the hook can be invoked on the main thread; the default runs inline for JVM tests). */
     private val runAsync: (() -> Unit) -> Unit = { block -> block() },
     private val registerRetainedAccounts: ((String) -> Unit)? = null,
+    /** Last platform token this installation registered, so sign-out can remove the binding in a process
+     *  that never fetched a token (FCM phase two, 13 Dec 2026). */
+    private val loadPersistedToken: () -> String? = { null },
+    private val persistToken: (String?) -> Unit = {},
 ) {
     @Volatile
     private var fcmToken: String? = null
@@ -45,7 +62,7 @@ class FcmTokenRegistrar(
         if (fetch != null) {
             try {
                 fetch({ t ->
-                    if (!t.isNullOrEmpty()) fcmToken = t
+                    if (!t.isNullOrEmpty()) remember(t)
                     onResult(t)
                 }, { onResult(null) })
             } catch (_: Throwable) {
@@ -60,7 +77,7 @@ class FcmTokenRegistrar(
      *  funnel here: remember the token and register it with every backend
      *  that is currently available (Dart _registerWithBackends). */
     fun onTokenReceived(token: String) {
-        fcmToken = token
+        remember(token)
         registerWithBackends(token)
     }
 
@@ -114,7 +131,7 @@ class FcmTokenRegistrar(
         try {
             fetch({ token ->
                 if (!token.isNullOrEmpty()) {
-                    fcmToken = token
+                    remember(token)
                     runAsync { registerWithBackends(token) }
                 }
             }, { e -> log("[FcmTokenRegistrar] Failed to get FCM token: $e") })
@@ -123,15 +140,58 @@ class FcmTokenRegistrar(
         }
     }
 
-    /** Dart unregisterOnLogout: api-hub DELETE for the remembered token. */
+    /** Dart unregisterOnLogout: api-hub DELETE for the remembered token.
+     *
+     *  FCM phase two (13 Dec 2026). The previous body returned without doing anything whenever this
+     *  process had not seen a token, which left the server binding alive and kept a signed-out device
+     *  receiving notifications. The token is now taken from the persisted copy first (no network, no
+     *  Firebase needed), and only fetched as a last resort. The DELETE captures the bearer before
+     *  sign-out clears the session, then runs off the main thread.
+     *  Previous source: val token = fcmToken; if (!token.isNullOrEmpty()) { try { apiDevices
+     *  .unregisterDeviceToken(token) } catch (_: Exception) { } } */
     fun unregisterOnLogout() {
         if (com.example.chat.data.demo.DemoMode.active) return
-        val token = fcmToken
-        if (!token.isNullOrEmpty()) {
+        val known = fcmToken?.takeIf { it.isNotEmpty() }
+            ?: loadPersistedToken()?.takeIf { it.isNotEmpty() }
+        if (known != null) {
             try {
-                apiDevices.unregisterDeviceToken(token)
+                apiDevices.unregisterDeviceTokenOnLogout(known, runAsync)
             } catch (_: Exception) {
             }
+            forget()
+            return
+        }
+        val fetch = tokenFetcher ?: return
+        try {
+            fetch({ token ->
+                if (!token.isNullOrEmpty()) {
+                    try {
+                        apiDevices.unregisterDeviceTokenOnLogout(token, runAsync)
+                    } catch (_: Exception) {
+                    }
+                    forget()
+                }
+            }, { e -> log("[FcmTokenRegistrar] Logout could not read the platform token: $e") })
+        } catch (e: Exception) {
+            log("[FcmTokenRegistrar] Logout could not read the platform token: $e")
+        }
+    }
+
+    /** In-memory copy plus the persisted copy sign-out relies on. The token is a routing handle, not a
+     *  credential: it is already stored server-side and is useless without a project key. */
+    private fun remember(token: String) {
+        fcmToken = token
+        try {
+            persistToken(token)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun forget() {
+        fcmToken = null
+        try {
+            persistToken(null)
+        } catch (_: Exception) {
         }
     }
 }

@@ -23,6 +23,17 @@ class ChatyApplication : Application() {
         else ServiceLocator.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { runIntegrityDiagnostics() }
         UniffiMlsEngine.install()
         ServiceLocator.init(this)
+        // FCM phase two (13 Dec 2026): a process Android started because a push arrived must have a default
+        // FirebaseApp before the SDK hands us the message. The manifest provider now does this at process
+        // start; this is the synchronous belt-and-braces for a build where the provider is absent. It fetches
+        // no token (messaging auto-init stays off) and touches no session, so it cannot race the restore.
+        try {
+            if (com.google.firebase.FirebaseApp.getApps(this).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(this)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ChatyPush", "Firebase init unavailable at process start: ${e.javaClass.simpleName}")
+        }
         // MV-R5-011: app-owned stale pending exports only; never published gallery media.
         ServiceLocator.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.example.chat.ui.media.sweepStalePendingGalleryRows(this@ChatyApplication)

@@ -242,9 +242,85 @@ sleep 3
 adb -s "$SER_A" pull /sdcard/call-A.mp4 "$OUT/call-A.mp4" > /dev/null 2>&1 || true
 adb -s "$SER_B" pull /sdcard/call-B.mp4 "$OUT/call-B.mp4" > /dev/null 2>&1 || true
 
-python3 - "$OUT" "$SIGNALING" "$UA" "$UB" "$ROOM" <<'PY' | tee -a "$VERDICT"
+# The call is still up on both devices at this point. End it so the notification part starts
+# from a normal conversation, not from a call screen.
+log "=== ending the call"
+tap_text "$SER_A" "End call" > /dev/null || tap_text "$SER_A" "Hang up" > /dev/null || adb -s "$SER_A" shell input keyevent 4 > /dev/null 2>&1
+sleep 2
+tap_text "$SER_B" "End call" > /dev/null || tap_text "$SER_B" "Hang up" > /dev/null || adb -s "$SER_B" shell input keyevent 4 > /dev/null 2>&1
+sleep 3
+shot "$SER_A" "06b-after-call"
+shot "$SER_B" "06b-after-call"
+
+# --- notifications ---------------------------------------------------------------------------
+# Checked preconditions, never assumed. If any fails, the notification part is reported as
+# BLOCKED with the reason in the verdict; it is not skipped silently.
+NOTIF_BLOCKED=""
+gms_present() { adb -s "$1" shell pm list packages 2>/dev/null | tr -d '\r' | grep -q "package:com.google.android.gms"; }
+if [ "${GOOGLE_SERVICES_PRESENT:-0}" != "1" ]; then
+  NOTIF_BLOCKED="the APK was built without google-services.json, so it is not FCM-capable"
+elif ! gms_present "$SER_A" || ! gms_present "$SER_B"; then
+  NOTIF_BLOCKED="Google Play services is not installed on the emulator image"
+fi
+
+notification_present() { # serial expected_text
+  adb -s "$1" shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' | grep -q -- "$2"
+}
+
+notif_case() { # label receiver_serial sender_serial receiver_username home|kill
+  local label=$1 rs=$2 ss=$3 peer=$4 mode=$5 text i=0 found=no
+  if [ "$mode" = "kill" ]; then
+    # Closest scriptable equivalent of swiping the app out of recents: the process and its
+    # sockets are gone, so only a real push can bring it back.
+    adb -s "$rs" shell am force-stop "$PKG" > /dev/null 2>&1
+  else
+    adb -s "$rs" shell input keyevent 3 > /dev/null 2>&1
+  fi
+  sleep 3
+  text="proof ${label} $RANDOM"
+  open_chat_with "$ss" "$peer" || { log "NOTIF FAIL $label: sender could not open the chat"; return 1; }
+  adb -s "$ss" shell input text "$text"
+  sleep 1
+  tap_text "$ss" "Send" > /dev/null || adb -s "$ss" shell input keyevent 66
+  shot "$ss" "07-sent-$label"
+  while [ $i -lt 30 ]; do
+    if notification_present "$rs" "$text"; then found=yes; break; fi
+    sleep 2; i=$((i + 2))
+  done
+  shot "$rs" "08-notif-$label"
+  adb -s "$rs" shell cmd statusbar expand-notifications > /dev/null 2>&1 || true
+  sleep 2
+  shot "$rs" "09-shade-$label"
+  if [ "$found" = "no" ]; then
+    adb -s "$rs" shell cmd statusbar collapse > /dev/null 2>&1 || true
+    log "NOTIF FAIL $label: no notification appeared within 30 seconds"
+    return 1
+  fi
+  if ! tap_text "$rs" "$text" > /dev/null; then
+    tap_text "$rs" "$peer" > /dev/null || true
+  fi
+  sleep 4
+  shot "$rs" "10-opened-$label"
+  if has_text "$rs" "$text"; then
+    log "NOTIF OK $label: notification appeared and tapping it opened that conversation"
+    return 0
+  fi
+  log "NOTIF FAIL $label: notification appeared but the tap did not open that conversation"
+  return 1
+}
+
+NOTIF_BG="not run"
+NOTIF_KILLED="not run"
+if [ -z "$NOTIF_BLOCKED" ]; then
+  notif_case background "$SER_A" "$SER_B" "$UA" home && NOTIF_BG="pass" || NOTIF_BG="fail"
+  notif_case recents-killed "$SER_A" "$SER_B" "$UA" kill && NOTIF_KILLED="pass" || NOTIF_KILLED="fail"
+else
+  log "NOTIFICATIONS BLOCKED: $NOTIF_BLOCKED"
+fi
+
+python3 - "$OUT" "$SIGNALING" "$UA" "$UB" "$ROOM" "$NOTIF_BG" "$NOTIF_KILLED" "$NOTIF_BLOCKED" <<'PY' | tee -a "$VERDICT"
 import sys, pathlib, re
-out, signaling, ua, ub, room = sys.argv[1:6]
+out, signaling, ua, ub, room, notif_bg, notif_killed, notif_blocked = sys.argv[1:9]
 def series(p):
     f = pathlib.Path(out) / p
     return [int(x) for x in re.findall(r'received=(\d+)', f.read_text(errors='ignore'))] if f.exists() else []
@@ -259,6 +335,12 @@ print('  signalling offer and answer exchanged:', signaling)
 print('  A inbound RTP bytes climbing:', verdict(sa), '(samples %d, first %d, last %d)' % (len(sa), sa[0] if sa else 0, sa[-1] if sa else 0))
 print('  B inbound RTP bytes climbing:', verdict(sb), '(samples %d, first %d, last %d)' % (len(sb), sb[0] if sb else 0, sb[-1] if sb else 0))
 print('  microphone tested: no (emulators run with -no-audio; no audio claim is made)')
+if notif_blocked:
+    print('  notification, app in background: BLOCKED -', notif_blocked)
+    print('  notification, app killed from recents: BLOCKED -', notif_blocked)
+else:
+    print('  notification, app in background: %s' % notif_bg)
+    print('  notification, app killed from recents: %s' % notif_killed)
 print('  network: two emulators on one host share a friendly network; this does not prove the mobile-data case')
 PY
 

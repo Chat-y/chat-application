@@ -17,7 +17,7 @@ class ApiDeviceTokenClient(
     private val token: () -> String?,
     private val transport: Transport = OkHttpTransport(),
     private val log: (String) -> Unit = {},
-) {
+) : DeviceTokenSink {
 
     /** Minimal HTTP seam so the client is JVM-testable without OkHttp. */
     interface Transport {
@@ -31,7 +31,7 @@ class ApiDeviceTokenClient(
                 ch == ':' || ch == '-' || ch == '_' || ch == '.'
         } }
 
-    fun registerDeviceToken(fcmToken: String, deviceType: String = "android") {
+    override fun registerDeviceToken(fcmToken: String, deviceType: String) {
         val bearer = token()?.takeIf { it.isNotBlank() } ?: return
         if (com.example.chat.data.demo.DemoMode.active || bearer == com.example.chat.data.demo.DemoMode.TOKEN) return
         val safeToken = safeFcmToken(fcmToken) ?: return
@@ -48,17 +48,24 @@ class ApiDeviceTokenClient(
             .toString()
         try {
             val status = transport.send("POST", "$base/me/devices", headers, body)
-            if (status == 404) {
+            val finalStatus = if (status == 404) {
                 transport.send("POST", "$base/app-users/me/devices", headers, body)
+            } else status
+            // FCM phase two (13 Dec 2026): report the outcome instead of always claiming success.
+            // Previous source logged "registered" after any status, so a rejected registration looked
+            // healthy in the log while no binding existed.
+            if (finalStatus in 200..299) {
+                log("[ApiDeviceTokenClient] FCM token registered with backend")
+            } else {
+                log("[ApiDeviceTokenClient] FCM token registration failed with HTTP $finalStatus")
             }
-            log("[ApiDeviceTokenClient] FCM token registered with backend")
         } catch (e: Exception) {
             log("[ApiDeviceTokenClient] Error registering FCM token: $e")
         }
     }
 
     /** Port of ApiBackendService.unregisterDeviceToken. */
-    fun unregisterDeviceToken(fcmToken: String) {
+    override fun unregisterDeviceToken(fcmToken: String) {
         val bearer = token()?.takeIf { it.isNotBlank() } ?: return
         if (com.example.chat.data.demo.DemoMode.active || bearer == com.example.chat.data.demo.DemoMode.TOKEN) return
         val safeToken = safeFcmToken(fcmToken) ?: return
@@ -76,6 +83,31 @@ class ApiDeviceTokenClient(
             log("[ApiDeviceTokenClient] FCM token unregistered from backend")
         } catch (e: Exception) {
             log("[ApiDeviceTokenClient] Error unregistering FCM token: $e")
+        }
+    }
+
+    /** Logout variant (FCM phase two, 13 Dec 2026): the bearer is captured HERE, at sign-out time,
+     *  because sign-out clears the session immediately after the hook returns; the DELETE itself runs on
+     *  [runAsync] so no network call lands on the main thread. */
+    override fun unregisterDeviceTokenOnLogout(fcmToken: String, runAsync: (() -> Unit) -> Unit) {
+        val bearer = token()?.takeIf { it.isNotBlank() } ?: return
+        if (com.example.chat.data.demo.DemoMode.active || bearer == com.example.chat.data.demo.DemoMode.TOKEN) return
+        val safeToken = safeFcmToken(fcmToken) ?: return
+        val base = restApiBaseUrl().trimEnd('/')
+        val headers = mapOf(
+            "Authorization" to "Bearer $bearer",
+            "x-tenant-id" to tenantId(),
+        )
+        runAsync {
+            try {
+                val status = transport.send("DELETE", "$base/me/devices/$safeToken", headers, null)
+                if (status == 404) {
+                    transport.send("DELETE", "$base/app-users/me/devices/$safeToken", headers, null)
+                }
+                log("[ApiDeviceTokenClient] FCM token unregistered on logout")
+            } catch (e: Exception) {
+                log("[ApiDeviceTokenClient] Error unregistering FCM token on logout: $e")
+            }
         }
     }
 

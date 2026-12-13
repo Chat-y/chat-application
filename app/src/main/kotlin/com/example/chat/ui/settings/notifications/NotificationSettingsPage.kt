@@ -173,6 +173,17 @@ fun NotificationSettingsPage(
     val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
     var currentFcmToken by remember { mutableStateOf<String?>(com.example.chat.ServiceLocator.fcmRegistrar.currentToken) }
     var isFetchingToken by remember { mutableStateOf(false) }
+    // FCM phase two (13 Dec 2026): POST_NOTIFICATIONS denied used to be invisible here. While it is denied
+    // nothing Chaty posts can appear, so the page shows it as a standing state with a way out.
+    val pushContext = androidx.compose.ui.platform.LocalContext.current
+    var pushPermissionGranted by remember {
+        mutableStateOf(
+            com.example.chat.ui.onboarding.ChatyPermissions.isGranted(
+                pushContext,
+                com.example.chat.ui.onboarding.ChatyPermissions.notification,
+            ),
+        )
+    }
 
     LaunchedEffect(Unit) {
         if (currentFcmToken.isNullOrEmpty()) {
@@ -206,7 +217,16 @@ fun NotificationSettingsPage(
     LaunchedEffect(bridge) { refreshPermissions() }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, bridge) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) scope.launch { refreshPermissions() } }
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) {
+                // Re-read the runtime permission so the banner clears the moment the user allows it.
+                pushPermissionGranted = com.example.chat.ui.onboarding.ChatyPermissions.isGranted(
+                    pushContext,
+                    com.example.chat.ui.onboarding.ChatyPermissions.notification,
+                )
+                scope.launch { refreshPermissions() }
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
@@ -340,6 +360,35 @@ fun NotificationSettingsPage(
                 title = "Push notifications & FCM token",
                 description = "Your device Firebase Cloud Messaging (FCM) registration token. Use this to manually test push delivery with curl or API calls.",
             ) {
+                if (!pushPermissionGranted) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                            .background(colors.surface, RoundedCornerShape(14.dp))
+                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                    ) {
+                        Text(
+                            "Notifications are blocked",
+                            color = colors.foreground,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Android is blocking every Chaty notification, so messages and calls cannot alert you. Allow them in system settings.",
+                            color = colors.foreground,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(
+                            onClick = {
+                                com.example.chat.ui.onboarding.ChatyPermissions.openAppSettings(pushContext)
+                            },
+                        ) {
+                            Text("Open Android settings")
+                        }
+                    }
+                }
                 Column(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
                         .background(colors.surface, RoundedCornerShape(14.dp))

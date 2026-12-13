@@ -131,7 +131,7 @@ class DemoNonRestGuardTest {
             { "https://api.example.com/" }, { "tenant-1" }, { DemoMode.TOKEN }, transport,
         )
         DemoMode.active = false // e.g. cleared by signOut before the hook runs
-        devices.registerDeviceToken("fcm-x")
+        devices.registerDeviceToken("fcm-x", "android")
         devices.unregisterDeviceToken("fcm-x")
         assertTrue("synthetic demo token must never be sent", transport.calls.isEmpty())
     }

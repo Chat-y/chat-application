@@ -12,10 +12,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  Two events only:
  *   - onNewToken: forward to the registrar (dual-backend registration,
  *     exactly the ported Dart lifecycle).
- *   - onMessageReceived: our nudges are content-free data messages
- *     ({type: "sync"}); hand them to the push-agnostic wake handler. Any
- *     message carrying a notification block or unexpected data is ignored -
- *     we never render push-provided content.
+ *   - onMessageReceived: our nudges are data-only messages ({type: "sync"} or
+ *     {type: "incoming_call"}), so this callback now runs in the background too.
+ *     The payload is classified by [PushEnvelope] and handed to the push-agnostic
+ *     wake handler. Nothing is ever rendered from push-provided content: the
+ *     sender and the message text come from app data after the wake.
+ *
+ *  FCM phase two (13 Dec 2026): the previous build accepted a payload that also
+ *  carried a `notification` block, which made Android display it itself and skip
+ *  this callback entirely in the background. The server no longer sends one.
  */
 class ChatyFirebaseMessagingService : FirebaseMessagingService() {
 
@@ -30,64 +35,63 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val binding = message.data["account_binding"]?.takeIf { it.isNotBlank() }
-        val type = message.data["type"]
-        val callId = if (type == "incoming_call") message.data["call_id"]?.takeIf { it.isNotBlank() } else null
+        val route = PushEnvelope.route(message.data)
+        val urgent = message.priority == RemoteMessage.PRIORITY_HIGH
 
         // Persist continuation before any network work; OS may kill this process after the callback.
-        if (binding != null && (type == "sync" || type == "incoming_call")) {
-            AccountPushRecoveryWorker.enqueue(applicationContext, binding, callId,
-                urgent = message.priority == RemoteMessage.PRIORITY_HIGH)
+        when (route) {
+            is PushEnvelope.Route.Sync ->
+                AccountPushRecoveryWorker.enqueue(applicationContext, route.binding, null, urgent)
+            is PushEnvelope.Route.IncomingCall ->
+                AccountPushRecoveryWorker.enqueue(applicationContext, route.binding, route.callId, urgent)
+            PushEnvelope.Route.Ignore -> return
         }
-
-        // Do not abort if message.notification is present: background data sync
-        // and full-screen incoming call alerts must still be handled.
-        if (binding == null) return
-        if (type != "sync" && type != "incoming_call") return
 
         ServiceLocator.ensurePushReady(applicationContext)
         val handler = PushWakeHolder.handler ?: return
-        when (type) {
-            "sync" -> runBlocking {
+        when (route) {
+            is PushEnvelope.Route.Sync -> runBlocking {
                 withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                     runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                    handler.onAccountSyncNudgeAndWait(binding)
+                    handler.onAccountSyncNudgeAndWait(route.binding)
                 }
             }
-            "incoming_call" -> callId?.let { _ ->
-                runBlocking {
-                    withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
-                        // Same cold-process ensure-init as the sync branch; without it
-                        // an incoming-call push is dropped on an uninitialized backend.
-                        runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                        handler.onAccountIncomingCallNudgeAndWait(binding, callId)
+            is PushEnvelope.Route.IncomingCall -> runBlocking {
+                withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
+                    // Same cold-process ensure-init as the sync branch; without it
+                    // an incoming-call push is dropped on an uninitialized backend.
+                    runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    handler.onAccountIncomingCallNudgeAndWait(route.binding, route.callId)
+                }
+                val session = ServiceLocator.callSignaling.currentSession
+                val alreadyHandledInSession = session?.callId == route.callId
+                val inForeground = runCatching {
+                    withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+                            .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                     }
-                    val alreadyHandledInSession = ServiceLocator.callSignaling.currentSession?.callId == callId
-                    val inForeground = runCatching {
-                        withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
-                                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-                        }
-                    }.getOrDefault(false)
-                    if (!alreadyHandledInSession && !inForeground) {
-                        val caller = message.data["caller_name"] ?: message.notification?.title ?: "Incoming Call"
-                        val isVideo = message.data["is_video"] == "true"
-                        ChatyNotificationPoster.postIncomingCall(
-                            applicationContext,
-                            ChatyNotificationStyle(),
-                            callerName = caller,
-                            isVideo = isVideo,
-                            declineNonce = null,
-                            tag = "c:fcm:$callId"
-                        )
-                    }
+                }.getOrDefault(false)
+                if (!alreadyHandledInSession && !inForeground) {
+                    // The payload no longer carries a caller name or a message; take both from app data.
+                    val caller = session?.remoteDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: FALLBACK_CALLER
+                    val isVideo = session?.isVideo ?: route.isVideo
+                    ChatyNotificationPoster.postIncomingCall(
+                        applicationContext,
+                        ChatyNotificationStyle(),
+                        callerName = caller,
+                        isVideo = isVideo,
+                        declineNonce = null,
+                        tag = "c:fcm:${route.callId}"
+                    )
                 }
             }
+            PushEnvelope.Route.Ignore -> Unit
         }
     }
 
     private companion object {
         const val PUSH_WAKE_TIMEOUT_MS = 12_000L
+        const val FALLBACK_CALLER = "Chaty contact"
     }
 }
 
@@ -100,7 +104,13 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
 // Prior source:                     // Cold process: restore the backend session before the handler
 // Prior source:                     // reads apiBackend state, else the sync nudge is dropped. Off-main
 // Prior source:                     // (Dispatchers.IO); @Synchronized no-op if the bootstrap landed.
-// Prior source:                     runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+// Prior source:                     runCatching { withContext(Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 // Prior source:                     handler.onAccountSyncNudgeAndWait(binding)
 // Prior source:                 }
 // Prior source:             }
+// Prior source: (phase two) the pre-13-Dec body read message.data["account_binding"] and
+// Prior source: message.data["type"] inline, enqueued AccountPushRecoveryWorker only when a binding was
+// Prior source: present, aborted on a missing binding, and took the incoming-call caller name from
+// Prior source: message.data["caller_name"] ?: message.notification?.title. Both are replaced above:
+// Prior source: the payload rules live in PushEnvelope (JVM-tested) and the caller name comes from the
+// Prior source: call session.
