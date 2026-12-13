@@ -1,0 +1,143 @@
+name: Signed release APK (temp branch)
+
+# 13 Dec 2026: the shape EasyBill's deploy-telegram.yml uses - one job that builds the APK and
+# uploads it as an artifact, a second job that only sends it on. Copied in shape, not in content:
+# EasyBill builds a React Native app from `mobile/`, this builds the Kotlin app with its own
+# toolchain, and the signing keystore is the real Chaty release identity, never an ephemeral one.
+#
+# Exists only on codex/chaty-kotlin-messaging-calls-20261213, dispatch only. It deliberately has no
+# push trigger: a push to this branch already starts temp-branch-verification.yml, and two runs at
+# once is what produced the cancelled-run mess earlier. Delete this file with the branch.
+#
+# Why it is small: the release buildType already has isMinifyEnabled + isShrinkResources, and
+# -PsplitApks=true produces one APK per ABI, so only the arm64-v8a slice is shipped (the production
+# kotlin-branch run on 29 Nov produced 44.99 MB / 47,177,197 bytes for the same selection).
+
+on:
+  workflow_dispatch:
+    inputs:
+      send_to_telegram:
+        description: 'Send the APK to Telegram after the build'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  release-apk:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/android-toolchain
+        with:
+          google_services_json: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          google_services_json_b64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+
+      # Fail closed. app/build.gradle.kts documents the keystore as the stable release identity and
+      # says never an ephemeral fallback; the older production workflow still generated a throwaway
+      # key, which produces an APK that cannot update an installed Chaty.
+      - name: Materialize the release keystore
+        env:
+          CHATY_KEYSTORE_B64: ${{ secrets.CHATY_KEYSTORE_B64 }}
+          CHATY_KEYSTORE_PASSWORD: ${{ secrets.CHATY_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CHATY_KEYSTORE_B64:-}" ] || [ -z "${CHATY_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::error::CHATY_KEYSTORE_B64 / CHATY_KEYSTORE_PASSWORD are not set. Refusing to sign a release APK with a throwaway key."
+            exit 1
+          fi
+          mkdir -p ci/keystore
+          printf '%s' "$CHATY_KEYSTORE_B64" | base64 -d > ci/keystore/chaty-release.jks
+          echo "CHATY_KEYSTORE_PASSWORD=$CHATY_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
+      # Every build gets its own versionCode so a new APK installs over the previous one.
+      - name: Stamp a unique version
+        run: |
+          set -euo pipefail
+          sed -i -E 's/versionCode = [0-9]+/versionCode = ${{ github.run_number }}/; s/versionName = "[^"]*"/versionName = "1.0.${{ github.run_number }}"/' app/build.gradle.kts
+          grep -nE 'versionCode|versionName' app/build.gradle.kts
+
+      - name: Build split release APKs
+        run: bash ci/gradle-retry.sh --no-daemon :app:assembleRelease -PsplitApks=true
+
+      - name: Select and compress the arm64 APK
+        id: apk
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -type f -name '*arm64-v8a*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::No arm64-v8a release APK was produced."
+            find app/build/outputs/apk -name '*.apk' || true
+            exit 1
+          fi
+          mkdir -p dist
+          DEST="dist/chaty-release-arm64-v8a-1.0.${{ github.run_number }}.apk"
+          cp "$APK" "$DEST"
+          ( cd dist && zip -9 -q "$(basename "$DEST").zip" "$(basename "$DEST")" )
+          BYTES="$(stat -c%s "$DEST")"
+          ZIP_BYTES="$(stat -c%s "$DEST.zip")"
+          SHA="$(sha256sum "$DEST" | cut -d' ' -f1)"
+          {
+            echo "path=$DEST"
+            echo "zip=$DEST.zip"
+            echo "bytes=$BYTES"
+            echo "zip_bytes=$ZIP_BYTES"
+            echo "sha256=$SHA"
+            echo "size_mb=$(awk "BEGIN { printf \"%.2f\", $BYTES / 1048576 }")"
+            echo "zip_size_mb=$(awk "BEGIN { printf \"%.2f\", $ZIP_BYTES / 1048576 }")"
+          } >> "$GITHUB_OUTPUT"
+          echo "APK: $DEST (${BYTES} bytes, sha256 ${SHA})"
+          echo "ZIP: ${DEST}.zip (${ZIP_BYTES} bytes)"
+
+      # Proof of which key signed it, so the install identity can be checked against the installed app.
+      - name: Verify the signature
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs "${{ steps.apk.outputs.path }}" | tee dist/signature.txt
+
+      - name: Upload the release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaty-release-arm64-v8a
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.zip }}
+            dist/signature.txt
+          retention-days: 14
+
+  send-apk:
+    name: Send the APK to Telegram
+    if: ${{ inputs.send_to_telegram }}
+    needs: release-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chaty-release-arm64-v8a
+          path: dist
+
+      - name: Send
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID || secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHANNEL_ID:-}" ]; then
+            echo "::warning::Telegram secrets are not configured; skipping."
+            exit 0
+          fi
+          FILE="$(ls dist/*.zip 2>/dev/null | head -n1 || true)"
+          [ -n "$FILE" ] || FILE="$(ls dist/*.apk | head -n1)"
+          CAPTION="Chaty release APK | run ${{ github.run_number }} | $(basename "$FILE")"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors \
+            -F "chat_id=${TELEGRAM_CHANNEL_ID}" \
+            -F "document=@${FILE}" \
+            -F "caption=${CAPTION}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" >/dev/null
+          echo "Telegram accepted $(basename "$FILE")."

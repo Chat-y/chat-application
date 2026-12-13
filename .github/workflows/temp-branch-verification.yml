@@ -21,6 +21,10 @@ on:
   push:
     branches:
       - codex/chaty-kotlin-messaging-calls-20261213
+    # 13 Dec 2026: release-apk.yml is dispatch-only; a push that only touches it must not spend a
+    # 45-minute verification run. Any other change still verifies as before.
+    paths-ignore:
+      - '.github/workflows/release-apk.yml'
   workflow_dispatch:
     inputs:
       run_call_proof:
