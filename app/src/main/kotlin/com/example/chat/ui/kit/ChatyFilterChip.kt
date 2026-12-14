@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.chat.ui.core.theme.argbWithAlpha
+import com.example.chat.core.theme.argbWithAlpha
 import com.example.chat.ui.icons.ChatyIcon
 import com.example.chat.ui.icons.ChatyIconId
 import com.example.chat.ui.theme.LocalAppColors
