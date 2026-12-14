@@ -614,8 +614,10 @@ class ConversationsRepository(
             }
             val capturedUser = currentUserId()
             val snapshotCopy = messages.toList()
+            // P-03: the fetched page is what changed here, not the whole stored history.
+            val changedIds = messages.mapTo(HashSet()) { it.id }
             // Dart: unawaited(_persistMessageSnapshot(conversationId, ..)).
-            if (!fromSnapshot) snapshotScope?.launch { persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser) }
+            if (!fromSnapshot) snapshotScope?.launch { persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser, changedIds) }
         }
         if (!applied) return
     }
@@ -722,7 +724,9 @@ class ConversationsRepository(
             // Previous launch captured a mutable list and ambient account defaults.
             val snapshotCopy = list.toList()
             val capturedUser = currentUserId()
-            snapshotScope?.launch { persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser) }
+            // P-03: catch-up only adds the rows it just applied.
+            val changedIds = applied.mapTo(HashSet()) { it.id }
+            snapshotScope?.launch { persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser, changedIds) }
         }
         notifyChanged()
     }
@@ -763,7 +767,9 @@ class ConversationsRepository(
                 list.sortBy { it.createdAt }
                 val capturedUser = currentUserId()
                 val snapshotCopy = list.toList()
-                snapshotScope?.launch { persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser) }
+                snapshotScope?.launch {
+                    persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser, setOf(message.id))
+                }
             }
         }
         // Previous noteSeq ran outside the original owner guard after decryption.
@@ -798,7 +804,7 @@ class ConversationsRepository(
             if (index >= 0) {
                 list[index] = message.copy(createdAt = existing.createdAt)
                 val snapshot = list.toList(); val uid = currentUserId()
-                snapshotScope?.launch { persistMessageSnapshot(room, snapshot, expectedScope, uid) }
+                snapshotScope?.launch { persistMessageSnapshot(room, snapshot, expectedScope, uid, setOf(id)) }
                 notifyChanged()
             }
         }) { "Account changed applying revision." }
@@ -827,7 +833,9 @@ class ConversationsRepository(
                 )
                 val capturedUser = currentUserId()
                 val snapshotCopy = list.toList()
-                snapshotScope?.launch { persistMessageSnapshot(conversationId, snapshotCopy, expectedDeleteScope, capturedUser) }
+                snapshotScope?.launch {
+                    persistMessageSnapshot(conversationId, snapshotCopy, expectedDeleteScope, capturedUser, setOf(id))
+                }
             }
         }
         notifyChanged()
@@ -881,6 +889,11 @@ class ConversationsRepository(
         messages: List<ChatMessage>?,
         expectedScope: Any? = scopeSnapshot(),
         capturedUserId: String? = currentUserId(),
+        /** P-03 (performance audit): the ids this event actually changed. The SQLCipher
+         *  mirror only needs those rows; upserting the whole conversation on every message
+         *  rewrote every row of a long chat for each one. Null means "mirror everything",
+         *  which is the hydration path. */
+        changedIds: Set<String>? = null,
     ) {
         val userId = messageSnapshotNamespace(expectedScope) ?: return
         val cache = snapshotCache ?: return
@@ -903,7 +916,9 @@ class ConversationsRepository(
         }
         if (!withScope(expectedScope) { stillCurrent = true } || !stillCurrent) return
         localMessageMirror?.let { mirror ->
-            runCatching { mirror(expectedScope, conversationId, snapshot) }
+            // P-03: mirror only the rows this event changed, never the whole conversation.
+            val changed = if (changedIds == null) snapshot else snapshot.filter { it.id in changedIds }
+            if (changed.isNotEmpty()) runCatching { mirror(expectedScope, conversationId, changed) }
         }
     }
 
@@ -1547,7 +1562,11 @@ class ConversationsRepository(
         notifyChanged()
         // Keep the optimistic reaction in the encrypted offline snapshot too.
         snapshotScope?.launch {
-            persistMessageSnapshot(conversationId, messagesByChatId[conversationId]?.toList())
+            persistMessageSnapshot(
+                conversationId,
+                messagesByChatId[conversationId]?.toList(),
+                changedIds = setOf(messageId),
+            )
         }
     }
 
@@ -1564,7 +1583,11 @@ class ConversationsRepository(
         if (synced) {
             loadMessages(conversationId)
         } else {
-            persistMessageSnapshot(conversationId, messagesByChatId[conversationId]?.toList())
+            persistMessageSnapshot(
+                conversationId,
+                messagesByChatId[conversationId]?.toList(),
+                changedIds = setOf(messageId),
+            )
         }
         notifyChanged()
     }
