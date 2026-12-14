@@ -2841,8 +2841,16 @@ internal fun ConversationHeader(
                         modifier = Modifier.testTag("conversation-header-name").then(if (appearance.centeredTitle) Modifier.fillMaxWidth() else Modifier),
                         textAlign = if (appearance.centeredTitle) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                         color = Color(headerPrimaryColor), // Previous/default:theme.primaryTextColor
-                        // R4: fixed header - system font scales up to 1.3x, then clamps.
-                        fontSize = com.example.chat.ui.kit.clampedLabelSp((15.5 * theme.fontScale).toFloat()),
+                        // 14 Dec 2026: the name reads the header role instead of 15.5 sp and a
+                        // 1.3 clamp written into the call. headerTitle is Chrome tier, so both the
+                        // size and the ceiling come from the role. The truncation below is allowed
+                        // only because the contact info screen shows the full name uncapped.
+                        fontSize = com.example.chat.ui.kit.clampedLabelSp(
+                            (com.example.chat.ui.kit.ChatyTypeRole.headerTitle.sizeSp * theme.fontScale).toFloat(),
+                            maxScale = com.example.chat.ui.kit.ChatyTypeRole.headerTitle.maxScale,
+                        ),
+                        // The appearance setting wins over the role's 600: a user who chose a header
+                        // weight chose it for this surface, and the role is the default it starts from.
                         fontWeight = chosenNameWeight, // Previous/default:FontWeight.W800
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
