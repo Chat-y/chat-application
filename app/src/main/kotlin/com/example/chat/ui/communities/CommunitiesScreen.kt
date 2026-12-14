@@ -139,6 +139,7 @@ private fun NewCommunityRow(onClick: () -> Unit) {
                 size = 15.sp,
                 weight = FontWeight.W600,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             ChatyText(
@@ -189,6 +190,7 @@ private fun CommunityRowItem(row: CommunityRow, onClick: () -> Unit) {
                 size = 11.sp,
                 weight = FontWeight.W400,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (row.unreadCount > 0) {
