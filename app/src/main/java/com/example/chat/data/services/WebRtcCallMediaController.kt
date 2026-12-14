@@ -238,39 +238,6 @@ class WebRtcCallMediaController(
         try {
             checkNotNull(communicationOwnership) { "Call audio coordination is unavailable." }.acquire()
             // acquire checks mediaSuspended before any FGS/focus/native setup.
-            // Permissions are checked above; foreground execution/focus precede any local capture.
-            setupStage = CallFailureStage.FOREGROUND
-            foregroundLease = CallForegroundService.ensureCallMediaForeground(appContext, isVideo) {
-                foregroundStillExpected() && (audioSessions == null ||
-                    audioSessions.isLatestOwner(checkNotNull(audioSessionOwner)))
-            }
-                ?: throw IllegalStateException("Call foreground audio could not be started.")
-            val readyForeground = checkNotNull(foregroundLease)
-            val lossListenerForGeneration = foregroundLossListener
-            readyForeground.onLoss {
-                if (foregroundLease !== readyForeground) return@onLoss
-                // Signal the matching session and independently queue cleanup even if UI/signaling
-                // callback delivery fails. Never restart FGS, microphone, camera or the call.
-// Previous implementation retained:                 try { foregroundLossListener?.invoke() }
-                try { lossListenerForGeneration?.invoke() }
-                finally {
-                    safetyCleanupScope.launch {
-// Previous implementation retained:                         try { dispose() } catch (_: Exception) { /* Sticky recovery status retains failure. */ }
-                        try {
-                            mediaLifecycleMutex.withLock {
-// Previous implementation retained:                                 if (foregroundLease === readyForeground) disposeOwned()
-                                if (foregroundLease === readyForeground) {
-                                    // Loss of execution is terminal even if signaling delivery failed.
-                                    // Already inside the lifecycle mutex, so do not recurse into dispose().
-                                    terminallyDisposed = true
-                                    disposeOwned()
-                                }
-                            }
-                        } catch (_: Exception) { /* Sticky recovery status retains failure. */ }
-                    }
-                }
-            }
-            atCallStageSync(CallFailureStage.FOREGROUND) { check(readyForeground.isActive) { "Call foreground execution was lost." } }
             setupStage = CallFailureStage.AUDIO_FOCUS
             val focus = CallMediaAudioFocus(audioManager, ::applyFocusMayPlay)
             callFocus = focus
@@ -446,13 +413,48 @@ class WebRtcCallMediaController(
         setupStage = CallFailureStage.LOCAL_CAPTURE
         LocalMediaPreparation.run(
 // Previous implementation retained:             initialize = { openLocalMedia(isVideo, lowData, factory, peer) },
+            // 14 Dec 2026: local capture now precedes the microphone-type foreground lease, which is
+            // the order the Flutter call used and the one Android 14+ while-in-use rules require. The
+            // lease and its loss listener are taken immediately after this block.
             initialize = {
-                atCallStageSync(CallFailureStage.FOREGROUND) { check(readyForeground.isActive) { "Call foreground execution was lost." } }
                 openLocalMedia(isVideo, lowData, factory, peer)
-                atCallStageSync(CallFailureStage.FOREGROUND) { check(readyForeground.isActive) { "Call foreground execution was lost." } }
             },
             rollback = { disposeInternal() },
         )
+            // Permissions are checked above. Local capture was opened before this lease, as the
+            // Flutter call did: Android 14+ grants microphone access to a foreground service of type
+            // microphone only while the app is in a while-in-use state, so the media comes first.
+            setupStage = CallFailureStage.FOREGROUND
+            foregroundLease = CallForegroundService.ensureCallMediaForeground(appContext, isVideo) {
+                foregroundStillExpected() && (audioSessions == null ||
+                    audioSessions.isLatestOwner(checkNotNull(audioSessionOwner)))
+            }
+                ?: throw IllegalStateException("Call foreground audio could not be started.")
+            val readyForeground = checkNotNull(foregroundLease)
+            val lossListenerForGeneration = foregroundLossListener
+            readyForeground.onLoss {
+                if (foregroundLease !== readyForeground) return@onLoss
+                // Signal the matching session and independently queue cleanup even if UI/signaling
+                // callback delivery fails. Never restart FGS, microphone, camera or the call.
+// Previous implementation retained:                 try { foregroundLossListener?.invoke() }
+                try { lossListenerForGeneration?.invoke() }
+                finally {
+                    safetyCleanupScope.launch {
+// Previous implementation retained:                         try { dispose() } catch (_: Exception) { /* Sticky recovery status retains failure. */ }
+                        try {
+                            mediaLifecycleMutex.withLock {
+// Previous implementation retained:                                 if (foregroundLease === readyForeground) disposeOwned()
+                                if (foregroundLease === readyForeground) {
+                                    // Loss of execution is terminal even if signaling delivery failed.
+                                    // Already inside the lifecycle mutex, so do not recurse into dispose().
+                                    terminallyDisposed = true
+                                    disposeOwned()
+                                }
+                            }
+                        } catch (_: Exception) { /* Sticky recovery status retains failure. */ }
+                    }
+                }
+            }
 // Previous implementation retained:             foregroundLease = CallForegroundService.ensureCallMediaForeground(appContext, isVideo)
 // Previous implementation retained:             foregroundLease = CallForegroundService.ensureCallMediaForeground(appContext, isVideo, foregroundStillExpected)
 // Previous implementation retained:                 ?: throw IllegalStateException("Call foreground audio could not be started.")
