@@ -79,6 +79,7 @@ class ApiMediaUploadClient(
         baseUrl: String,
         requestTenantId: String,
         onProgress: (transferred: Long, total: Long) -> Unit,
+        roomId: String? = null,
         checkScope: () -> Unit = {},
     ): Map<String, Any> {
         if (!file.isFile || !file.canRead() || file.length() <= 0L) {
@@ -89,15 +90,22 @@ class ApiMediaUploadClient(
         val fileTransport = transport as? FileProgressTransport
             ?: throw UploadException("Streaming upload is unavailable; refusing to load the full file into memory.")
         val safeFilename = safeMultipartFilename(file.name)
+        // Conversation scope travels as a query parameter, not a multipart part:
+        // the streamed body is unchanged and a server that does not know the
+        // field ignores it (audit CHATY-057). Built here, where the URL is built,
+        // so any retry of this same call re-sends the identical scoped URL.
+        val roomQuery = roomId?.takeIf { it.isNotBlank() }
+            ?.let { "?room_id=" + java.net.URLEncoder.encode(it, "UTF-8") }
+            .orEmpty()
         val response = try {
             checkScope()
             val primary = fileTransport.uploadFileWithProgress(
-                "$base/chat/upload", "Bearer $bearer", requestTenantId, safeFilename, file, onProgress,
+                "$base/chat/upload$roomQuery", "Bearer $bearer", requestTenantId, safeFilename, file, onProgress,
             )
             checkScope()
             if (primary.statusCode == 404) {
                 fileTransport.uploadFileWithProgress(
-                    "$base/api/v1/chat/upload", "Bearer $bearer", requestTenantId, safeFilename, file, onProgress,
+                    "$base/api/v1/chat/upload$roomQuery", "Bearer $bearer", requestTenantId, safeFilename, file, onProgress,
                 )
             } else primary
         } catch (error: ApiScopeChangedException) {
@@ -133,11 +141,14 @@ class ApiMediaUploadClient(
         isScopeCurrent: () -> Boolean,
         file: File,
         onProgress: (transferred: Long, total: Long) -> Unit,
+        // Conversation the media belongs to; sent as ?room_id= so the server can
+        // bind the stored file to its participants (audit CHATY-057).
+        roomId: String? = null,
     ): Map<String, Any> {
         if (!isScopeCurrent()) throw ApiScopeChangedException()
         val bearer = expectedScope.token?.takeIf { it.isNotBlank() && !expectedScope.userId.isNullOrBlank() }
             ?: throw UploadException("Not authenticated")
-        val result = uploadFile(file, bearer, expectedScope.baseUrl, expectedScope.tenantId, onProgress) {
+        val result = uploadFile(file, bearer, expectedScope.baseUrl, expectedScope.tenantId, onProgress, roomId = roomId) {
             if (!isScopeCurrent()) throw ApiScopeChangedException()
         }
         if (!isScopeCurrent()) throw ApiScopeChangedException()
@@ -161,6 +172,7 @@ class ApiMediaUploadClient(
         baseUrl: String,
         requestTenantId: String,
         onProgress: ((transferred: Long, total: Long) -> Unit)?,
+        roomId: String? = null,
         checkScope: () -> Unit = {},
     ): Map<String, Any> {
         if (bearer.isBlank()) throw UploadException("Not authenticated")
@@ -174,10 +186,16 @@ class ApiMediaUploadClient(
                 } else {
                     transport.upload(url, "Bearer $bearer", requestTenantId, safeFilename, bytes)
                 }
+            // Conversation scope travels as a query parameter, not a multipart
+            // part: the request body and its assembly are unchanged (audit
+            // CHATY-057). A server that does not know the field ignores it.
+            val roomQuery = roomId?.takeIf { it.isNotBlank() }
+                ?.let { "?room_id=" + java.net.URLEncoder.encode(it, "UTF-8") }
+                .orEmpty()
             checkScope()
-            val primary = send("$base/chat/upload")
+            val primary = send("$base/chat/upload$roomQuery")
             checkScope()
-            if (primary.statusCode == 404) send("$base/api/v1/chat/upload") else primary
+            if (primary.statusCode == 404) send("$base/api/v1/chat/upload$roomQuery") else primary
         } catch (error: ApiScopeChangedException) {
             throw error
         } catch (error: UploadException) {
@@ -199,11 +217,14 @@ class ApiMediaUploadClient(
         filename: String,
         bytes: ByteArray,
         onProgress: ((transferred: Long, total: Long) -> Unit)? = null,
+        // Conversation the media belongs to; sent as ?room_id= so the server can
+        // bind the stored file to its participants (audit CHATY-057).
+        roomId: String? = null,
     ): Map<String, Any> {
         if (!isScopeCurrent()) throw ApiScopeChangedException()
         val bearer = expectedScope.token?.takeIf { it.isNotBlank() && !expectedScope.userId.isNullOrBlank() }
             ?: throw UploadException("Not authenticated")
-        val result = uploadBytes(filename, bytes, bearer, expectedScope.baseUrl, expectedScope.tenantId, onProgress) {
+        val result = uploadBytes(filename, bytes, bearer, expectedScope.baseUrl, expectedScope.tenantId, onProgress, roomId) {
             if (!isScopeCurrent()) throw ApiScopeChangedException()
         }
         if (!isScopeCurrent()) throw ApiScopeChangedException()

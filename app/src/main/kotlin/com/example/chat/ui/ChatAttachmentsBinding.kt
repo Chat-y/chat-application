@@ -309,7 +309,7 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                             check(api.authSnapshot() === scopeNow) {
                                 "Account changed while the upload was starting; nothing was uploaded."
                             }
-                            val uploaded = api.uploadMediaForScope(scopeNow, uploadTarget) { _, _ -> }
+                            val uploaded = api.uploadMediaForScope(scopeNow, uploadTarget, roomId = conversationId) { _, _ -> }
                             val effectiveName = if (type == "image" && compressedTemp != null) {
                                 if (file.name.contains('.')) "${file.name.substringBeforeLast('.')}.jpg" else "${file.name}.jpg"
                             } else {

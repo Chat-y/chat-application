@@ -185,7 +185,7 @@ fun rememberChatVoice(conversationId: String, afterSend: () -> Unit, clearTyping
                         name,
                     )
                     try {
-                        val uploaded = ServiceLocator.apiBackend.uploadMediaForScope(scopeNow, file) { sent, total ->
+                        val uploaded = ServiceLocator.apiBackend.uploadMediaForScope(scopeNow, file, roomId = conversationId) { sent, total ->
                             ServiceLocator.transferMonitor.update(transferId, sent, total)
                         }
                         val mediaUrl = uploaded["url"]?.toString()?.takeIf { it.isNotBlank() }

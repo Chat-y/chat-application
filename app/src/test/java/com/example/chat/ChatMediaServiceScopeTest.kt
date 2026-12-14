@@ -29,7 +29,7 @@ class ChatMediaServiceScopeTest {
 
     @Test fun authFlipsDuringCompressionScopedFlowFailsClosedStorageZero() = runBlocking {
         var authed = true
-        val s = svc({ authed }, { b, _ -> authed = false; b }, { _, _, _ -> mapOf("url" to "u") })   // logout/switch happens inside compression
+        val s = svc({ authed }, { b, _ -> authed = false; b }, { _, _, _, _ -> mapOf("url" to "u") })   // logout/switch happens inside compression
         try { withContext(ApiScopeElement(scope())) { s.uploadBytes("c", "image", ByteArray(100) { 1 }, "a.png", "image/png") }; fail() }
         catch (e: IllegalStateException) { assertTrue(e.message!!.contains("Account changed")) }
         assertEquals("never fell back to storage", 0, storageHits.get())
@@ -40,43 +40,43 @@ class ChatMediaServiceScopeTest {
         assertEquals(0, storageHits.get())
     }
     @Test fun scopedFlowUsesApiWhenStillAuthenticated() = runBlocking {
-        val s = svc({ true }, { _, _ -> null }, { _, n, _ -> mapOf("url" to "https://x/$n") })
+        val s = svc({ true }, { _, _ -> null }, { _, n, _, _ -> mapOf("url" to "https://x/$n") })
         val a = withContext(ApiScopeElement(scope())) { s.uploadBytes("c", "document", ByteArray(10), "a.pdf") }
         assertEquals("https://x/a.pdf", a.url); assertEquals(0, storageHits.get())
     }
     @Test fun blankServerUrlIsRejectedNotSentAsEmptyAttachment() = runBlocking {
         for (m in listOf(mapOf<String, Any>(), mapOf<String, Any>("url" to ""), mapOf<String, Any>("url" to "  "))) {
-            val s = svc({ true }, { _, _ -> null }, { _, _, _ -> m })
+            val s = svc({ true }, { _, _ -> null }, { _, _, _, _ -> m })
             try { withContext(ApiScopeElement(scope())) { s.uploadBytes("c", "document", ByteArray(10), "a.pdf") }; fail("$m") } catch (_: IllegalStateException) {}
         }
     }
     @Test fun unscopedLegacyRoutesPreserved() = runBlocking {
         // not authenticated, no element: legacy storage path is still taken (and hits the counting client)
-        val s = svc({ false }, { _, _ -> null }, { _, _, _ -> mapOf("url" to "u") })
+        val s = svc({ false }, { _, _ -> null }, { _, _, _, _ -> mapOf("url" to "u") })
         try { s.uploadBytes("c", "document", ByteArray(10), "a.pdf"); fail() } catch (_: java.io.IOException) {} catch (_: Exception) {}
         assertEquals("legacy unscoped route still reaches storage", 1, storageHits.get())
         // unscoped but authenticated: api route as before
-        val s2 = svc({ true }, { _, _ -> null }, { _, _, _ -> mapOf("url" to "u2") })
+        val s2 = svc({ true }, { _, _ -> null }, { _, _, _, _ -> mapOf("url" to "u2") })
         assertEquals("u2", s2.uploadBytes("c", "document", ByteArray(10), "a.pdf").url)
     }
     @Test fun compressionCancellationNeverDispatches() = runBlocking {
         val cancelled = kotlinx.coroutines.CancellationException("cancelled compression")
         var uploads = 0
-        val s = svc({ true }, { _, _ -> throw cancelled }, { _, _, _ -> uploads++; mapOf("url" to "u") })
+        val s = svc({ true }, { _, _ -> throw cancelled }, { _, _, _, _ -> uploads++; mapOf("url" to "u") })
         try { withContext(ApiScopeElement(scope())) { s.uploadBytes("c", "image", ByteArray(10), "a.png") }; fail() }
         catch (e: kotlinx.coroutines.CancellationException) { assertCancellationPreserved(cancelled, e) }
         assertEquals(0, uploads); assertEquals(0, storageHits.get())
     }
     @Test fun authFlipsAfterUploadDoesNotReturnAttachment() = runBlocking {
         var authed = true
-        val s = svc({ authed }, { _, _ -> null }, { _, _, _ -> authed = false; mapOf("url" to "u") })
+        val s = svc({ authed }, { _, _ -> null }, { _, _, _, _ -> authed = false; mapOf("url" to "u") })
         try { withContext(ApiScopeElement(scope())) { s.uploadBytes("c", "document", ByteArray(10), "a.pdf") }; fail() }
         catch (e: IllegalStateException) { assertTrue(e.message!!.contains("Account changed")) }
         assertEquals(0, storageHits.get())
     }
     @Test fun uploadCancellationIsPreserved() = runBlocking {
         val cancelled = kotlinx.coroutines.CancellationException("cancelled transfer")
-        val s = svc({ true }, { _, _ -> null }, { _, _, _ -> throw cancelled })
+        val s = svc({ true }, { _, _ -> null }, { _, _, _, _ -> throw cancelled })
         try { withContext(ApiScopeElement(scope())) { s.uploadBytes("c", "document", ByteArray(10), "a.pdf") }; fail() }
         catch (e: kotlinx.coroutines.CancellationException) { assertCancellationPreserved(cancelled, e) }
         assertEquals(0, storageHits.get())
@@ -94,7 +94,7 @@ class ChatMediaServiceScopeTest {
         for (duringCompression in listOf(true, false)) {
             val cancelled = kotlinx.coroutines.CancellationException("service cancellation $duringCompression")
             var uploads = 0
-            val s = svc({ true }, { _, _ -> if (duringCompression) throw cancelled else null }, { _, _, _ -> uploads++; throw cancelled })
+            val s = svc({ true }, { _, _ -> if (duringCompression) throw cancelled else null }, { _, _, _, _ -> uploads++; throw cancelled })
             try {
                 // No withContext boundary here: assert the service itself does not replace the exception.
                 s.uploadBytes("c", if (duringCompression) "image" else "document", ByteArray(10), "a.bin")

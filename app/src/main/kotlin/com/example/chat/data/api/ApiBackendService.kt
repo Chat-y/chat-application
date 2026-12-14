@@ -4150,12 +4150,13 @@ class ApiBackendService(
     /** Stream a file through the custom backend without reading it into a ByteArray. */
     suspend fun uploadMedia(
         file: java.io.File,
+        roomId: String? = null,
         onProgress: (transferred: Long, total: Long) -> Unit,
     ): Map<String, Any> {
         val expected = authSnapshot()
         return withContext(Dispatchers.IO) {
             check(!com.example.chat.ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING) { "Use encrypted attachment upload; regular chat media is blocked." }
-            mediaUpload.uploadMedia(expected, { authSnapshot() === expected }, file, onProgress)
+            mediaUpload.uploadMedia(expected, { authSnapshot() === expected }, file, onProgress, roomId)
         }
     }
 
@@ -4166,10 +4167,11 @@ class ApiBackendService(
     suspend fun uploadMediaForScope(
         expected: ApiAccountScope,
         file: java.io.File,
+        roomId: String? = null,
         onProgress: (transferred: Long, total: Long) -> Unit,
     ): Map<String, Any> = withContext(Dispatchers.IO) {
         check(!com.example.chat.ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING) { "Use encrypted attachment upload; regular chat media is blocked." }
-        mediaUpload.uploadMedia(expected, { authSnapshot() === expected }, file, onProgress)
+        mediaUpload.uploadMedia(expected, { authSnapshot() === expected }, file, onProgress, roomId)
     }
 
     /** Byte-array form used by ChatMediaService's post-compression payload;
@@ -4180,11 +4182,15 @@ class ApiBackendService(
         bytes: ByteArray,
         expectedScope: ApiAccountScope? = null,
         onProgress: ((transferred: Long, total: Long) -> Unit)? = null,
+        // Conversation the media belongs to, so the server can scope the stored
+        // file to its participants (audit CHATY-057). Null when the upload is not
+        // part of a conversation.
+        roomId: String? = null,
     ): Map<String, Any> {
         val expected = expectedScope ?: authSnapshot()      // captured ONCE: primary, 404 retry and result check share it
         return withContext(Dispatchers.IO) {
             check(!com.example.chat.ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING) { "Use encrypted attachment upload; regular chat media is blocked." }
-            mediaUpload.uploadMedia(expected, { authSnapshot() === expected }, filename, bytes, onProgress)
+            mediaUpload.uploadMedia(expected, { authSnapshot() === expected }, filename, bytes, onProgress, roomId)
         }
     }
 

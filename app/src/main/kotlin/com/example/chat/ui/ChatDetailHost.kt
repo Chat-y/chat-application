@@ -1314,7 +1314,7 @@ private fun ChatDetailHostContent(
                     check(com.example.chat.core.stickers.BundledStickerPacks.expectedSha256[sticker.id] == actualSha) { "Sticker asset is damaged." }
                     requireSendRouting()
                     check(!secureChannel) { "Sticker upload blocked in secure-routing chat." }
-                    val uploaded = api.uploadMedia("${sticker.id}.webp", bytes, expectedScope = expected)
+                    val uploaded = api.uploadMedia("${sticker.id}.webp", bytes, expectedScope = expected, roomId = conversation.id)
                     val attachment = com.example.chat.domain.models.MessageAttachment(
                         id = java.util.UUID.randomUUID().toString(), type = "image", name = "${sticker.label}.webp",
                         size = com.example.chat.data.services.ChatMediaService.formatBytes(bytes.size.toLong()),

@@ -344,7 +344,7 @@ class ParityBehaviorTest {
             storage = throwawayStorage(),
             currentUserId = { null },
             apiAuthenticated = { true },
-            apiUpload = { bytes, filename, _ ->
+            apiUpload = { bytes, filename, _, _ ->
                 assertEquals("photo.jpg", filename)
                 mapOf("url" to "https://api.example.com/media/abc.jpg")
             },
@@ -368,7 +368,7 @@ class ParityBehaviorTest {
             storage = throwawayStorage(),
             currentUserId = { null },
             apiAuthenticated = { false },
-            apiUpload = { _, _, _ -> error("must not be called") },
+            apiUpload = { _, _, _, _ -> error("must not be called") },
         )
         kotlinx.coroutines.runBlocking {
             try {

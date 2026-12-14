@@ -1753,12 +1753,13 @@ object ServiceLocator {
                 }
             },
             apiAuthenticated = { apiBackend.isAuthenticated },
-            apiUpload = { bytes, filename, onProgress ->
+            apiUpload = { bytes, filename, conversationId, onProgress ->
                 apiBackend.uploadMedia(
                     filename,
                     bytes,
                     expectedScope = kotlin.coroutines.coroutineContext[com.example.chat.data.api.ApiScopeElement]?.scope,
                     onProgress = onProgress,
+                    roomId = conversationId,
                 )
             },
             transferMonitor = transferMonitor,

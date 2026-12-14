@@ -43,6 +43,7 @@ class ChatMediaService(
     private val apiUpload: (suspend (
         bytes: ByteArray,
         filename: String,
+        conversationId: String,
         onProgress: (transferred: Long, total: Long) -> Unit,
     ) -> Map<String, Any>)? = null,
     private val transferMonitor: TransferMonitor? = null,
@@ -114,7 +115,7 @@ class ChatMediaService(
                     TransferDirection.upload, transferKind(type), size, rawName,
                 )
                 try {
-                    val uploaded = uploader(payload, rawName) { sent, total ->
+                    val uploaded = uploader(payload, rawName, conversationId) { sent, total ->
                         if (transferId != null) transferMonitor?.update(transferId, sent, total)
                     }
                     kotlin.coroutines.coroutineContext.ensureActive()
