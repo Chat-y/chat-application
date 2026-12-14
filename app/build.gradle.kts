@@ -135,11 +135,6 @@ android {
         // the enforcement switch. Empty hash = signature check skipped; both
         // default off so local/dev builds are unaffected. The real hash lives
         // with the keystore owner (CI/vault), never in the repo.
-        buildConfigField("String", "CHATY_CERT_SHA256", javaString(chatyExpectedCertSha256))
-        val tamperEnforce = providers.gradleProperty("CHATY_TAMPER_ENFORCE")
-            .orElse(providers.environmentVariable("CHATY_TAMPER_ENFORCE")).orNull
-            ?.equals("true", ignoreCase = true) ?: false
-        buildConfigField("boolean", "CHATY_TAMPER_ENFORCE", tamperEnforce.toString())
     }
 
     signingConfigs {
