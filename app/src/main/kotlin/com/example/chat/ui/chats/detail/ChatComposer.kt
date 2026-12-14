@@ -958,7 +958,10 @@ private fun ComposerTextField(
                 modifier = Modifier.fillMaxWidth()
                     .then(textFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .onFocusChanged { if (it.isFocused) onTextInputFocused() }
-                    .testTag("composer-input"),
+                    .testTag("composer-input")
+                    // Audit A-08: the hint is a sibling Text that disappears on the first
+                    // character, so the field itself carries the label for TalkBack.
+                    .semantics { contentDescription = "Message" },
             )
         }
         suffix?.invoke()
