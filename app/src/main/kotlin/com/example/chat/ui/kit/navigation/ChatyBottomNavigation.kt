@@ -38,6 +38,7 @@ import com.example.chat.ui.kit.ChatyElevation
 import com.example.chat.ui.kit.ChatyMotionSpec
 import com.example.chat.ui.kit.ChatyText
 import com.example.chat.ui.kit.motionDurationMs
+import com.example.chat.ui.kit.chatyElevation
 import com.example.chat.ui.theme.LocalAppColors
 
 /**

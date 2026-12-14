@@ -36,6 +36,7 @@ import com.example.chat.domain.models.Conversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Tags are the existing local folder IDs, not server groups or new conversations. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -328,7 +329,6 @@ import com.example.chat.domain.models.Conversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Tags are the existing local folder IDs, not server groups or new conversations. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
