@@ -3634,8 +3634,14 @@ class ApiBackendService(
     suspend fun retryActiveOutboxFromWorker(accountHash: String): Boolean {
         val expected = authSnapshot()
         if (accountHashFor(expected) != accountHash || expected.token.isNullOrBlank() || isDemoSession) return false
+        // 14 Dec 2026: a worker wakes a process that has been idle for far longer than the 15-minute
+        // access token, so every queued send answered 401 and the retry chain burned out with the
+        // message still on the clock. Refresh first (a no-op while the token is fresh) and follow the
+        // owner it returns: a rotation is a new scope for the same account, a switch returns null.
+        val owner = ensureFreshToken(expected) ?: return false
+        if (authSnapshot() !== owner) return false
         flushOutbox()
-        if (authSnapshot() !== expected) return false
+        if (authSnapshot() !== owner) return false
         return synchronized(outboxLock) { outboxLoadedFor == accountHash && nextOutboxEntryLocked() != null }
     }
     private suspend fun scheduleOutboxRecovery(expected: ApiAccountScope) {
