@@ -149,6 +149,15 @@ class ApiBackendService(
         token = { session.token },
     )
 
+    /** Group membership plane. Only leave is wired: the rest of the group routes
+     *  have no UI yet, and wiring the client is the first half of the leave fix. */
+    private val groups = ApiGroupsClient(
+        baseUrl = { config.restApiBaseUrl },
+        tenantId = { config.tenantId },
+        token = { session.token },
+        transport = OkHttpApiTransport(allowRedirects = false),
+    )
+
     private val deviceTokens = ApiDeviceTokenClient(
         restApiBaseUrl = { config.restApiBaseUrl },
         tenantId = { config.tenantId },
@@ -1121,6 +1130,11 @@ class ApiBackendService(
 
     /** A chat was opened / read here: its notification can go. */
     @Volatile var onConversationRead: (String) -> Unit = {}
+
+    /** The conversation is gone locally (the user left it). Same seam shape as
+     *  [onConversationRead], so the shell can cancel its notifications without
+     *  this class depending on the notification layer. */
+    @Volatile var onConversationLeft: (String) -> Unit = {}
     @Volatile private var lastAdoptEpochMs: Long = 0L
     /** Rows that will send on their own, for the connection banner. */
     @Volatile private var lastOutboxQueuedCount = 0
@@ -2581,6 +2595,34 @@ class ApiBackendService(
      *  + active id), notify, then the backend DELETE with errors
      *  swallowed. */
     suspend fun deleteConversation(chatId: String) {
+        removeConversationLocally(chatId, dropQueuedSends = false)
+        withContext(Dispatchers.IO) { chat.deleteRoom(chatId) }
+    }
+
+    /** Messages still queued for a conversation. The leave confirmation reads
+     *  this so it can say what leaving costs before the user commits. */
+    fun queuedSendCount(chatId: String): Int = synchronized(outboxLock) {
+        outbox.count { it.conversationId == chatId }
+    }
+
+    /** Leave a group: the server drops the membership, then every local trace of
+     *  the room goes.
+     *
+     *  Deliberately does NOT call [deleteConversation]: that fires the
+     *  delete-for-me RPC, which the server answers 403 once the membership is
+     *  gone. The user would never see it and the log would carry a line that
+     *  reads like a bug for as long as nobody remembers this. The local removal
+     *  is shared instead, so the two paths cannot drift. */
+    suspend fun leaveGroup(chatId: String): Unit = withContext(Dispatchers.IO) {
+        groups.leave(chatId)
+        removeConversationLocally(chatId, dropQueuedSends = true)
+        onConversationLeft(chatId)
+    }
+
+    /** Removes a conversation from memory and storage. [dropQueuedSends] is set
+     *  by leave only: a queued message for a room the user has left can never be
+     *  delivered, and the confirmation counted it before the user committed. */
+    private suspend fun removeConversationLocally(chatId: String, dropQueuedSends: Boolean) {
         var gone: List<com.example.chat.data.local.AttachmentRef> = emptyList()
         synchronized(chatLock) {
             gone = com.example.chat.data.media.AttachmentRefs.refsOf(chatId, _messages[chatId] ?: emptyList())
@@ -2588,10 +2630,16 @@ class ApiBackendService(
             _messages.remove(chatId)
             if (activeConversationId == chatId) activeConversationId = null
         }
+        if (dropQueuedSends) {
+            synchronized(outboxLock) {
+                outbox.removeAll { it.conversationId == chatId }
+                heldConversations.remove(chatId)
+                persistOutboxLocked()
+            }
+        }
         notifyGone(gone)
         schedulePersistConversations()
         notifyChatListeners()
-        withContext(Dispatchers.IO) { chat.deleteRoom(chatId) }
     }
 
     suspend fun loadUsers(query: String? = null) {

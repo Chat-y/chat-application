@@ -1182,6 +1182,12 @@ object ServiceLocator {
             // tag has to be cancelled too or the notification stays in the shade after a read.
             runCatching { notificationCoordinator.cancelFor(roomId) }
         }
+        // A left conversation is gone from this device: its notifications must not
+        // outlive it. Same two cancellations as a read, for the same reasons.
+        apiBackend.onConversationLeft = { roomId ->
+            com.example.chat.notifications.ChatyNotifications.cancelMessages(ctx, roomId)
+            runCatching { notificationCoordinator.cancelFor(roomId) }
+        }
     }
 
     /** Keeps the backend's chat privacy settings (who sees last seen/online, read receipts,

@@ -62,8 +62,13 @@ fun GroupInfoScreen(
     conversation: Conversation,
     participants: List<UserProfile>,
     currentUserId: String,
-    onLeave: () -> Unit,
+    // Suspends while the server call runs; the screen keeps the dialog up and
+    // reports a failure instead of navigating away from a group it did not leave.
+    onLeave: suspend () -> Unit,
     onBack: () -> Unit,
+    // Messages still queued for this conversation; the confirmation names them
+    // because leaving discards them.
+    pendingSendCount: Int = 0,
     messages: List<com.example.chat.domain.models.ChatMessage> = emptyList(),
     onOpenMedia: (com.example.chat.domain.models.ChatMessage) -> Unit = {},
     onSearch: () -> Unit = {},
@@ -76,6 +81,52 @@ fun GroupInfoScreen(
     val collapseFraction = com.example.chat.ui.chats.contact_info.infoHeaderFraction(infoScroll, measuredIdentityPx)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // Leaving removes the room and discards anything still queued for it, so it
+    // asks first and says what that costs (audit: the Leave row was a dead snackbar).
+    var showLeaveConfirm by remember(conversation.id) { mutableStateOf(false) }
+    var leaving by remember(conversation.id) { mutableStateOf(false) }
+    if (showLeaveConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!leaving) showLeaveConfirm = false },
+            title = { Text("Leave group?") },
+            text = {
+                Text(
+                    if (pendingSendCount > 0) {
+                        val noun = if (pendingSendCount == 1) "message" else "messages"
+                        val pronoun = if (pendingSendCount == 1) "it" else "them"
+                        "You have $pendingSendCount unsent $noun. Leaving will discard $pronoun."
+                    } else {
+                        "This conversation will be removed from this device."
+                    },
+                    color = colors.secondaryTextColor,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = !leaving,
+                    onClick = {
+                        leaving = true
+                        scope.launch {
+                            try {
+                                onLeave()
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                leaving = false
+                                snackbar.showSnackbar(e.message ?: "Could not leave the group.")
+                            }
+                        }
+                    },
+                ) { Text(if (leaving) "Leaving..." else "Leave", color = colors.error) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = !leaving,
+                    onClick = { showLeaveConfirm = false },
+                ) { Text("Cancel") }
+            },
+        )
+    }
     var memberQuery by remember(conversation.id, currentUserId) { mutableStateOf("") }
     val memberCount = GroupMemberPolicy.knownCount(conversation.participantIds)
     // Memoized: members() runs distinctBy + two filters + a full sort over all
@@ -289,7 +340,7 @@ fun GroupInfoScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { scope.launch { snackbar.showSnackbar("You are still a member. Leaving groups is not available in this build.") } }
+                        .clickable(enabled = !leaving) { showLeaveConfirm = true }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

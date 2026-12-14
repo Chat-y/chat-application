@@ -1457,7 +1457,14 @@ private fun ChatDetailHostContent(
                         )
                     },
                     currentUserId = myId,
-                    onLeave = { infoRoute = 0; onBack() },
+                    pendingSendCount = api.queuedSendCount(live.id),
+                    onLeave = {
+                        // Server first: a failed leave keeps the user on this screen
+                        // with the group intact rather than pretending it is gone.
+                        api.leaveGroup(live.id)
+                        infoRoute = 0
+                        onBack()
+                    },
                     onBack = { infoRoute = 0 },
                 )
             } else if (other != null && infoRoute == 2) {
