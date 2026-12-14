@@ -41,6 +41,6 @@ class NotificationReplyWiringTest {
         assertTrue(s.contains("chatScope.launch { scheduleOutboxRecovery(expected) }"))
         assertTrue(s.contains("flushConversationOutbox(expected, conversationId)"))
         assertTrue(s.contains("kotlinx.coroutines.sync.Semaphore(4)"))
-        assertTrue(s.contains("messageCapabilities.supports(expectedScope"))
+        assertTrue(s.contains("messageCapabilities.capability(expectedScope"))
     }
 }

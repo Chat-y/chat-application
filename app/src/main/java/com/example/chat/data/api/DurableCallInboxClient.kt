@@ -43,7 +43,9 @@ data class DurableCallPage(val events: List<DurableCallEvent>, val hasMore: Bool
 /** Never invokes the destructive legacy endpoint. Supplied transport must reject redirects. */
 class DurableCallInboxClient(private val owner: ApiAccountScope, private val transport: ApiHttpTransport,
     private val isCurrent: () -> Boolean) {
-    fun supports(): Boolean = isCurrent() && ApiServerCapabilities.supports(owner, transport, "call_signal_inbox_v1") && isCurrent()
+    /** Only a definitive yes enables the durable inbox; Unknown is not a yes. */
+    fun supports(): Boolean = isCurrent() &&
+        ApiServerCapabilities.probe(owner, transport, "call_signal_inbox_v1") == Capability.Supported && isCurrent()
     fun peek(): DurableCallPage {
         val data = request("GET", "chat/call/signals/peek?limit=100", null)
         val rows = data.getJSONArray("events")

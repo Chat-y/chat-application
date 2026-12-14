@@ -18,8 +18,13 @@ class ApiMessageKeyLookupClient(private val owner: ApiAccountScope, private val 
         val uri = URI(owner.baseUrl)
         require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null)
         check(current() && !owner.token.isNullOrBlank()) { "Account changed. Reconciliation was not performed." }
-        check(ApiServerCapabilities.supports(owner, transport, "message_client_id_lookup_v1") && current()) {
+        val lookupCapability = ApiServerCapabilities.probe(owner, transport, "message_client_id_lookup_v1")
+        check(current()) { "Account changed. Reconciliation was not performed." }
+        check(lookupCapability != Capability.Unsupported) {
             "Message reconciliation is not available on this server. The original send is kept and will not be sent under a new key."
+        }
+        check(lookupCapability != Capability.Unknown) {
+            "Could not reach the server to reconcile this message. The original send is kept; try again when you are connected."
         }
         val path = "chat/rooms/${uuid(roomId)}/message-by-client-id?client_id=${URLEncoder.encode(originalKey, "UTF-8")}"
         val headers = mapOf("Authorization" to "Bearer ${owner.token}", "x-tenant-id" to owner.tenantId)

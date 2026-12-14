@@ -12,7 +12,7 @@ class ApiGroupUiConfigClient(private val owner: ApiAccountScope, private val tra
         val uri = runCatching { java.net.URI(owner.baseUrl) }.getOrNull() ?: return GroupUiConfigPolicy.defaults
         if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null) return GroupUiConfigPolicy.defaults
         return try {
-            if (!ApiServerCapabilities.supports(owner, transport, "ui_config_v1") || !isCurrent()) return GroupUiConfigPolicy.defaults
+            if (ApiServerCapabilities.probe(owner, transport, "ui_config_v1") != Capability.Supported || !isCurrent()) return GroupUiConfigPolicy.defaults
             val cached = runCatching { cache?.read() }.getOrNull()?.takeIf {
                 GroupUiConfigPolicy.parse(it.body) != null && com.example.chat.core.config.EncryptedGroupUiValidatedCache.validEtag(it.etag)
             }

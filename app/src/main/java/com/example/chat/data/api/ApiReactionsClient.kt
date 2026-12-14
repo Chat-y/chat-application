@@ -23,7 +23,12 @@ class ReactionAggregate(val messageId: String, val roomId: String, val updatedAt
 }
 
 class ApiReactionsClient(private val owner: ApiAccountScope, private val transport: ApiHttpTransport, private val current: () -> Boolean) {
-    fun supported(): Boolean = current() && ApiServerCapabilities.supports(owner, transport, "reactions_v1") && current()
+    /** Three states, so an unreachable server is never reported as a missing feature. */
+    fun capability(): Capability {
+        if (!current()) return Capability.Unknown
+        val probed = ApiServerCapabilities.probe(owner, transport, "reactions_v1")
+        return if (current()) probed else Capability.Unknown
+    }
     fun set(messageId: String, emoji: String?): ReactionAggregate {
         check(current()) { "Account changed." }
         val id = ApiPathSegments.safe(messageId) ?: error("Invalid message")

@@ -2082,8 +2082,12 @@ fun ChatDetailScreen(
                                     var clearedRevision: Int? = null
                                     try {
                                         check(currentDraftOwner == submittedOwner && isMessageSessionCurrent()) { "Chat session changed." }
-                                        check(com.example.chat.ServiceLocator.apiBackend.supportsViewOnceText(viewOnceOwner)) {
+                                        val viewOnceCapability = com.example.chat.ServiceLocator.apiBackend.viewOnceTextCapability(viewOnceOwner)
+                                        check(viewOnceCapability != com.example.chat.data.api.Capability.Unsupported) {
                                             "View-once text is unavailable on this server. Nothing was sent."
+                                        }
+                                        check(viewOnceCapability != com.example.chat.data.api.Capability.Unknown) {
+                                            "Could not reach the server to check view-once support. Nothing was sent; try again when you are connected."
                                         }
                                         // Capability validation can suspend; recheck owner and unchanged draft before clearing.
                                         check(currentDraftOwner == submittedOwner && isMessageSessionCurrent()) { "Chat session changed." }

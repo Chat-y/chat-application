@@ -16,7 +16,9 @@ class ApiScheduledMessagesClient(
     override fun publish(block: () -> Unit): Boolean = guarded(owner, block)
     private fun call(method: String, suffix: String = "", payload: JSONObject? = null): JSONObject {
         check(publish {}) { "Account changed. Open scheduled messages again." }
-        check(ApiServerCapabilities.supports(owner, transport, "scheduled_messages_v1")) { "Scheduled sending is unavailable on this server. Nothing was changed." }
+        val capability = ApiServerCapabilities.probe(owner, transport, "scheduled_messages_v1")
+        check(capability != Capability.Unsupported) { "Scheduled sending is unavailable on this server. Nothing was changed." }
+        check(capability != Capability.Unknown) { "Could not reach the server to check scheduled sending. Nothing was changed; try again when you are connected." }
         check(publish {}) { "Account changed. Open scheduled messages again." }
         val headers = mapOf("Authorization" to "Bearer ${owner.token ?: error("Not authenticated")}",
             "x-tenant-id" to owner.tenantId, "Content-Type" to "application/json")

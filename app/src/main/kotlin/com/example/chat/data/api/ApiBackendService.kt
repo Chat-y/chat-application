@@ -365,11 +365,19 @@ class ApiBackendService(
         if (authSnapshot() !== expected) return@withLock false
         val probeDue = !durableCallInbox && android.os.SystemClock.elapsedRealtime() - lastCapabilityProbeMs >= 5 * 60_000L
         if (callProtocolOwner !== expected || probeDue) {
-            val supported = withContext(Dispatchers.IO) { ApiServerCapabilities.supports(expected, ScopedCallHttpTransport(expected, ::withAuthScope, callRequests), "call_signal_inbox_v1") }
+            val probed = withContext(Dispatchers.IO) {
+                ApiServerCapabilities.probe(expected, ScopedCallHttpTransport(expected, ::withAuthScope, callRequests), "call_signal_inbox_v1")
+            }
             if (authSnapshot() !== expected) return@withLock false
             // Negative probes may be transient. A verified durable inbox must never
-            // downgrade to destructive legacy polling on a failed later probe.
-            durableCallInbox = supported; callProtocolOwner = expected
+            // downgrade to destructive legacy polling on a failed later probe, so only
+            // a definitive answer from the server changes the choice.
+            when (probed) {
+                Capability.Supported -> durableCallInbox = true
+                Capability.Unsupported -> durableCallInbox = false
+                Capability.Unknown -> Unit
+            }
+            callProtocolOwner = expected
             lastCapabilityProbeMs = android.os.SystemClock.elapsedRealtime()
             realtime.connect() // URL changes only after authenticated capability verification.
         }
@@ -2556,7 +2564,9 @@ class ApiBackendService(
         val key = "${owner.generation}:$roomId:$messageId"
         reactionLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }.withLock {
             val client = ApiReactionsClient(owner, ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests), { authSnapshot() === owner })
-            check(withContext(Dispatchers.IO) { client.supported() }) { "Reactions are unavailable on this server." }
+            val reactions = withContext(Dispatchers.IO) { client.capability() }
+            check(reactions != Capability.Unsupported) { "Reactions are unavailable on this server." }
+            check(reactions != Capability.Unknown) { "Could not reach the server to check reactions. Nothing was changed; try again when you are connected." }
             val token = java.util.UUID.randomUUID().toString()
             var before: ChatMessage? = null
             var remove = false
@@ -2600,8 +2610,9 @@ class ApiBackendService(
     private fun viewOnceTextClient(expected: ApiAccountScope) = ApiViewOnceTextClient(expected,
         ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests), { authSnapshot() === expected })
 
-    suspend fun supportsViewOnceText(expected: ApiAccountScope): Boolean = withContext(Dispatchers.IO) {
-        viewOnceTextClient(expected).supported()
+    /** Three states: [Capability.Unknown] means the check could not be made, not that the server lacks it. */
+    suspend fun viewOnceTextCapability(expected: ApiAccountScope): Capability = withContext(Dispatchers.IO) {
+        viewOnceTextClient(expected).capability()
     }
 
     suspend fun sendViewOnceText(roomId: String, text: String, expected: ApiAccountScope): ChatMessage {
@@ -3531,9 +3542,9 @@ class ApiBackendService(
     ): ApiChatClient.SendResult {
         if (authSnapshot() !== expectedScope) return ApiChatClient.SendResult.Offline
         if (entry.requiresReconciliation) return ApiChatClient.SendResult.Offline
-        val supported = messageCapabilities.supports(expectedScope, "message_send_idempotency_v1", ::authSnapshot) {
+        val idempotency = messageCapabilities.capability(expectedScope, "message_send_idempotency_v1", ::authSnapshot) {
             withContext(Dispatchers.IO) {
-                ApiServerCapabilities.supports(expectedScope, ScopedCallHttpTransport(expectedScope, ::withAuthScope, sendRequests), "message_send_idempotency_v1")
+                ApiServerCapabilities.probe(expectedScope, ScopedCallHttpTransport(expectedScope, ::withAuthScope, sendRequests), "message_send_idempotency_v1")
             }
         }
         // Legacy deployments retain their existing best-effort dedup behavior. Same persisted key always.
@@ -3589,7 +3600,9 @@ class ApiBackendService(
             is ApiChatClient.SendResult.Ok -> {
                 // A reduced dedup hit proves committed, not delivered. Preserve submitted display content.
                 val response = result.message
-                val restoreLegacyProjection = !supported && !response.isDeletedForEveryone && !response.isRevokedBySender &&
+                // A reduced dedup response can omit content. Only trust that when the server
+                // definitively advertises idempotency; on Unknown keep the submitted text.
+                val restoreLegacyProjection = idempotency != Capability.Supported && !response.isDeletedForEveryone && !response.isRevokedBySender &&
                     entry.message.metadata["view_once"] != true && response.metadata["view_once"] != true
                 val confirmed = response.copy(
                     conversationId = entry.conversationId,
@@ -3631,7 +3644,12 @@ class ApiBackendService(
             }
             is ApiChatClient.SendResult.Rejected -> {
                 val updated = withAuthScope(expectedScope) {
-                    if (supported && result.code == 409) {
+                    // 409 on this route is the server's idempotency answer: it already holds a
+                    // message under this client_id. Never report that as "could not be sent";
+                    // stop automatic retry and hand it to reconciliation instead. This holds
+                    // even when the capability probe could not run, which is exactly when a
+                    // lost response is most likely.
+                    if (result.code == 409) {
                         synchronized(outboxLock) {
                             val index = outbox.indexOfFirst { it.tempId == entry.tempId }
                             if (index >= 0) outbox[index] = outbox[index].copy(requiresReconciliation = true)
@@ -3644,7 +3662,7 @@ class ApiBackendService(
                         check(persistOutboxLocked()) { "Could not save message failure state." }
                     }
                     synchronized(outboxLock) {
-                        rejectedSends[entry.tempId] = if (supported && result.code == 409) "This message needs reconciliation with its original server record. Automatic retry is stopped; no new send key was created." else result.detail ?: "Message could not be sent (${result.code})."
+                        rejectedSends[entry.tempId] = if (result.code == 409) "This message needs reconciliation with its original server record. Automatic retry is stopped; no new send key was created." else result.detail ?: "Message could not be sent (${result.code})."
                         if (rejectedSends.size > 50) rejectedSends.keys.firstOrNull()?.let { rejectedSends.remove(it) }
                     }
                     setLocalDeliveryState(entry.conversationId, entry.tempId, DeliveryState.failed)

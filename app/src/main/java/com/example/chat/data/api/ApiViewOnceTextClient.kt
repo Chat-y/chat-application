@@ -17,9 +17,16 @@ class ApiViewOnceTextClient(
         check(current()) { "Account changed." }
         return response
     }
-    fun supported(): Boolean = current() && ApiServerCapabilities.supports(owner, transport, "view_once_v1") && current()
+    /** Three states, so an unreachable server is never reported as a missing feature. */
+    fun capability(): Capability {
+        if (!current()) return Capability.Unknown
+        val probed = ApiServerCapabilities.probe(owner, transport, "view_once_v1")
+        return if (current()) probed else Capability.Unknown
+    }
     fun send(roomId: String, text: String, clientId: String): ChatMessage {
-        check(supported()) { "View-once text is unavailable on this server. Nothing was sent." }
+        val capability = capability()
+        check(capability != Capability.Unsupported) { "View-once text is unavailable on this server. Nothing was sent." }
+        check(capability != Capability.Unknown) { "Could not reach the server to check view-once support. Nothing was sent; try again when you are connected." }
         val room = ApiPathSegments.safe(roomId) ?: error("Invalid chat")
         val response = request("chat/rooms/$room/messages", JSONObject().put("content", text)
             .put("client_id", clientId).put("view_once", true))
@@ -30,7 +37,9 @@ class ApiViewOnceTextClient(
     }
     /** Never retry: even a missing response can mean the server already consumed the message. */
     fun openPlain(messageId: String): String {
-        check(supported()) { "View-once text is unavailable on this server." }
+        val capability = capability()
+        check(capability != Capability.Unsupported) { "View-once text is unavailable on this server." }
+        check(capability != Capability.Unknown) { "Could not reach the server to open this view-once message. Try again when you are connected." }
         val id = ApiPathSegments.safe(messageId) ?: error("Invalid message")
         val response = request("e2ee/messages/$id/open", JSONObject())
         check(response.first in 200..299) { "No longer available" }
