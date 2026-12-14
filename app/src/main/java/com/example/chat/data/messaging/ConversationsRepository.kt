@@ -833,6 +833,18 @@ class ConversationsRepository(
         notifyChanged()
     }
 
+    /** P-02 (performance audit): conflates repeated message-snapshot writes per (user, scope),
+     *  so a burst of messages costs one whole-conversation write instead of one per message.
+     *  Null in JVM tests without a cache or scope; those keep the direct write. The
+     *  conversation-list snapshot deliberately stays a direct write (see persistConversationSnapshot). */
+    private val snapshotWriter: com.example.chat.data.local.CoalescingSnapshotWriter? by lazy {
+        val cache = snapshotCache ?: return@lazy null
+        val scope = snapshotScope ?: return@lazy null
+        com.example.chat.data.local.CoalescingSnapshotWriter(scope) { userId, scopeName, value ->
+            cache.writeJson(userId = userId, scope = scopeName, value = value)
+        }
+    }
+
     /** Exact port of _persistConversationSnapshot. */
     private suspend fun persistConversationSnapshot(
         expectedScope: Any? = scopeSnapshot(),
@@ -845,6 +857,10 @@ class ConversationsRepository(
         if (!withScope(expectedScope) { stillCurrent = true } || !stillCurrent) return
         val rows = items ?: synchronized(stateLock) { conversationsById.values.toList() }
         runCatching {
+            // Left as a direct write on purpose: this runs once per conversation-list load,
+            // not per message, and AccountSwitchTimelineGuardTest
+            // .persistUsesGuardCapturedUserIdAndRows asserts the guarded write has landed by
+            // the time the load returns.
             cache.writeJson(
                 userId = userId,
                 scope = "conversations",
@@ -873,11 +889,17 @@ class ConversationsRepository(
         if (!withScope(expectedScope) { stillCurrent = true } || !stillCurrent) return
         val snapshot = messages.map(com.example.chat.core.messages.ViewOnceTextPolicy::redact)
         runCatching {
-            cache.writeJson(
-                userId = userId,
-                scope = "messages_$conversationId",
-                value = snapshot.map { SnapshotCodec.chatMessageToJson(it) },
-            )
+            val writer = snapshotWriter
+            if (writer != null) {
+                // P-02: coalesced; a burst of messages writes the final list once.
+                writer.submit(userId, "messages_$conversationId", snapshot.map { SnapshotCodec.chatMessageToJson(it) })
+            } else {
+                cache.writeJson(
+                    userId = userId,
+                    scope = "messages_$conversationId",
+                    value = snapshot.map { SnapshotCodec.chatMessageToJson(it) },
+                )
+            }
         }
         if (!withScope(expectedScope) { stillCurrent = true } || !stillCurrent) return
         localMessageMirror?.let { mirror ->

@@ -56,8 +56,12 @@ class LocalSnapshotCacheService(context: Context) : SnapshotCacheStore {
 
     private suspend fun writeJsonInternal(userId: String, scope: String, value: Any?) {
         require(userId.isNotEmpty() && scope.isNotEmpty()) { "userId and scope are required." }
-        withContext(Dispatchers.IO) {
-            run {
+        // P-02 (performance audit): one writer per scope file. Two concurrent writes for the
+        // same scope used to share the single "<file>.tmp" path, so their bytes could
+        // interleave and a corrupt snapshot could be renamed into place. The stripe count is
+        // fixed and small on purpose: no unbounded lock registry.
+        scopeLockFor(userId, scope).withLock {
+            withContext(Dispatchers.IO) {
                 val key = loadOrCreateKey()
                 val nonce = randomBytes(12)
                 val payload = JSONObject()
@@ -84,6 +88,12 @@ class LocalSnapshotCacheService(context: Context) : SnapshotCacheStore {
                     .put("m", b64(mac))
                 val file = fileFor(userId, scope)
                 file.parentFile?.mkdirs()
+                // P-02: the per-scope lock above is what makes this single "<file>.tmp" path
+                // safe again: only one writer can be inside this block for a given scope, so
+                // two writes can no longer truncate and append to the same temp file before
+                // either renames it. The name stays fixed on purpose, so a crash can leave at
+                // most one stale temp per scope (overwritten by the next write) instead of one
+                // per crash.
                 val tmp = File("${file.path}.tmp")
                 val content = envelope.toString().toByteArray(Charsets.UTF_8)
                 try {
@@ -97,15 +107,26 @@ class LocalSnapshotCacheService(context: Context) : SnapshotCacheStore {
                         stream.fd.sync()
                     }
                     android.system.Os.rename(tmp.absolutePath, file.absolutePath)
-                    val parentFd = android.system.Os.open(file.parentFile!!.absolutePath,
-                        android.system.OsConstants.O_RDONLY, 0)
-                    try { android.system.Os.fsync(parentFd) } finally { android.system.Os.close(parentFd) }
+                    // P-02: the parent-directory fsync is gone. It bought only power-loss
+                    // durability of the rename itself, at the cost of a second synchronous
+                    // flush on every snapshot write. The payload is still fsynced and the
+                    // rename is still atomic, so a torn snapshot still cannot appear; a power
+                    // cut can only cost the newest cache entry, and the server is the source
+                    // of truth for anything a cache miss would lose.
                 } finally {
                     if (tmp.exists()) runCatching { tmp.delete() }
                 }
             }
         }
     }
+
+    /** P-02: one lock per scope file, striped so the registry stays bounded. */
+    private fun scopeLockFor(userId: String, scope: String): Mutex {
+        val hash = (userId + "\u0000" + scope).hashCode()
+        return scopeLocks[Math.floorMod(hash, scopeLocks.size)]
+    }
+
+    private val scopeLocks = Array(32) { Mutex() }
 
     override suspend fun readJson(userId: String, scope: String): Any? =
         runCatching { readJsonInternal(userId, scope) }.getOrNull()
