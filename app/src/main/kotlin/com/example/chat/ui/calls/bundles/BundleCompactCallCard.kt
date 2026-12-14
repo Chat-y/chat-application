@@ -112,7 +112,7 @@ fun BundleCompactCallCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(tokens.acceptColor)
                             .clickable(role = Role.Button) { onAccept() },
@@ -127,7 +127,7 @@ fun BundleCompactCallCard(
 
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(tokens.declineColor)
                             .clickable(role = Role.Button) { onDecline() },

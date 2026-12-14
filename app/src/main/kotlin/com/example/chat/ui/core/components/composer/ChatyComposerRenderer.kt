@@ -144,7 +144,8 @@ private fun StripBox(accent: Color, content: @Composable RowScope.() -> Unit) {
 
 @Composable
 private fun SmallClose(onClick: (() -> Unit)?) {
-    IconButton(onClick = { onClick?.invoke() }, modifier = Modifier.size(28.dp)) {
+    // Audit A-06: the close was a 28dp IconButton; Material's 48dp default is the target.
+    IconButton(onClick = { onClick?.invoke() }) {
         com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = "Close", modifier = Modifier.size(18.dp), color = LocalAppColors.current.foreground)
     }
 }
@@ -207,7 +208,7 @@ private fun RecordingRow(data: ChatyComposerData) {
         Spacer(Modifier.width(8.dp))
         // FloatingActionButton.small: 40dp circle, primary fill, white send icon 18, no elevation.
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(c.primary)
+            Modifier.size(48.dp).clip(CircleShape).background(c.primary)
                 // Audit A-07: send carried no name during recording.
                 .semantics { contentDescription = "Send message" }
                 .clickable { data.onSend() },
@@ -333,7 +334,7 @@ private fun ActionBubble(isSend: Boolean, onSend: () -> Unit, onMicPress: () -> 
     val c = LocalAppColors.current
     val haptic = LocalHapticFeedback.current
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(c.primary)
+        Modifier.size(48.dp).clip(CircleShape).background(c.primary)
             // Audit A-07: the action bubble switched glyphs but never announced which action it held.
             .semantics { contentDescription = if (isSend) "Send message" else "Record voice message" }
             .clickable {

@@ -592,7 +592,7 @@ internal fun BottomShell(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(46.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(

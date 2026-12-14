@@ -243,18 +243,22 @@ private fun DraftTile(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 4.dp, end = 4.dp)
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(Color(0xB8000000))
+                // Audit A-06: 48dp tap target around the 30dp remove circle.
+                .size(48.dp)
                 .semantics { contentDescription = "Remove ${item.label}" }
                 .clickable(enabled = enabled, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
-            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close,
-                semanticLabel = null,
-                color = Color.White,
-                modifier = Modifier.size(17.dp),
-            )
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Color(0xB8000000)),
+                contentAlignment = Alignment.Center,
+            ) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close,
+                    semanticLabel = null,
+                    color = Color.White,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
         }
     }
 }

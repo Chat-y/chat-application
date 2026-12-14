@@ -468,21 +468,28 @@ private fun ColorSwatch(argb: Long, selected: Boolean, onClick: () -> Unit) {
     }
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(Color(argb))
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = borderColor,
-                shape = CircleShape,
-            )
+            // Audit A-06: 48dp tap target around a 32dp swatch.
+            .size(48.dp)
             // Audit A-07: a bare colour circle had no name and no selected state.
             .semantics {
                 contentDescription = "Colour %06X".format(argb and 0xFFFFFF)
                 this.selected = selected
             }
             .clickable(onClick = onClick),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Color(argb))
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = borderColor,
+                    shape = CircleShape,
+                ),
+        )
+    }
 }
 
 // ---------------------------------------------------------------- Background

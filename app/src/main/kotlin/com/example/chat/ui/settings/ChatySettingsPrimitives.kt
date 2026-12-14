@@ -226,7 +226,7 @@ fun ChatySwitch(
         Box(modifier.then(if (label != null || statusLabel != null) Modifier.semantics {
             label?.let { contentDescription = it }
             statusLabel?.let { stateDescription = it }
-        } else Modifier).then(if (interactive) Modifier.toggleable(value, enabled = enabled,
+        } else Modifier).defaultMinSize(minHeight = 48.dp).then(if (interactive) Modifier.toggleable(value, enabled = enabled,
             role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChanged) else Modifier),
             contentAlignment = Alignment.Center) {
             Box(Modifier.clearAndSetSemantics { }.alpha(if (enabled) 1f else 0.45f)) {

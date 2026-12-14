@@ -512,12 +512,12 @@ fun ChatMessageBubble(
             verticalAlignment = Alignment.Bottom,
         ) {
             if (!isMe && senderName != null && showGroupAvatar) {
+                // Audit A-06: the avatar was a 28dp tap target. The 48dp box carries the tap
+                // and the 28dp circle stays centred inside it, so the row reads the same.
                 Box(
                     Modifier
-                        .padding(end = 8.dp, bottom = 2.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(theme.accentColor), CircleShape)
+                        .padding(bottom = 2.dp)
+                        .size(48.dp)
                         .then(
                             if (onAvatarTap != null) {
                                 Modifier.clickable(
@@ -531,13 +531,21 @@ fun ChatMessageBubble(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        senderName.split(" ").filter { it.isNotEmpty() }
-                            .take(2).joinToString("") { it[0].toString() },
-                        color = Color(theme.onAccentColor),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(theme.accentColor), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            senderName.split(" ").filter { it.isNotEmpty() }
+                                .take(2).joinToString("") { it[0].toString() },
+                            color = Color(theme.onAccentColor),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
             var bubbleRect by remember { mutableStateOf<Rect?>(null) }
