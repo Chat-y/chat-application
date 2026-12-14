@@ -43,8 +43,8 @@ class SharedRecordModeProofTest {
                 var overlay by remember { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxWidth().align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()) {
-                        ChatEntryBar(STOCK_ENTRY_STYLE,ComposerColors.resolve(ThemePresets.whatsappIosLight),
-                            ComposerTemplate(ComposerActionPlacement.integrated),ThemePresets.whatsappIosLight,"",{},
+                        ChatEntryBar(STOCK_ENTRY_STYLE,ComposerColors.resolve(ThemePresets.iosLight),
+                            ComposerTemplate(ComposerActionPlacement.integrated),ThemePresets.iosLight,"",{},
                             onVoiceHoldStart={audio.incrementAndGet()},
                             onVideoHoldStart={ id.set(it);starts.incrementAndGet();overlay=true },
                             onVideoHoldEnd={ endId.set(it);ends.incrementAndGet();overlay=false },

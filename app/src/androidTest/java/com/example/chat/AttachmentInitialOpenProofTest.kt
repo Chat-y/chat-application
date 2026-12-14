@@ -45,7 +45,7 @@ class AttachmentInitialOpenProofTest {
                             ModalBottomSheet(sheetState = state,
                                 onDismissRequest = {}, dragHandle = null) {
                                 AttachmentGalleryViewport(state) {
-                                AttachmentGallerySheet(ThemePresets.whatsappIosLight, onAction = { selectedAction.set(it) }, onCamera = {},
+                                AttachmentGallerySheet(ThemePresets.iosLight, onAction = { selectedAction.set(it) }, onCamera = {},
                                     onReviewImages = {}, heightFraction = 1f, fixtureItems = files.mapIndexed { i, f -> AttachmentGalleryItem(android.net.Uri.fromFile(f), "Initial $i") })
                                 }
                             }

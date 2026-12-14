@@ -114,7 +114,7 @@ class ProfileEditCropProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     ProfileEditScreen(
                         user = user,
                         onBack = {},

@@ -60,7 +60,7 @@ class CallContactPickerProofTest {
         val scenario = ActivityScenario.launch(MediaFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     CallContactPickerScreen(
                         contacts = contacts,
                         currentUserId = "me",
@@ -526,7 +526,7 @@ class CallContactPickerProofTest {
         try {
             scenario.onActivity { activity ->
                 activity.setContent {
-                    ChatyTheme(ThemePresets.whatsappIosLight) {
+                    ChatyTheme(ThemePresets.iosLight) {
                         BundleIncomingCallView(
                             bundleId = bundle,
                             session = incomingSession("Gesture Caller"),
@@ -640,7 +640,7 @@ class CallContactPickerProofTest {
         try {
             scenario.onActivity { activity ->
                 activity.setContent {
-                    ChatyTheme(ThemePresets.whatsappIosLight) {
+                    ChatyTheme(ThemePresets.iosLight) {
                         BundleIncomingCallView(
                             bundleId = bundle,
                             session = incomingSession("Gesture Caller"),
@@ -817,7 +817,7 @@ class CallContactPickerProofTest {
             try {
                 scenario.onActivity { activity ->
                     activity.setContent {
-                        ChatyTheme(ThemePresets.whatsappIosLight) {
+                        ChatyTheme(ThemePresets.iosLight) {
                             val pending = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                             BundleIncomingCallView(CallBundleId.GOOGLE_PHONE_LATEST,
                                 incomingSession("Synthetic Caller"),
@@ -895,7 +895,7 @@ class CallContactPickerProofTest {
             try {
                 scenario.onActivity { activity ->
                     activity.setContent {
-                        ChatyTheme(ThemePresets.whatsappIosLight) {
+                        ChatyTheme(ThemePresets.iosLight) {
                             BundleIncomingCallView(
                                 bundleId = CallBundleId.fromId(store2.value.callExperienceBundleId),
                                 session = incomingSession("Persist Caller"),

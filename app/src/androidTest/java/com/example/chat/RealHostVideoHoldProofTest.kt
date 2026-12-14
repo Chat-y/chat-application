@@ -69,7 +69,7 @@ class RealHostVideoHoldProofTest {
    CameraVideoNativeProof.observe={states.add(it)}
    if(kind=="preready"||kind=="auth"||kind=="tenant")CameraVideoNativeProof.beforeBind={entered.complete(Unit);gate.await()}
    scenario=ActivityScenario.launch(MediaFixtureActivity::class.java)
-   scenario.onActivity{a->a.setContent{ChatyTheme(config=ThemePresets.whatsappIosLight){ChatDetailHost(room,null,{})}}}
+   scenario.onActivity{a->a.setContent{ChatyTheme(config=ThemePresets.iosLight){ChatDetailHost(room,null,{})}}}
    assertTrue(d.wait(Until.hasObject(By.descStartsWith("Microphone mode.")),20000))
    capture("$kind-toggle-before")
    val toggle=d.findObject(By.descStartsWith("Microphone mode.")) ?: throw AssertionError("Microphone control before single tap")

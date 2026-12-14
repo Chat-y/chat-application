@@ -308,43 +308,58 @@ object ThemePresets {
         cornerRadius = 14.0,
     )
 
+    /**
+     * The default light identity: Ink and Mint.
+     *
+     * Approved on 15 Dec 2026 after the palette proposal, replacing a default that was WhatsApp's
+     * palette hex for hex (accent 008069, bubble D9FDD3, text 111B21). Warm off-white paper rather
+     * than pure white, near-black ink rather than blue-grey, one deep forest accent, pale mint
+     * bubbles. ThemeContrastTest asserts every derived role across the whole preset set.
+     */
     val warmNeutral = ThemeConfig(
         id = "warm_neutral",
         name = "Chaty Light",
         isDark = false,
-        accentColor = 0xFF008069L,
-        backgroundColor = 0xFFFFFFFFL,
+        accentColor = 0xFF14532DL,
+        backgroundColor = 0xFFFAFAF7L,
         surfaceColor = 0xFFFFFFFFL,
-        cardColor = 0xFFF0F2F5L,
-        primaryTextColor = 0xFF111B21L,
-        secondaryTextColor = 0xFF5A6772L,
-        outgoingBubbleColor = 0xFFD9FDD3L,
+        cardColor = 0xFFF0EFE9L,
+        primaryTextColor = 0xFF101413L,
+        secondaryTextColor = 0xFF525A55L,
+        outgoingBubbleColor = 0xFFDCF3E4L,
         incomingBubbleColor = 0xFFFFFFFFL,
-        outgoingTextColor = 0xFF111B21L,
-        incomingTextColor = 0xFF111B21L,
-        linkColor = 0xFF027EB5L,
-        dangerColor = 0xFFDC2626L,
-        successColor = 0xFF16A34AL,
+        outgoingTextColor = 0xFF101413L,
+        incomingTextColor = 0xFF101413L,
+        linkColor = 0xFF1D4ED8L,
+        dangerColor = 0xFFB91C1CL,
+        successColor = 0xFF166534L,
         cornerRadius = 16.0,
     )
 
+    /**
+     * The default dark identity: Ink and Mint dark.
+     *
+     * Near-black ink rather than a cold black, warm card surfaces, one mint accent. The outgoing
+     * bubble is #124E2A rather than the proposal's #14532D: a 12% luminance drop, so a long thread is
+     * not a column of glowing blocks on OLED at night. Its text still measures 8.64:1.
+     */
     val warmNeutralDark = ThemeConfig(
         id = "warm_neutral_dark",
         name = "Chaty Dark",
         isDark = true,
-        accentColor = 0xFF00C49AL,
-        backgroundColor = 0xFF050504L,
-        surfaceColor = 0xFF0D0C0BL,
-        cardColor = 0xFF171513L,
-        primaryTextColor = 0xFFF2EFEAL,
-        secondaryTextColor = 0xFF9A948CL,
-        outgoingBubbleColor = 0xFF0B5F4EL,
-        incomingBubbleColor = 0xFF171513L,
-        outgoingTextColor = 0xFFFFFFFFL,
-        incomingTextColor = 0xFFF2EFEAL,
-        linkColor = 0xFF53BDEBL,
-        dangerColor = 0xFFEF4444L,
-        successColor = 0xFF22C55EL,
+        accentColor = 0xFF4ADE80L,
+        backgroundColor = 0xFF0A0A09L,
+        surfaceColor = 0xFF121312L,
+        cardColor = 0xFF1A1B19L,
+        primaryTextColor = 0xFFF2F1ECL,
+        secondaryTextColor = 0xFFA8A69CL,
+        outgoingBubbleColor = 0xFF124E2AL,
+        incomingBubbleColor = 0xFF1A1B19L,
+        outgoingTextColor = 0xFFF2F1ECL,
+        incomingTextColor = 0xFFF2F1ECL,
+        linkColor = 0xFF93C5FDL,
+        dangerColor = 0xFFFCA5A5L,
+        successColor = 0xFF4ADE80L,
         cornerRadius = 16.0,
     )
 
@@ -448,23 +463,29 @@ object ThemePresets {
         cornerRadius = 20.0,
     )
 
-    val whatsappIosLight = ThemeConfig(
-        id = "whatsapp_ios_light",
-        name = "WhatsApp iOS",
+    /**
+     * Was "WhatsApp iOS", id whatsapp_ios_light. Naming a preset after another product had to go
+     * whatever palette won; the palette moves with the default identity so it stops being a copy of
+     * another app's look. The id changes, so a user who had selected it falls back to the default
+     * theme and can pick "iOS Light" again.
+     */
+    val iosLight = ThemeConfig(
+        id = "ios_light",
+        name = "iOS Light",
         isDark = false,
-        accentColor = 0xFF188641L,
-        backgroundColor = 0xFFFFFFFFL,
+        accentColor = 0xFF14532DL,
+        backgroundColor = 0xFFFAFAF7L,
         surfaceColor = 0xFFFFFFFFL,
-        cardColor = 0xFFF6F6F6L,
-        primaryTextColor = 0xFF111B21L,
-        secondaryTextColor = 0xFF5A6772L,
-        outgoingBubbleColor = 0xFFD9FDD3L,
+        cardColor = 0xFFF0EFE9L,
+        primaryTextColor = 0xFF101413L,
+        secondaryTextColor = 0xFF525A55L,
+        outgoingBubbleColor = 0xFFDCF3E4L,
         incomingBubbleColor = 0xFFFFFFFFL,
-        outgoingTextColor = 0xFF111B21L,
-        incomingTextColor = 0xFF111B21L,
-        linkColor = 0xFF027EB5L,
-        dangerColor = 0xFFEA4335L,
-        successColor = 0xFF25D366L,
+        outgoingTextColor = 0xFF101413L,
+        incomingTextColor = 0xFF101413L,
+        linkColor = 0xFF1D4ED8L,
+        dangerColor = 0xFFB91C1CL,
+        successColor = 0xFF166534L,
         cornerRadius = 14.0,
         density = 1.0,
         fontScale = 1.0,
@@ -473,23 +494,23 @@ object ThemePresets {
         wallpaperId = "none",
     )
 
-    val whatsappIosDark = ThemeConfig(
-        id = "whatsapp_ios_dark",
-        name = "WhatsApp iOS Dark",
+    val iosDark = ThemeConfig(
+        id = "ios_dark",
+        name = "iOS Dark",
         isDark = true,
-        accentColor = 0xFF21C063L,
-        backgroundColor = 0xFF0B141AL,
-        surfaceColor = 0xFF111B21L,
-        cardColor = 0xFF202C33L,
-        primaryTextColor = 0xFFE9EDEFL,
-        secondaryTextColor = 0xFF8696A0L,
-        outgoingBubbleColor = 0xFF005C4BL,
-        incomingBubbleColor = 0xFF202C33L,
-        outgoingTextColor = 0xFFE9EDEFL,
-        incomingTextColor = 0xFFE9EDEFL,
-        linkColor = 0xFF53BDEBL,
-        dangerColor = 0xFFEF4444L,
-        successColor = 0xFF21C063L,
+        accentColor = 0xFF4ADE80L,
+        backgroundColor = 0xFF0A0A09L,
+        surfaceColor = 0xFF121312L,
+        cardColor = 0xFF1A1B19L,
+        primaryTextColor = 0xFFF2F1ECL,
+        secondaryTextColor = 0xFFA8A69CL,
+        outgoingBubbleColor = 0xFF124E2AL,
+        incomingBubbleColor = 0xFF1A1B19L,
+        outgoingTextColor = 0xFFF2F1ECL,
+        incomingTextColor = 0xFFF2F1ECL,
+        linkColor = 0xFF93C5FDL,
+        dangerColor = 0xFFFCA5A5L,
+        successColor = 0xFF4ADE80L,
         cornerRadius = 14.0,
         density = 1.0,
         fontScale = 1.0,
@@ -500,8 +521,8 @@ object ThemePresets {
 
     /** Registry order exactly as Dart. */
     val all: List<ThemeConfig> = listOf(
-        whatsappIosLight,
-        whatsappIosDark,
+        iosLight,
+        iosDark,
         monochromeDark,
         monochromeLight,
         midnight,

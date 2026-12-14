@@ -70,7 +70,7 @@ class MediaDownloadStatesProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     MediaAttachmentPreview(
                         attachment = message.attachment!!,
                         remoteImage = null,

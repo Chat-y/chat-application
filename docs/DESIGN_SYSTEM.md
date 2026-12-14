@@ -1,71 +1,61 @@
-# CHATY UNIFIED DESIGN SYSTEM ARCHITECTURE
+# Chaty design system
 
-## 1. Design Tokens & Semantic Foundations
+This document describes the design system the Kotlin app ships. It replaces a Flutter-era document that
+described a different app: its token names (`ChatyColorTokens`, `radiusSm`, `brandPrimary`) exist
+nowhere in this tree, and its palette was teal, which the app no longer uses.
 
-### 1.1 Semantic Color Roles
+## 1. Identity
 
-```dart
-abstract final class ChatyColorTokens {
-  // Brand & Accent
-  static const Color brandPrimary = Color(0xFF0D9488); // Teal-600
-  static const Color brandPrimaryLight = Color(0xFF14B8A6); // Teal-500
-  static const Color brandPrimaryDark = Color(0xFF0F766E); // Teal-700
-  static const Color brandAccent = Color(0xFF6366F1); // Indigo-500
+The default identity is **Ink and Mint**: warm off-white paper in light, near-black ink in dark, one
+deep forest accent, pale mint bubbles. It replaced a default that was another product's palette hex for
+hex (accent `008069`, outgoing bubble `D9FDD3`, text `111B21`).
 
-  // Neutral Surfaces (Light)
-  static const Color lightBackground = Color(0xFFF8FAFC);
-  static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightSurfaceSubtle = Color(0xFFF1F5F9);
-  static const Color lightBorder = Color(0xFFE2E8F0);
-  static const Color lightTextPrimary = Color(0xFF0F172A);
-  static const Color lightTextSecondary = Color(0xFF64748B);
+| | Light (`warm_neutral`, "Chaty Light") | Dark (`warm_neutral_dark`, "Chaty Dark") |
+|---|---|---|
+| Background | `#FAFAF7` | `#0A0A09` |
+| Surface | `#FFFFFF` | `#121312` |
+| Card | `#F0EFE9` | `#1A1B19` |
+| Accent | `#14532D` | `#4ADE80` |
+| Text | `#101413` | `#F2F1EC` |
+| Secondary text | `#525A55` | `#A8A69C` |
+| Outgoing bubble | `#DCF3E4` | `#124E2A` |
+| Incoming bubble | `#FFFFFF` | `#1A1B19` |
+| Link | `#1D4ED8` | `#93C5FD` |
+| Success | `#166534` | `#4ADE80` |
+| Danger | `#B91C1C` | `#FCA5A5` |
 
-  // Neutral Surfaces (Dark / OLED)
-  static const Color darkBackground = Color(0xFF090D16);
-  static const Color darkSurface = Color(0xFF111827);
-  static const Color darkSurfaceSubtle = Color(0xFF1F2937);
-  static const Color darkBorder = Color(0xFF374151);
-  static const Color darkTextPrimary = Color(0xFFF9FAFB);
-  static const Color darkTextSecondary = Color(0xFF9CA3AF);
+Presets are named for what they look like, never for another product. The two that were named after
+another app are now `ios_light` and `ios_dark`, carrying this palette.
 
-  // System States
-  static const Color success = Color(0xFF10B981);
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color error = Color(0xFFEF4444);
-  static const Color info = Color(0xFF3B82F6);
-}
-```
+## 2. Colour
 
-### 1.2 Spacing & Layout Scale (4dp Grid)
-* `space2`: 2.0 dp (micro spacing, icon offsets)
-* `space4`: 4.0 dp (tight gap, badge padding)
-* `space8`: 8.0 dp (inner element padding)
-* `space12`: 12.0 dp (card item spacing)
-* `space16`: 16.0 dp (standard screen horizontal margin)
-* `space20`: 20.0 dp (section header margin)
-* `space24`: 24.0 dp (screen header padding)
-* `space32`: 32.0 dp (major layout separation)
+Roles resolve from `ThemeConfig` in `ui/theme/ChatyTheme.kt` (`AppColors`, `ChatColors`). The roles no
+preset can guarantee on its own are computed in `core/theme/SemanticPalette.kt`:
 
-### 1.3 Shape & Corner Radii
-* `radiusSm`: 8.0 dp (small chips, tags, status badges)
-* `radiusMd`: 12.0 dp (standard input fields, settings items)
-* `radiusLg`: 16.0 dp (grouped settings cards, message bubbles)
-* `radiusXl`: 24.0 dp (modal bottom sheets, floating cards)
-* `radiusFull`: 999.0 dp (circular avatars, floating action buttons, pill badges)
+- tertiary text and message metadata keep their hue and take the smallest alpha that clears the target;
+- success text, danger text and the control outline move the smallest distance toward black or white
+  that clears it;
+- text targets 4.5:1, or 7:1 when the theme's high-contrast switch is on; non-text 3:1, or 4.5:1 with
+  high contrast; dark control outlines target 3.4:1 because 3:1 does not read on OLED.
 
----
+`ThemeContrastTest` asserts every derived role across every preset. A screen reads a role; it never
+writes a colour literal.
 
-## 2. Elevation & Material Layers
+## 3. The rest of the system
 
-1. **Layer 0 (Base)**: Solid background surface (`lightBackground` / `darkBackground`).
-2. **Layer 1 (Card/Group)**: Frosted surface container with subtle border (`Color.withValues(alpha: 0.08)`) and minimal ambient shadow (`blurRadius: 8, spreadRadius: 0, color: Color(0x08000000)`).
-3. **Layer 2 (Floating/Dropdown)**: Frosted glass material with `BackdropFilter(sigmaX: 16, sigmaY: 16)` and elevation 4.
-4. **Layer 3 (Modal/Overlay)**: Full backdrop dimming (`Color(0x4D000000)`) with spring entrance bottom sheet.
+Type, spacing, radius, elevation, motion and component states live in `ui/kit/`:
+`ChatyTypeScale.kt`, `ChatySpacing.kt`, `ChatyRadius.kt`, `ChatyElevation.kt`, `ChatyMotionSpec.kt`,
+`ChatyComponentState.kt`. Each file carries its own rules at the top, and `ChatyTokenScaleTest` pins the
+values so a scale cannot drift.
 
----
+## 4. Rules that are not negotiable
 
-## 3. Dynamic Customization Preservation
-The design system directly integrates with [`GBDesignSystem`](file:///c:/Users/Bandi/Desktop/desktop/chat-application/lib/ui/core/design_system/gb_design_system.dart):
-* User-selected primary color dynamically re-tints `brandPrimary`.
-* User-selected bubble styles (`round`, `sharp`, `ios_modern`, `telegram_sleek`) apply to message containers.
-* Custom tick sets (`default`, `double_check`, `minimal_dot`, `gradient_tick`) render inside message status indicators without losing synchronization.
+1. No `Color(0x...)`, `Color.White` or `Color.Black` outside `core/theme/`.
+2. No `fontSize = N.sp` outside `ui/kit/`; pass a `ChatyTypeRole`.
+3. No `RoundedCornerShape(N.dp)` outside `ui/kit/`; use `ChatyRadius`.
+4. No `N.dp` for spacing; use `ChatySpacing`. Sizes (touch targets, avatars) stay literal.
+5. Every icon-only control has an accessible name and a 48 dp target.
+6. `DesignSystemGuardTest` counts violations and fails when a count grows. Lower the baseline in the
+   same commit that migrates a screen.
+7. Customisation is preserved: 23 presets, per-chat colours, 59 bubble styles and 95 tick styles all
+   keep working, because every token resolves from `ThemeConfig` rather than being fixed.

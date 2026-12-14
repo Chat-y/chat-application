@@ -64,7 +64,7 @@ class MediaInteractionProofTest {
             ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
                 scenario.onActivity { it.setContent {
                     MaterialTheme {
-                        MediaViewerScreen(ThemePresets.whatsappIosLight, "Pending synthetic video", "video", "1 B",
+                        MediaViewerScreen(ThemePresets.iosLight, "Pending synthetic video", "video", "1 B",
                             storagePath = placeholder.toURI().toString(), providedModel = placeholder,
                             ownedActions = true,
                             createSignedUrl = { path, _ -> kotlinx.coroutines.delay(60_000); path },
@@ -110,7 +110,7 @@ class MediaInteractionProofTest {
                 attachment = MessageAttachment(ref.attachmentId, "video", "Bound synthetic video", "local", "private-object"))
             ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
                 scenario.onActivity { it.setContent { MaterialTheme {
-                    BoundAttachmentViewer(ThemePresets.whatsappIosLight, message, binding, false, null, {})
+                    BoundAttachmentViewer(ThemePresets.iosLight, message, binding, false, null, {})
                 } } }
                 waitText("Bound synthetic video")
                 assertTrue("Native leased video prepared", device.wait(Until.hasObject(By.desc("Play")), 15000))
@@ -137,7 +137,7 @@ class MediaInteractionProofTest {
         ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent {
                 MaterialTheme {
-                    val theme = ThemePresets.whatsappIosLight.copy(fontScale = 1.3)
+                    val theme = ThemePresets.iosLight.copy(fontScale = 1.3)
                     Column(Modifier.width(320.dp).fillMaxHeight().safeDrawingPadding().background(Color.White)) {
                         ChatMessageBubble(ChatMessage("in", "c", "peer", MessageType.text, "Incoming bubble", createdAt = Instant.now(), deliveryState = DeliveryState.delivered), false, theme, enableAnimatedEmojis = false)
                         ChatMessageBubble(ChatMessage("photo", "c", "me", MessageType.image, "Caption with time and read receipt", createdAt = Instant.now(), deliveryState = DeliveryState.read,
@@ -304,7 +304,7 @@ class MediaInteractionProofTest {
         ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent {
                 MaterialTheme {
-                    MediaViewerScreen(ThemePresets.whatsappIosLight, "Synthetic restricted fallback", "document", "local",
+                    MediaViewerScreen(ThemePresets.iosLight, "Synthetic restricted fallback", "document", "local",
                         storagePath = "synthetic-restricted-object", providedModel = byteArrayOf(1),
                         restrictedViewOnce = true, ownedActions = true,
                         createSignedUrl = { path, _ -> path },
@@ -329,9 +329,9 @@ class MediaInteractionProofTest {
                 var text by remember { mutableStateOf("") }
                 SideEffect { input.set(text) }
                 Column(Modifier.width(320.dp).safeDrawingPadding()) {
-                    ChatEntryBar("WAMOD", ComposerColors.resolve(ThemePresets.whatsappIosLight),
+                    ChatEntryBar("WAMOD", ComposerColors.resolve(ThemePresets.iosLight),
                         com.example.chat.core.templates.ComposerTemplate(com.example.chat.core.templates.ComposerActionPlacement.integrated),
-                        ThemePresets.whatsappIosLight, text, { text = it },
+                        ThemePresets.iosLight, text, { text = it },
                         onCamera = { camera.incrementAndGet() }, onSend = { sends.incrementAndGet(); text = "" })
                     androidx.compose.material3.TextButton({ text = "   " }) { Text("Whitespace fixture") }
                     androidx.compose.material3.TextButton({ text = "Synthetic message" }) { Text("Text fixture") }
@@ -364,9 +364,9 @@ class MediaInteractionProofTest {
                 var text by remember { mutableStateOf("") }
                 SideEffect { textState.set(text) }
                 Column(Modifier.width(320.dp).safeDrawingPadding()) {
-                    ChatEntryBar("Stock", ComposerColors.resolve(ThemePresets.whatsappIosLight),
+                    ChatEntryBar("Stock", ComposerColors.resolve(ThemePresets.iosLight),
                         com.example.chat.core.templates.ComposerTemplate(com.example.chat.core.templates.ComposerActionPlacement.integrated),
-                        ThemePresets.whatsappIosLight, text, { text = it },
+                        ThemePresets.iosLight, text, { text = it },
                         onCamera = { camera.incrementAndGet() },
                         onVoiceHoldStart = { recordingStarts.incrementAndGet() },
                         onVideoHoldStart = { recordingStarts.incrementAndGet() },
@@ -426,7 +426,7 @@ class MediaInteractionProofTest {
         ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { MaterialTheme {
                 Box(Modifier.width(320.dp).fillMaxHeight()) {
-                    com.example.chat.ui.chats.detail.AttachmentGallerySheet(ThemePresets.whatsappIosLight,
+                    com.example.chat.ui.chats.detail.AttachmentGallerySheet(ThemePresets.iosLight,
                         onAction = { action.set(it) }, onCamera = { camera.set(true) },
                         onReviewImages = { reviewed.set(it) }, maxSelection = 2, fixtureItems = items)
                 }
@@ -467,7 +467,7 @@ class MediaInteractionProofTest {
         val menued = java.util.concurrent.atomic.AtomicReference<String>()
         ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { MaterialTheme {
-                ChatMessageBubble(messages[0], true, ThemePresets.whatsappIosLight,
+                ChatMessageBubble(messages[0], true, ThemePresets.iosLight,
                     mediaContent = {
                         androidx.compose.foundation.layout.Box(
                             Modifier.pointerInput(Unit) {
@@ -551,7 +551,7 @@ class MediaInteractionProofTest {
         val image = photo()
         ActivityScenario.launch(MediaFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent {
-                MaterialTheme { MediaViewerScreen(ThemePresets.whatsappIosLight, "Synthetic once", "image", "1 KB", image.toURI().toString(), restrictedViewOnce = true) }
+                MaterialTheme { MediaViewerScreen(ThemePresets.iosLight, "Synthetic once", "image", "1 KB", image.toURI().toString(), restrictedViewOnce = true) }
             } }
             waitText("Synthetic once")
             Thread.sleep(800)

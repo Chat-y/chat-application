@@ -148,7 +148,7 @@ class CallBundleMatrixProofTest {
                             val density = androidx.compose.ui.platform.LocalDensity.current.density
                             androidx.compose.runtime.CompositionLocalProvider(
                                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, font)) {
-                                ChatyTheme(if (dark) ThemePresets.monochromeDark else ThemePresets.whatsappIosLight) {
+                                ChatyTheme(if (dark) ThemePresets.monochromeDark else ThemePresets.iosLight) {
                                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(width.dp)) {
                                         if (incoming) BundleIncomingCallView(bundle, session, {}, {})
                                         else OngoingCallScreen(session = session, callDurationSeconds = 142,

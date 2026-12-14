@@ -45,7 +45,7 @@ class NavStyleLabelsProofTest {
 
     @Test
     fun labelsVisibleInEveryNavigationStyle() {
-        val config = ThemePresets.whatsappIosLight
+        val config = ThemePresets.iosLight
         val labels = listOf("Chats", "Updates", "Calls", "Settings")
         val modeState = mutableStateOf(AppNavigationMode.bottomNav)
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)

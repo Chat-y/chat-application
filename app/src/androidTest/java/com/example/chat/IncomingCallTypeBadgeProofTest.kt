@@ -57,7 +57,7 @@ class IncomingCallTypeBadgeProofTest {
             try {
                 scenario.onActivity { activity ->
                     activity.setContent {
-                        ChatyTheme(ThemePresets.whatsappIosLight) {
+                        ChatyTheme(ThemePresets.iosLight) {
                             BundleIncomingCallView(bundle,
                                 incomingSession("Synthetic Caller").copy(isVideo = video),
                                 onAccept = {}, onDecline = {})

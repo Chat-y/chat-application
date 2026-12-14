@@ -28,7 +28,7 @@ class ConversationHeaderProposalTest {
 
     @Composable private fun Header(avatar: Boolean = true, name: Boolean = true,
         calls: Boolean = true, status: Boolean = true) {
-        val theme = ThemePresets.whatsappIosLight
+        val theme = ThemePresets.iosLight
         ChatyTheme(theme) {
             ConversationHeader(
                 theme = theme,
@@ -48,7 +48,7 @@ class ConversationHeaderProposalTest {
     }
     @Test fun round1ScreenTitleCanBeFoundAsAHeading() {
         compose.setContent {
-            ChatyTheme(ThemePresets.whatsappIosLight) {
+            ChatyTheme(ThemePresets.iosLight) {
                 ChatyAppBar("Synthetic settings", titleModifier = Modifier.semantics { heading() })
             }
         }

@@ -77,11 +77,11 @@ class BubbleOptionsModalProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     ChatMessageBubble(
                         message = msg("routing"),
                         isMe = false,
-                        theme = ThemePresets.whatsappIosLight,
+                        theme = ThemePresets.iosLight,
                         onLongPress = { longPresses.add("plain") },
                         onLongPressWithRect = { longPresses.add("rect") },
                         onBubbleTap = { rect -> taps.add(rect != null) },
@@ -115,7 +115,7 @@ class BubbleOptionsModalProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     ChatDetailScreen(
                         conversation = conversation(),
                         messages = listOf(message),
@@ -175,7 +175,7 @@ class BubbleOptionsModalProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     ChatDetailScreen(
                         conversation = conversation(),
                         messages = listOf(message),

@@ -64,7 +64,7 @@ class EmojiPickerPanelProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     // Production docks the panel at the screen bottom (ChatDetailScreen
                     // bottom column / ModalBottomSheet); anchor it the same way here so
                     // the height fraction math measures the panel, not the fixture top.
@@ -73,7 +73,7 @@ class EmojiPickerPanelProofTest {
                         contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
                     ) {
                     ChatyEmojiPickerSheet(
-                        theme = ThemePresets.whatsappIosLight,
+                        theme = ThemePresets.iosLight,
                         reactionMode = false,
                         composerMode = true,
                         recentCache = seededCache(),
@@ -112,7 +112,7 @@ class EmojiPickerPanelProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     // Production docks the panel at the screen bottom (ChatDetailScreen
                     // bottom column / ModalBottomSheet); anchor it the same way here so
                     // the height fraction math measures the panel, not the fixture top.
@@ -121,7 +121,7 @@ class EmojiPickerPanelProofTest {
                         contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
                     ) {
                     ChatyEmojiPickerSheet(
-                        theme = ThemePresets.whatsappIosLight,
+                        theme = ThemePresets.iosLight,
                         reactionMode = false,
                         composerMode = false,
                         recentCache = seededCache(),

@@ -172,7 +172,7 @@ class ProfileCropAspectProofTest {
         val scenario = ActivityScenario.launch(ChatFixtureActivity::class.java)
         scenario.onActivity { activity ->
             activity.setContent {
-                ChatyTheme(ThemePresets.whatsappIosLight) {
+                ChatyTheme(ThemePresets.iosLight) {
                     ProfileImageCropperDialog(
                         sourceFile = source,
                         isAvatar = isAvatar,

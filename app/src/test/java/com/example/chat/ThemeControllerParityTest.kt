@@ -40,8 +40,8 @@ class ThemeControllerParityTest {
     @Test
     fun presetsRegistryMatchesDartOrderAndFallback() {
         assertEquals(23, ThemePresets.all.size)
-        assertEquals("whatsapp_ios_light", ThemePresets.all[0].id)
-        assertEquals("whatsapp_ios_dark", ThemePresets.all[1].id)
+        assertEquals("ios_light", ThemePresets.all[0].id)
+        assertEquals("ios_dark", ThemePresets.all[1].id)
         assertEquals("violet_night", ThemePresets.all[22].id)
         assertEquals("monochrome_dark", ThemePresets.getById("does-not-exist").id)
         assertEquals("ocean", ThemePresets.getById("ocean").id)
@@ -49,8 +49,8 @@ class ThemeControllerParityTest {
         assertEquals("warm_neutral", ThemePresets.getSystemDefaultTheme(true).id)
         assertEquals("warm_neutral_dark", ThemePresets.getSystemDefaultTheme(false).id)
         // whatsapp identity presets carry rcIos11 bubble + tick styles
-        assertEquals(BubbleStyleId.rcIos11, ThemePresets.whatsappIosLight.bubbleStyle)
-        assertEquals("none", ThemePresets.whatsappIosDark.wallpaperId)
+        assertEquals(BubbleStyleId.rcIos11, ThemePresets.iosLight.bubbleStyle)
+        assertEquals("none", ThemePresets.iosDark.wallpaperId)
         // high contrast preset
         assertTrue(ThemePresets.highContrast.highContrast)
         assertEquals(1.1, ThemePresets.highContrast.density, 0.0)
