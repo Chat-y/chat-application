@@ -1,5 +1,7 @@
 package com.example.chat.ui.island
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Notifications
@@ -482,6 +484,8 @@ fun ExpandedMediaView(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
+                    // Audit A-03: the island controls carried no spoken name.
+                    .semantics { contentDescription = "Seek back" }
                     .clickable {
                         ChatyHapticsPort.light(view)
                         payload.onSeek?.invoke((payload.progress - 0.05).coerceIn(0.0, 1.0))
@@ -497,9 +501,11 @@ fun ExpandedMediaView(
             Spacer(Modifier.width(16.dp))
             Box(
                 Modifier
-                    .size(44.dp)
+                    // Audit A-03: 44dp was under the 48dp target and the control had no name.
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(Color.White)
+                    .semantics { contentDescription = if (payload.isPlaying) "Pause" else "Play" }
                     .clickable {
                         ChatyHapticsPort.threshold(view)
                         payload.onTogglePlay?.invoke()
@@ -694,8 +700,10 @@ fun ExpandedChatMessageView(
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
-                        .size(40.dp)
+                        // Audit A-03: 40dp was under the 48dp target and the control had no name.
+                        .size(48.dp)
                         .clip(CircleShape)
+                        .semantics { contentDescription = "Send reply" }
                         .clickable { sendReply() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1090,8 +1098,10 @@ fun ExpandedClipboardIntentView(
             }
             Box(
                 Modifier
-                    .size(36.dp)
+                    // Audit A-03: 36dp was under the 48dp target and the control had no name.
+                    .size(48.dp)
                     .clip(CircleShape)
+                    .semantics { contentDescription = "Dismiss" }
                     .clickable {
                         ChatyHapticsPort.light(view)
                         controller.dismissActive()
