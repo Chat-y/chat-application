@@ -321,9 +321,12 @@ class CallSignalingService(
                     emptyList()
                 }
                 requireCallIdentity(owner, callId)
-                // 14 Dec 2026: an empty or failed lookup falls back to the built-in floor instead of
-                // leaving the call with nothing to gather from.
-                Result.success(servers.ifEmpty { CallIceDefaults.servers() })
+                // 14 Dec 2026: the prefetch reports what the authenticated route actually returned,
+                // including nothing. The built-in floor is applied at the point of use in iceForCall,
+                // after a failure has been retried for real - wrapping the floor in here made a
+                // transient failure look like success, so Answer never asked the provider again and a
+                // backend that came back during the ring was never used. See patch 0007.
+                Result.success(servers)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) { Result.failure(error) }
         })
