@@ -68,7 +68,7 @@ class ApiMediaUploadClient(
     class UploadException(message: String) : Exception(message)
 
     /** Exact port of ApiBackendService.uploadMedia using a streaming file body. */
-    fun uploadMedia(file: File): Map<String, Any> = uploadMedia(file) { _, _ -> }
+    fun uploadMedia(file: File): Map<String, Any> = uploadMedia(file, { _, _ -> })
 
     fun uploadMedia(
         file: File,
