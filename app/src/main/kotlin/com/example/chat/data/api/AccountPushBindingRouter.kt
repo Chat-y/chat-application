@@ -38,7 +38,20 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
             return System.currentTimeMillis() < deadlineEpochMs
         }
         val retained = api.multiAccount.accounts()
-        prefs.all.keys.filter { binding -> prefs.getString(binding, null) !in retained.map { it.accountKey } }.forEach { prefs.edit().remove(it).commit() }
+        // KEY_LAST_TOKEN is a token, not an account key: without this exclusion the cleanup below
+        // would delete it on the next pass and the sweep would never see a previous token again.
+        prefs.all.keys.filter { key -> key != KEY_LAST_TOKEN && prefs.getString(key, null) !in retained.map { it.accountKey } }
+            .forEach { prefs.edit().remove(it).commit() }
+        // 14 Dec 2026: a rotated token used to leave its old binding on the server until FCM answered
+        // UNREGISTERED on some later send, and until then that account's pushes went to a token no
+        // device holds. The old token is removed per account, with that account's own credentials, and
+        // only AFTER its new token was accepted - a failed registration must never leave the device
+        // with no binding at all.
+        // A rotation that happened while the process was dead never reached onNewToken in this
+        // process, so the previous token comes from the router's own last complete pass, and failing
+        // that from the copy the device-token client persists to disk.
+        val previousToken = prefs.getString(KEY_LAST_TOKEN, null) ?: api.deviceTokenClient.knownToken()
+        val staleToken = com.example.chat.notifications.PushTokenRotation.staleToken(previousToken, fcmToken)
         retained.filter { !it.sessionExpired }.forEach { meta ->
             if (!mayContinue()) { complete = false; return@forEach }
             var credentials = api.multiAccount.credentialsFor(meta.accountKey) ?: run { complete = false; return@forEach }
@@ -72,12 +85,31 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
                 val binding = data.optString("bindingId")
                 if (uuid(binding) && data.optString("accountId") == meta.userId && data.optString("tenantId") == meta.tenantId) {
                     if (!prefs.edit().putString(binding, meta.accountKey).commit()) complete = false
+                    if (staleToken != null && mayContinue() && current(meta, bearer)) {
+                        // Best effort on purpose, with this account's own bearer: the binding being
+                        // removed is already dead for the server's purposes, and the server prunes it
+                        // on the next UNREGISTERED answer anyway. The token is only forgotten once a
+                        // whole pass succeeds, so a transport failure re-sweeps on the next attempt.
+                        runCatching {
+                            api.deviceTokenClient.unregisterDeviceTokenForAccount(
+                                meta.baseUrl, meta.tenantId, bearer, staleToken,
+                            )
+                        }
+                    }
                 } else complete = false
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
             catch (_: Exception) { complete = false /* Worker retries without logging credentials/platform token. */ }
         }
+        // Only a fully registered pass remembers the token: a partial one must sweep the old bindings
+        // again on its next attempt.
+        if (complete) prefs.edit().putString(KEY_LAST_TOKEN, fcmToken).commit()
         complete
     } }
+
+    private companion object {
+        /** Last platform token every retained account was successfully registered for. */
+        const val KEY_LAST_TOKEN = "last_registered_token"
+    }
 
     /** Mapping admission only, never authorizes content retrieval or switches an account. */
     fun hasRetainedBindingMapping(bindingId: String): Boolean {
