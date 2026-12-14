@@ -3586,9 +3586,12 @@ class ApiBackendService(
         lock.withLock {
             while (authSnapshot() === expected) {
                 val next = synchronized(outboxLock) {
-                    // A failed/held/conflicted head blocks only its own conversation.
-                    outbox.firstOrNull { it.conversationId == conversationId }
-                        ?.takeIf { !it.held && !it.requiresReconciliation && !it.failed }
+                    // A held/conflicted/failed row blocks only its own delivery, not the
+                    // rest of the conversation: one red message the user has not retried
+                    // must not leave every later message on the clock forever.
+                    outbox.firstOrNull {
+                        it.conversationId == conversationId && !it.held && !it.requiresReconciliation && !it.failed
+                    }
                 } ?: break
                 outboxSendPermits.acquire()
                 val result = try {
