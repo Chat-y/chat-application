@@ -1,5 +1,7 @@
 package com.example.chat.ui.kit
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
@@ -307,6 +309,8 @@ private fun ReactionRailRow(rail: ReactionRail, onDismiss: () -> Unit) {
 // Previous implementation retained:                 Modifier.padding(horizontal = 2.dp).size(32.dp).clip(CircleShape)
                 Modifier.iosReactionPopIn(IosContentMotion.staggerDelayMs(rail.emojis.size)).springInteractiveScale(scaleDownFactor = 0.85f).padding(horizontal = 2.dp).size(32.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                    // Audit A-07: an icon-only control with no name is announced as "button".
+                    .semantics { contentDescription = "Add reaction" }
                     .clickable { onDismiss(); add() },
                 contentAlignment = Alignment.Center,
             ) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.add, semanticLabel = null, modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }

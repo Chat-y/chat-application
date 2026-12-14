@@ -1,5 +1,8 @@
 package com.example.chat.island.ui.screens
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.chat.island.ui.components.IslandIcon as Icon
 import android.os.Build
 import androidx.compose.foundation.background
@@ -473,6 +476,11 @@ private fun ColorSwatch(argb: Long, selected: Boolean, onClick: () -> Unit) {
                 color = borderColor,
                 shape = CircleShape,
             )
+            // Audit A-07: a bare colour circle had no name and no selected state.
+            .semantics {
+                contentDescription = "Colour %06X".format(argb and 0xFFFFFF)
+                this.selected = selected
+            }
             .clickable(onClick = onClick),
     )
 }

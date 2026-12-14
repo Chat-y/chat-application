@@ -1,5 +1,7 @@
 package com.example.chat.ui.core.components.composer
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -205,7 +207,10 @@ private fun RecordingRow(data: ChatyComposerData) {
         Spacer(Modifier.width(8.dp))
         // FloatingActionButton.small: 40dp circle, primary fill, white send icon 18, no elevation.
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(c.primary).clickable { data.onSend() },
+            Modifier.size(40.dp).clip(CircleShape).background(c.primary)
+                // Audit A-07: send carried no name during recording.
+                .semantics { contentDescription = "Send message" }
+                .clickable { data.onSend() },
             contentAlignment = Alignment.Center,
         // Previous: ) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.send, semanticLabel = null, modifier = Modifier.size(18.dp), color = Color.White) }
         ) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.send, semanticLabel = null, modifier = Modifier.size(18.dp), color = c.onPrimary) }
@@ -328,10 +333,13 @@ private fun ActionBubble(isSend: Boolean, onSend: () -> Unit, onMicPress: () -> 
     val c = LocalAppColors.current
     val haptic = LocalHapticFeedback.current
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(c.primary).clickable {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            if (isSend) onSend() else onMicPress()
-        },
+        Modifier.size(44.dp).clip(CircleShape).background(c.primary)
+            // Audit A-07: the action bubble switched glyphs but never announced which action it held.
+            .semantics { contentDescription = if (isSend) "Send message" else "Record voice message" }
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (isSend) onSend() else onMicPress()
+            },
         contentAlignment = Alignment.Center,
     ) {
         val ms = if (reducedMotion) 0 else 160

@@ -1,5 +1,7 @@
 package com.example.chat.ui.media
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.chat.ui.kit.ChatyHapticsPort
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -494,6 +496,8 @@ fun ChatyVideoPlayerWidget(
                 Box(
                     modifier = Modifier
                         .springInteractiveScale(0.92f)
+                        // Audit A-07: the 58dp play control was an unnamed button.
+                        .semantics { contentDescription = if (isPlaying) "Pause video" else "Play video" }
                         .clickable { togglePlayPause() }
                         .size(58.dp)
                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
