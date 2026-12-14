@@ -61,6 +61,9 @@ object ChatyDimens {
     const val homeRowMetadataWeight = 1f
     const val homeRowMetadataIconDp = 14
     const val homePresenceTextSp = 9.5
+
+    /** Row timestamp, measured off the 411 dp reference at 11 sp. */
+    const val homeRowTimestampSp = 11
     const val homePresenceMaxWidthDp = 105
 
     // --- Dock ---------------------------------------------------------------------------

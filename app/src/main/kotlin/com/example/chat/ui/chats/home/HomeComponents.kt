@@ -136,6 +136,14 @@ fun HomeOnlineDot(active: Boolean, avatarSize: Float, color: Color, ringColor: C
 /** ChatyCountBadge: full-round pill, min 20x20, bold 12pt digits. */
 @Composable
 fun HomeCountBadge(count: Int, color: Color, textColor: Color) {
+    // 14 Dec 2026: delegates to the kit's unread pill, which is this same geometry
+    // (20 dp minimum edge, 12 sp bold, 99 cap) in one place. The old body is kept below.
+    com.example.chat.ui.kit.ChatyUnreadBadge(count = count, color = color, textColor = textColor)
+}
+
+/** Previous body retained inactive. */
+@Composable
+private fun HomeCountBadgePreviousBody(count: Int, color: Color, textColor: Color) {
     Box(
         modifier = Modifier
             .widthIn(min = 20.dp)
@@ -157,6 +165,21 @@ fun HomeCountBadge(count: Int, color: Color, textColor: Color) {
 /** ChatyTimeLabel: 12pt, w700 highlighted / w500 otherwise. */
 @Composable
 fun HomeTimeLabel(text: String, highlight: Boolean, color: Color, highlightColor: Color) {
+    // 14 Dec 2026: delegates to the kit's timestamp label at the measured 11 sp row
+    // size (the forensics measure the row timestamp at 11 sp, this used 12). The old
+    // body is kept below.
+    com.example.chat.ui.kit.ChatyTimestampLabel(
+        text = text,
+        highlighted = highlight,
+        color = color,
+        highlightColor = highlightColor,
+        size = com.example.chat.ui.kit.ChatyDimens.homeRowTimestampSp.sp,
+    )
+}
+
+/** Previous body retained inactive. */
+@Composable
+private fun HomeTimeLabelPreviousBody(text: String, highlight: Boolean, color: Color, highlightColor: Color) {
     Text(
         text,
         maxLines = 1,
