@@ -1101,7 +1101,18 @@ private fun ChatDetailHostContent(
                     rev++
                 } else {
                     // Re-queues the failed message on the REST outbox (was the old Supabase queue).
-                    val ok = try { api.retryMessage(id) } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error; toast("Retry could not be completed."); return@launch }
+                    val ok = try { api.retryMessage(id) } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        // The reason is the only useful thing this toast can say. A held
+                        // message cannot be retried at all, and "could not be completed"
+                        // told the user nothing about what to do next.
+                        val reason = error.message
+                            ?.removePrefix("java.lang.IllegalStateException: ")
+                            ?.removePrefix("IllegalStateException: ")
+                            ?.takeIf { it.isNotBlank() }
+                        toast(reason ?: "Retry could not be completed.")
+                        return@launch
+                    }
                     if (!ok) toast("Retry could not be completed. Check the connection or the message's reconciliation state.")
                 }
             }

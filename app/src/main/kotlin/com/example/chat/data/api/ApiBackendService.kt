@@ -3697,7 +3697,9 @@ class ApiBackendService(
             synchronized(outboxLock) {
                 val index = outbox.indexOfFirst { it.tempId == messageId }
                 check(index >= 0 && !outbox[index].requiresReconciliation)
-                check(!outbox[index].held && !heldConversations.contains(original.conversationId)) { "This chat's queued messages are held and cannot be retried." }
+                check(!outbox[index].held && !heldConversations.contains(original.conversationId)) {
+                    "This message was held when the chat moved to encryption. Copy the text and send it again, or delete it."
+                }
                 val previous = outbox[index]; outbox[index] = entry
                 if (!persistOutboxLocked()) { outbox[index] = previous; throw java.io.IOException("Retry was not saved. Nothing was sent.") }
             }
