@@ -646,7 +646,10 @@ object ServiceLocator {
             scope = appScope,
             resolver = attachmentResolver,
             downloader = com.example.chat.data.media.ResumableMediaDownloader(
-                client = okhttp3.OkHttpClient(),
+                // CHATY-022: the shared client, not a fourth one. OkHttp keeps its pool, its
+                // dispatcher and its HTTP/2 connections on the client, so a fresh instance per
+                // component duplicates all three. No custom options are needed here.
+                client = com.example.chat.data.api.ChatyOkHttp.shared,
                 maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
             ),
             partsRoot = java.io.File(requireContext().noBackupFilesDir, "chaty_dl_parts"),

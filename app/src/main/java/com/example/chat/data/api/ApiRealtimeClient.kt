@@ -849,7 +849,9 @@ class ApiRealtimeClient(
      *  frames until the socket opens, matching Dart's WebSocketChannel
      *  behavior of accepting sink.add before the connection completes. */
     class OkHttpSocketFactory : SocketFactory {
-        private val client = okhttp3.OkHttpClient()
+        /** CHATY-022: the socket rides the shared client's pool and dispatcher. OkHttp queues
+         *  frames until the socket opens either way, so the behaviour Dart relied on is unchanged. */
+        private val client = ChatyOkHttp.shared
 
         override fun connect(url: String, listener: SocketListener): Socket =
             connect(url, listener, emptyMap())
