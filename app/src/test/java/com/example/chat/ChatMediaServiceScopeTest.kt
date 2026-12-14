@@ -24,7 +24,7 @@ class ChatMediaServiceScopeTest {
         val lock = Any(); val s = ApiAuthSession(MemStore(), lock); s.adopt(ApiAuthResult("a", ApiUserProfile("u1", "u1", "u1", "U")))
         return ApiAccountScopeOwner(lock, s::snapshot) { ApiRoutingSnapshot("t", "https://a", "wss://a", 1) }.snapshot()
     }
-    private fun svc(auth: () -> Boolean, compress: suspend (ByteArray, Int) -> ByteArray?, up: (suspend (ByteArray, String, (Long, Long) -> Unit) -> Map<String, Any>)?, uid: () -> String? = { "u-fresh" }) =
+    private fun svc(auth: () -> Boolean, compress: suspend (ByteArray, Int) -> ByteArray?, up: (suspend (ByteArray, String, String, (Long, Long) -> Unit) -> Map<String, Any>)?, uid: () -> String? = { "u-fresh" }) =
         ChatMediaService(storage, uid, imageCompressor = compress, apiAuthenticated = auth, apiUpload = up)
 
     @Test fun authFlipsDuringCompressionScopedFlowFailsClosedStorageZero() = runBlocking {
