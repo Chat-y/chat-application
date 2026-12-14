@@ -2203,10 +2203,18 @@ class ApiBackendService(
                 val merged = ApiMessageDeliveryMerge.mergeRemoteMessages(current, remote) { m ->
                     (m.deliveryState == DeliveryState.sending || m.id.startsWith("temp_")) &&
                         (isQueued(m.id) || remote.none { it.text == m.text })
-                }.toMutableList()
-                gone = com.example.chat.data.media.AttachmentRefs.refsGone(chatId, current.toList(), merged)
-                _messages[chatId] = merged
-                after = merged.toList()
+                }
+                // The newest page is not the whole history: keep every row this process
+                // already loaded that is older than the oldest message the page carried,
+                // so a refresh cannot collapse a conversation the user scrolled back in.
+                val oldestRemote = remote.minOfOrNull { it.createdAt }
+                val olderTail = if (oldestRemote == null) emptyList() else current.filter { m ->
+                    m.id.isNotBlank() && m.createdAt.isBefore(oldestRemote) && merged.none { it.id == m.id }
+                }
+                val combined = (merged + olderTail).sortedBy { it.createdAt }.toMutableList()
+                gone = com.example.chat.data.media.AttachmentRefs.refsGone(chatId, current.toList(), combined)
+                _messages[chatId] = combined
+                after = combined.toList()
             }
             syncedRooms[chatId] = System.currentTimeMillis()
             dirtyRooms.remove(chatId)
