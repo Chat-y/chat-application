@@ -309,12 +309,16 @@ fun StandardHomeAppBar(
                     fontWeight = FontWeight.W700,
                 )
             }
-            if (showStatus) Text(
-                userAbout,
+            // 14 Dec 2026: the identity's status line reads the caption role instead of
+            // multiplying 14 by the theme scale by hand. 13.5 sp on an 18 sp line, the scale's
+            // secondary size; the user's own text size still applies through fontScale.
+            if (showStatus) com.example.chat.ui.kit.ChatyText(
+                text = userAbout,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = Color(theme.secondaryTextColor),
-                fontSize = (14 * theme.fontScale).sp,
+                role = com.example.chat.ui.kit.ChatyTypeRole.caption,
+                fontScale = theme.fontScale.toFloat(),
             )
         }
     }
@@ -349,13 +353,17 @@ fun StandardHomeAppBar(
                     letterSpacing = if (headerStyle == HomeHeaderStyle.prominentIdentity) (-0.55).sp else (-0.2).sp,
                 )
                 if (showStatus && !largeDefault) {
-                    Text(
-                        userAbout,
+                    // 14 Dec 2026: the identity's status line in the collapsed toolbar, set at
+                    // 11 sp, under the 12 sp floor the audit set for content. 11 sp survives only
+                    // as chrome (timestamps, badges). It takes caption: 13.5 sp, one line,
+                    // ellipsised as before.
+                    com.example.chat.ui.kit.ChatyText(
+                        text = userAbout,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         color = Color(theme.secondaryTextColor),
-                        fontSize = (11 * theme.fontScale).sp,
-                        fontWeight = FontWeight.W400,
+                        role = com.example.chat.ui.kit.ChatyTypeRole.caption,
+                        fontScale = theme.fontScale.toFloat(),
                     )
                 }
             }
