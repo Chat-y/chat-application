@@ -21,6 +21,8 @@ on:
   push:
     branches:
       - codex/chaty-kotlin-messaging-calls-20261213
+      # The GB UI system branch builds here too, so its steps get the same verification.
+      - codex/chaty-ui-system-20261214
     # 13 Dec 2026: release-apk.yml is dispatch-only; a push that only touches it must not spend a
     # 45-minute verification run. Any other change still verifies as before.
     paths-ignore:
