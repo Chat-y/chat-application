@@ -3506,6 +3506,11 @@ class ApiBackendService(
                     attachment = response.attachment ?: entry.message.attachment.takeIf { restoreLegacyProjection },
                     type = if (restoreLegacyProjection && response.attachment == null && entry.message.attachment != null) entry.message.type else response.type,
                     metadata = entry.message.metadata + response.metadata,
+                    // The optimistic row used the device clock. If that clock runs
+                    // behind the server, confirming with the server time would jump the
+                    // message above replies the user already saw; keep the later stamp
+                    // so a send never reorders on confirmation.
+                    createdAt = if (response.createdAt.isBefore(entry.message.createdAt)) entry.message.createdAt else response.createdAt,
                 )
                 val updated = withAuthScope(expectedScope) {
                     removeFromOutbox(entry.tempId)
