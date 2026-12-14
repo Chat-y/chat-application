@@ -3,6 +3,10 @@ package com.example.chat.ui.chats.detail
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import kotlinx.coroutines.ensureActive
 
 import androidx.compose.animation.animateColorAsState
@@ -11,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -154,6 +159,52 @@ val chatyRemoteImage: RemoteImageSlot = { url, modifier, contentDescription ->
 }
 
 private val bubbleMetaTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/** Actions a message bubble offers to assistive technology. Touch gestures stay owned by
+ *  the bubble's own pointerInput; this is the accessible contract layered on top of them.
+ *  Audit A-01: a long-press-only menu left TalkBack able to read a message but not act on it. */
+internal data class MessageBubbleActions(
+    val options: (() -> Unit)? = null,
+    val reply: (() -> Unit)? = null,
+    val react: (() -> Unit)? = null,
+)
+
+/** Spoken labels, in announcement order. Pure so a JVM test can hold the contract. */
+internal object MessageBubbleLabels {
+    const val ACTIVATE = "Message"
+    const val OPTIONS = "Message options"
+    const val REPLY = "Reply"
+    const val REACT = "React"
+}
+
+internal fun messageBubbleActionLabels(actions: MessageBubbleActions): List<String> = buildList {
+    actions.options?.let { add(MessageBubbleLabels.OPTIONS) }
+    actions.reply?.let { add(MessageBubbleLabels.REPLY) }
+    actions.react?.let { add(MessageBubbleLabels.REACT) }
+}
+
+/**
+ * Merges the bubble's own text into one node and publishes the actions its gestures
+ * already perform, so TalkBack and switch access can act on a message. Descendants
+ * that are themselves clickable (voice play, reaction pills) keep their own nodes.
+ */
+internal fun Modifier.messageBubbleSemantics(
+    actions: MessageBubbleActions,
+    onActivate: (() -> Unit)? = null,
+): Modifier {
+    if (actions.options == null && actions.reply == null && actions.react == null && onActivate == null) return this
+    return this
+        .semantics(mergeDescendants = true) {
+            onActivate?.let { activate -> onClick(label = MessageBubbleLabels.ACTIVATE) { activate(); true } }
+            actions.options?.let { open -> onLongClick(label = MessageBubbleLabels.OPTIONS) { open(); true } }
+            customActions = buildList {
+                actions.options?.let { open -> add(CustomAccessibilityAction(MessageBubbleLabels.OPTIONS) { open(); true }) }
+                actions.reply?.let { reply -> add(CustomAccessibilityAction(MessageBubbleLabels.REPLY) { reply(); true }) }
+                actions.react?.let { react -> add(CustomAccessibilityAction(MessageBubbleLabels.REACT) { react(); true }) }
+            }
+        }
+        .focusable()
+}
 
 /** Dart: MediaQuery.sizeOf(context).width * theme.bubbleMaxWidthFactor.
  *  Responsive plan (8 Nov 2026): never wider than 78% of the pane and a
@@ -328,7 +379,8 @@ fun ChatMessageBubble(
                     .padding(vertical = 9.dp, horizontal = 13.dp)
                     .pointerInput(message.id) {
                         detectTapGestures(onLongPress = { longPressNow() })
-                    },
+                    }
+                    .messageBubbleSemantics(MessageBubbleActions(options = { longPressNow() })),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close,
@@ -382,7 +434,18 @@ fun ChatMessageBubble(
                         },
                         onDoubleTap = if (onDoubleTap != null) ({ doubleTapNow?.invoke() }) else null,
                     )
-                },
+                }
+                // Emoji-only bubbles are not wrapped in SwipeToReplyContainer, so no reply action here.
+                .messageBubbleSemantics(
+                    MessageBubbleActions(
+                        options = {
+                            val rect = emojiBubbleRect
+                            if (rect != null && longPressRectNow != null) longPressRectNow?.invoke(rect) else longPressNow()
+                        },
+                        react = if (onDoubleTap != null) ({ doubleTapNow?.invoke() }) else null,
+                    ),
+                    onActivate = { bubbleTapNow?.invoke(emojiBubbleRect) },
+                ),
             horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
         ) {
             // Dart message_bubble.dart:291-304: animated engine when the
@@ -499,6 +562,17 @@ fun ChatMessageBubble(
                             onDoubleTap = if (onDoubleTap != null) ({ doubleTapNow?.invoke() }) else null,
                         )
                     }
+                    .messageBubbleSemantics(
+                        MessageBubbleActions(
+                            options = {
+                                val rect = bubbleRect
+                                if (longPressRectNow != null && rect != null) longPressRectNow?.invoke(rect) else longPressNow()
+                            },
+                            reply = onSwipeReply,
+                            react = if (onDoubleTap != null) ({ doubleTapNow?.invoke() }) else null,
+                        ),
+                        onActivate = { bubbleTapNow?.invoke(bubbleRect) },
+                    )
                     .background(
                         if (isSelected) Color(argbWithAlpha(theme.accentColor, 0.12))
                         else Color.Transparent,
