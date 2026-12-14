@@ -36,6 +36,10 @@ class ChatyNotificationActionReceiver : BroadcastReceiver() {
             try {
                 com.example.chat.ServiceLocator.ensurePushReady(context.applicationContext)
                 com.example.chat.ServiceLocator.apiBackend.initialize()
+                // 14 Dec 2026: initialize() restores the session but never refreshes it, so a reply to a
+                // notification that sat longer than the 15-minute access token used to go out expired,
+                // be queued and only send the next time the app was opened. Refresh before dispatching.
+                runCatching { com.example.chat.ServiceLocator.apiBackend.ensureFreshToken() }
                 ChatyNotificationBridgeHolder.bridge?.dispatch(nonce, action, reply)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { /* Keep notification available; never log reply content. */ }

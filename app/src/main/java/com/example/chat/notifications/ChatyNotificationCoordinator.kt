@@ -74,6 +74,49 @@ class ChatyNotificationCoordinator(
 
     private val stylePrefs get() = context.getSharedPreferences("chaty_notification_style", Context.MODE_PRIVATE)
 
+    /** 14 Dec 2026: the action registry is memory-only, so a notification that outlives the process left
+     *  every action with an unknown nonce and a reply typed in the shade was dropped with no feedback. A
+     *  token refresh has the same effect, because rotating the scope clears the registry.
+     *
+     *  What is persisted is the routing, never authority: the nonce, the action, the account identity and
+     *  the conversation. On readback the live account must match that identity and the conversation must
+     *  still exist for it, so a restored nonce can only ever touch the account it was minted for. */
+    private val persistedActions by lazy {
+        context.getSharedPreferences("chaty_notification_actions", Context.MODE_PRIVATE)
+    }
+    @Volatile private var persistedAccountKey: String? = null
+
+    private fun accountKeyOf(owner: ApiAccountScope): String? =
+        com.example.chat.core.messages.LocalMessageOverridePolicy.accountKey(owner.tenantId, owner.baseUrl, owner.userId.orEmpty())
+
+    private fun persistAction(nonce: String?, action: String, owner: ApiAccountScope, conversationId: String) {
+        val n = nonce ?: return
+        val key = accountKeyOf(owner) ?: return
+        runCatching {
+            val editor = persistedActions.edit()
+            if (persistedActions.all.size > 100) editor.clear()
+            editor.putString(n, "$action\u0000$key\u0000$conversationId").apply()
+        }
+    }
+
+    private fun forgetAction(nonce: String?) {
+        val n = nonce ?: return
+        runCatching { persistedActions.edit().remove(n).apply() }
+    }
+
+    private fun restoreAction(nonce: String, action: String): ChatyActionRegistry.Entry<ApiAccountScope>? {
+        val raw = runCatching { persistedActions.getString(nonce, null) }.getOrNull() ?: return null
+        val parts = raw.split('\u0000')
+        if (parts.size != 3 || parts[0] != action) return null
+        val owner = api.authSnapshot()
+        if (accountKeyOf(owner) != parts[1]) return null
+        val conversationId = parts[2]
+        if (conversationId.isBlank()) return null
+        // A restored route must name a conversation this account still has.
+        if (api.conversations.none { it.id == conversationId }) return null
+        return ChatyActionRegistry.Entry(owner, action, callId = null, conversationId = conversationId)
+    }
+
     /** The notification lane. Created ONCE in [start] together with its single daemon thread
      *  (process-lived, never per-transition, never shut down); start() itself is called once from
      *  ServiceLocator init and is NOT idempotent. */
@@ -109,6 +152,12 @@ class ChatyNotificationCoordinator(
                 synchronized(reportedMissed) { reportedMissed.clear() }
                 registry.clear()
                 ChatyNotificationPoster.clearAllMessages()
+                // Persisted reply routes belong to one account; a different account must not inherit them.
+                val key = accountKeyOf(next)
+                if (key != persistedAccountKey) {
+                    runCatching { persistedActions.edit().clear().apply() }
+                    persistedAccountKey = key
+                }
                 lane.cleanupNonCurrent() // enqueue-only: NO sink IPC under the auth lock
             }
         }
@@ -252,6 +301,8 @@ class ChatyNotificationCoordinator(
         // Build-outside rule: gates/prefs/nonces resolved here holding NO auth lock; stale-scope text lives
         // only in a dropped record. Admission is re-checked on the lane thread at execution time - a stale
         // build is dropped with its nonces and never reaches NotificationManager.
+        persistAction(reply, ChatyNotificationPolicy.ACTION_REPLY, account, id)
+        persistAction(dismiss, ChatyNotificationPolicy.ACTION_DISMISS, account, id)
         lane.postMessage(account, id, plan.title, plan.body, message.createdAt.toEpochMilli(), reply, dismiss)
     }
 
@@ -396,7 +447,10 @@ class ChatyNotificationCoordinator(
     private fun callOk(id: String) = ChatyNotificationPolicy.callActionAllowed(id, calls.currentSession?.callId, calls.hasActiveSession)
 
     override suspend fun dispatch(nonce: String?, action: String, replyText: CharSequence?) {
-        val e = registry.resolve(nonce) ?: return
+        // 14 Dec 2026: an unknown nonce is not automatically stale. See [restoreAction].
+        val live = registry.resolve(nonce)
+        val restored = live == null
+        val e = live ?: nonce?.let { restoreAction(it, action) } ?: return
         if (e.action != action) return
         val account = e.scope
         // The exact scope the action was built for must still be the live one.
@@ -418,14 +472,21 @@ class ChatyNotificationCoordinator(
                 if (!repliesInFlight.add(replyNonce)) return
                 try {
                     // Another delivery may have captured e before the first send retired its nonce.
-                    if (!registry.isCurrent(replyNonce, e)) return
+                    if (!restored && !registry.isCurrent(replyNonce, e)) return
                     // Previous regular-only call retained: if (api.sendMessageForScope(account, id, text)) {
                     // 14 Dec 2026: a sender that throws (account switched mid-send, encrypted route
                     // disabled, transport failure) used to abort dispatch with no trace at all - the
                     // receiver swallows the exception and the notification stays up unchanged. A throw is
                     // a failed send, so it takes the same visible failure line a false return takes.
+                    // 14 Dec 2026: the access token lives 15 minutes and a notification can sit for hours.
+                    // The reply used to leave on the expired token, come back 401, be queued in the outbox
+                    // and have its notification dismissed anyway, so it only went out the next time the app
+                    // was opened. Refresh first; a rotation keeps the same account, so the scope is re-read.
+                    val owner = runCatching { api.ensureFreshToken(account) }.getOrNull() ?: account
+                    if (owner.userId != account.userId || owner.tenantId != account.tenantId ||
+                        owner.baseUrl != account.baseUrl) return
                     val sent = try {
-                        replySender(account, id, text, replyNonce)
+                        replySender(owner, id, text, replyNonce)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -433,6 +494,7 @@ class ChatyNotificationCoordinator(
                     }
                     if (sent) {
                         registry.dropNonce(replyNonce)
+                        forgetAction(replyNonce)
                         lane.cancelMessageFor(account, id)
                     } else {
                         // 14 Dec 2026: a failed reply used to vanish with no trace. Replace the notification
