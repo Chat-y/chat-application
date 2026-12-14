@@ -96,7 +96,7 @@ fun ChatWallpaper(
         }
         val fileBitmap = remember(avatarUrl, screenLongEdgePx) {
             if (File(avatarUrl).exists()) {
-                SampledBitmapDecoder.decode({ File(avatarUrl).inputStream() }, screenLongEdgePx)
+                SampledBitmapDecoder.decode({ openWallpaperOrNull(avatarUrl) }, screenLongEdgePx)
                     ?.asImageBitmap()
             } else {
                 null
@@ -124,7 +124,7 @@ fun ChatWallpaper(
             val bitmap = remember(imagePath, screenLongEdgePx) {
                 val path = imagePath
                 if (!path.isNullOrEmpty() && File(path).exists()) {
-                    SampledBitmapDecoder.decode({ File(path).inputStream() }, screenLongEdgePx)
+                    SampledBitmapDecoder.decode({ openWallpaperOrNull(path) }, screenLongEdgePx)
                         ?.asImageBitmap()
                 } else {
                     null
@@ -327,3 +327,20 @@ private fun DrawScope.drawWallpaperPattern(
         else -> Unit
     }
 }
+
+/**
+ * The wallpaper file as a stream, or null when it cannot be read.
+ *
+ * CHATY-012's sampler takes a nullable stream and returns null for a missing one, which is the same
+ * answer BitmapFactory.decodeFile gave before this file was sampled: the two decodes it replaced
+ * drew nothing for an unreadable file. Wallpapers live in app-private storage that a cache clear, a
+ * restore or the user's own storage cleanup can empty under a running process, so the read can fail
+ * between the exists() check and this call, and that must stay a blank wallpaper rather than an
+ * exception thrown out of remember.
+ */
+private fun openWallpaperOrNull(path: String): java.io.InputStream? =
+    try {
+        File(path).inputStream()
+    } catch (_: Exception) {
+        null
+    }
