@@ -1970,9 +1970,10 @@ fun AppRoot() {
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.tasks -> tasksDestinationContent()
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.updates -> updatesDestinationContent()
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.community -> communityDestinationContent()
-                            else -> androidx.compose.material3.Text(
-                                "Destination \"$destinationId\" is not hosted in this build yet.",
-                                modifier = Modifier.padding(24.dp),
+                            else -> com.example.chat.ui.kit.ChatyEmptyState(
+                                icon = com.example.chat.ui.icons.ChatyIconId.info,
+                                title = com.example.chat.ui.navigation.UnavailableDestinations.titleFor(destinationId),
+                                body = com.example.chat.ui.navigation.UnavailableDestinations.reasonFor(destinationId),
                             )
                         }
                     },
@@ -2466,8 +2467,11 @@ fun AppRoot() {
                 if (notice != null) {
                     com.example.chat.ui.kit.ChatyConfirmationDialog(shape = com.example.chat.ui.kit.ChatyModalShape,
                         onDismissRequest = { settingsNotice = null },
-                        title = { androidx.compose.material3.Text(notice) },
-                        text = { androidx.compose.material3.Text("This settings page is not hosted in this build yet.") },
+                        title = { androidx.compose.material3.Text("Notice") },
+                        // The body was a fixed "this settings page is not hosted" sentence whatever the
+                        // notice said, so every call-related notice showed the wrong second line. The
+                        // notice is the message; it belongs in the body, not the title.
+                        text = { androidx.compose.material3.Text(notice) },
                         confirmButton = {
                             androidx.compose.material3.TextButton(onClick = { settingsNotice = null }) {
                                 androidx.compose.material3.Text("OK")
