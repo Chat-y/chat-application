@@ -1403,13 +1403,21 @@ fun AppRoot() {
                 }
                 }
                 val communityDestinationContent: @Composable () -> Unit = {
-                    // Front-end only on the groups the app already has: no backend contract is
-                    // invented here. Until the Communities screen lands, this says what the
-                    // destination is for instead of leaving the dock item dead.
-                    com.example.chat.ui.kit.ChatyEmptyState(
-                        icon = com.example.chat.ui.icons.ChatyIconId.community,
-                        title = "Communities",
-                        body = "Communities you join or create will appear here.",
+                    // Front-end only on the groups the app already has: a community is one of
+                    // them, and no backend field is invented for it. New community opens the
+                    // app's existing group creation.
+                    com.example.chat.ui.communities.CommunitiesHost(
+                        onOpenCommunity = { conversation ->
+                            ServiceLocator.apiBackend.setActiveConversation(conversation.id)
+                            selectedConversation = conversation
+                            if (!expandedListDetail) route = AuthRoute.ChatDetail
+                        },
+                        // The same entry point the Groups destination uses for a new group.
+                        onNewCommunity = {
+                            newChatGroup = true
+                            newChatBroadcast = false
+                            route = AuthRoute.NewChat
+                        },
                     )
                 }
                 val updatesDestinationContent: @Composable () -> Unit = {
