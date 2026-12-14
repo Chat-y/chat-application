@@ -111,7 +111,7 @@ class ApiMediaUploadClientParityTest {
         )
         val error = assertThrows(com.example.chat.data.api.ApiScopeChangedException::class.java) {
             ApiMediaUploadClient({ "https://api-new.example" }, { "tenant-new" }, { "token-new" }, t)
-                .uploadMedia(scope, { stillCurrent }, tempFile()) { _, _ -> }
+                .uploadMedia(scope, { stillCurrent }, tempFile(), { _, _ -> })
         }
         assertEquals("Account changed; operation cancelled.", error.message)
         assertEquals("Bearer token-old", capturedAuthorization)
