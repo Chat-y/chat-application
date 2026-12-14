@@ -403,7 +403,12 @@ class ChatyNotificationCoordinator(
                 val id = e.conversationId ?: return
                 val text = ChatyNotificationPolicy.cleanReply(replyText) ?: return
                 val chatLocked = isChatVaultLocked(id) || prefs.security.lockedConversationIds.contains(id)
-                if (!ChatyNotificationPolicy.mayReply(appLock.lockRequired.value, prefs.security.isAppLockEnabled, chatLocked)) return
+                if (!ChatyNotificationPolicy.mayReply(appLock.lockRequired.value, prefs.security.isAppLockEnabled, chatLocked)) {
+                    // 14 Dec 2026: refusing here used to be invisible - the typed text simply vanished.
+                    // The replacement line carries no conversation content, so a locked chat stays dark.
+                    lane.postMessage(account, id, "Chaty", "Unlock Chaty to reply.", System.currentTimeMillis(), null, null)
+                    return
+                }
                 // Scope-bound send: token/base URL come from the ORIGINAL scope, request cancelled on any auth transition.
                 // Prior source: if (api.sendMessageForScope(account, id, text)) lane.cancelMessageFor(account, id)
                 val replyNonce = nonce ?: return
@@ -412,7 +417,18 @@ class ChatyNotificationCoordinator(
                     // Another delivery may have captured e before the first send retired its nonce.
                     if (!registry.isCurrent(replyNonce, e)) return
                     // Previous regular-only call retained: if (api.sendMessageForScope(account, id, text)) {
-                    if (replySender(account, id, text, replyNonce)) {
+                    // 14 Dec 2026: a sender that throws (account switched mid-send, encrypted route
+                    // disabled, transport failure) used to abort dispatch with no trace at all - the
+                    // receiver swallows the exception and the notification stays up unchanged. A throw is
+                    // a failed send, so it takes the same visible failure line a false return takes.
+                    val sent = try {
+                        replySender(account, id, text, replyNonce)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (sent) {
                         registry.dropNonce(replyNonce)
                         lane.cancelMessageFor(account, id)
                     } else {
