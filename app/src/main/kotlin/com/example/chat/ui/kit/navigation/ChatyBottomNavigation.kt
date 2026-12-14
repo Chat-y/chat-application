@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chat.ui.icons.ChatyIcon
 import com.example.chat.ui.icons.ChatyIconId
-import com.example.chat.ui.kit.ChatyDimens
 import com.example.chat.ui.kit.ChatyMotionSpec
 import com.example.chat.ui.kit.ChatyText
 import com.example.chat.ui.kit.motionDurationMs
@@ -61,10 +61,12 @@ enum class ChatyNavIndicator { Underline, Dot, Pill, None }
  * catalogue, the pager, or which page a tap belongs to, which is the separation the shell needs
  * once the dock shows four destinations that are not the whole page list.
  *
- * Items are weighted equally, so a dock of four and a dock of six both stay centred. The badge
- * reuses the unread pill's shape at a smaller size. The selected mark is drawn from the shared
- * indicator tokens, and the colour change is a token-timed fade that collapses to zero when the
- * platform asks for reduced motion.
+ * Items are weighted equally, so a dock of four and a dock of six both stay centred. Every
+ * measurement comes from [ChatyDockSpec]: a 64 dp label row, a 22 dp glyph, a 12 sp label and a
+ * solid 3 dp active mark. Three reference defects are corrected rather than copied there (a
+ * label-only dock, a dotted active mark, and an 11 dp badge that cannot hold two digits). The
+ * colour change is a token-timed fade that collapses to zero when the platform asks for reduced
+ * motion.
  */
 @Composable
 fun ChatyBottomNavigation(
@@ -73,7 +75,7 @@ fun ChatyBottomNavigation(
     onSelect: (ChatyNavItem) -> Unit,
     modifier: Modifier = Modifier,
     indicator: ChatyNavIndicator = ChatyNavIndicator.Underline,
-    dockHeight: Dp = 64.dp,
+    dockHeight: Dp = ChatyDockSpec.LABEL_ROW_DP.dp,
     shape: Shape = RoundedCornerShape(24.dp),
     containerColor: Color = LocalAppColors.current.surface,
     showBorder: Boolean = true,
@@ -131,6 +133,7 @@ private fun ChatyNavButton(
     )
     Column(
         modifier = Modifier
+            .fillMaxHeight()
             .clip(RoundedCornerShape(16.dp))
             .selectable(selected = selected, enabled = item.enabled, role = Role.Tab, onClick = onSelect)
             .padding(vertical = 4.dp, horizontal = 2.dp),
@@ -138,14 +141,17 @@ private fun ChatyNavButton(
         verticalArrangement = Arrangement.Center,
     ) {
         if (indicator == ChatyNavIndicator.Underline) {
+            // The active mark is solid, never dotted (defect D11), and it sits above the glyph
+            // so it never moves the icon when the selection changes. Its height is reserved on
+            // every item, selected or not, for the same reason.
             Box(
                 Modifier
-                    .width(if (selected) ChatyDimens.navigationUnderlineWidthDp.dp else 0.dp)
-                    .height(ChatyDimens.navigationUnderlineHeightDp.dp)
-                    .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                    .width(ChatyDockSpec.INDICATOR_WIDTH_DP.dp)
+                    .height(ChatyDockSpec.INDICATOR_HEIGHT_DP.dp)
+                    .clip(RoundedCornerShape(percent = 50))
                     .background(if (selected) colors.primary else Color.Transparent),
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
         }
         Box(contentAlignment = Alignment.Center) {
             if (indicator == ChatyNavIndicator.Pill && selected) {
@@ -156,32 +162,38 @@ private fun ChatyNavButton(
                         .background(colors.primary.copy(alpha = 0.14f)),
                 )
             }
-            ChatyIcon(item.icon, semanticLabel = null, color = tint, modifier = Modifier.size(22.dp))
+            ChatyIcon(
+                item.icon,
+                semanticLabel = null,
+                color = tint,
+                modifier = Modifier.size(ChatyDockSpec.ICON_DP.dp),
+            )
             if (item.badgeCount > 0) {
+                // 16 dp floor: the reference badge is 11 dp and clips two digits (D10).
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .widthIn(min = 14.dp)
-                        .height(14.dp)
+                        .widthIn(min = ChatyDockSpec.BADGE_MIN_DP.dp)
+                        .height(ChatyDockSpec.BADGE_MIN_DP.dp)
                         .background(colors.error, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     ChatyText(
                         text = if (item.badgeCount > 99) "99+" else item.badgeCount.toString(),
                         color = colors.onError,
-                        size = 8.sp,
+                        size = ChatyDockSpec.BADGE_TEXT_SP.sp,
                         weight = FontWeight.W700,
                         maxLines = 1,
                     )
                 }
             }
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(ChatyDockSpec.ICON_LABEL_GAP_DP.dp))
         ChatyText(
             text = item.label,
             color = tint,
-            size = 10.sp,
-            weight = if (selected) FontWeight.W700 else FontWeight.W500,
+            size = ChatyDockSpec.LABEL_SP.sp,
+            weight = if (selected) FontWeight.W600 else FontWeight.W500,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

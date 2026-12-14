@@ -1402,6 +1402,16 @@ fun AppRoot() {
                     )
                 }
                 }
+                val communityDestinationContent: @Composable () -> Unit = {
+                    // Front-end only on the groups the app already has: no backend contract is
+                    // invented here. Until the Communities screen lands, this says what the
+                    // destination is for instead of leaving the dock item dead.
+                    com.example.chat.ui.kit.ChatyEmptyState(
+                        icon = com.example.chat.ui.icons.ChatyIconId.community,
+                        title = "Communities",
+                        body = "Communities you join or create will appear here.",
+                    )
+                }
                 val updatesDestinationContent: @Composable () -> Unit = {
                 val updUser = ServiceLocator.apiBackend.currentUser?.let { toDomainUser(it) }
                 if (updUser != null) {
@@ -1435,6 +1445,15 @@ fun AppRoot() {
                             android.widget.Toast.makeText(toastContext, msg, android.widget.Toast.LENGTH_SHORT).show()
                         },
                     )
+                } else {
+                    // No bound identity to read statuses for. A designed empty state that says
+                    // what will appear here, rather than a blank page or the old pane that
+                    // printed the exception.
+                    com.example.chat.ui.kit.ChatyEmptyState(
+                        icon = com.example.chat.ui.icons.ChatyIconId.updates,
+                        title = "Updates",
+                        body = "Status updates from your contacts will appear here.",
+                    )
                 }
                 }
                 val shellHeaderTemplates = com.example.chat.ui.chats.bundles.messageBundleHome(
@@ -1458,7 +1477,10 @@ fun AppRoot() {
                     shellHome.showSearchBar,
                     com.example.chat.ui.chats.home.resolveSearchPlacement(shellHome.searchPlacement, shellHome.disableSearchBar),
                     "Search chat names and latest messages…", false, false,
-                    shellPrefsCtl.gbBool("nav_hide_tasks", false),
+                    // Tasks is no longer a dock destination (the dock is Chats, Updates, Calls
+                    // and Communities), so its overflow entry is always offered. The stored
+                    // flag itself is untouched.
+                    true,
                     shellPrefsCtl.gbBool("nav_hide_updates", false) && ReleaseFeatures.STATUS_UPDATES)
                 val homeHeaderController = remember(rootAccount) {
                     com.example.chat.ui.navigation.HomeHeaderController().also { it.baseModel = shellHeaderModel }
@@ -1939,6 +1961,7 @@ fun AppRoot() {
                             }
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.tasks -> tasksDestinationContent()
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.updates -> updatesDestinationContent()
+                            com.example.chat.core.templates.ChatyNavigationDestinationIds.community -> communityDestinationContent()
                             else -> androidx.compose.material3.Text(
                                 "Destination \"$destinationId\" is not hosted in this build yet.",
                                 modifier = Modifier.padding(24.dp),

@@ -33,7 +33,12 @@ object ChatyNavigationDestinationIds {
     const val calls = "calls"
     const val settings = "settings"
     const val desktop = "desktop"
-    val all: List<String> = listOf(chats, groups, updates, tasks, calls, settings, desktop)
+
+    /** Communities. The id is singular because the icon registry names this glyph
+     *  [com.example.chat.ui.icons.ChatyIconId.community]; the label the user sees is
+     *  "Communities". ChatyIconNavMappingParityTest requires the two names to match. */
+    const val community = "community"
+    val all: List<String> = listOf(chats, groups, updates, tasks, calls, settings, desktop, community)
     val known: Set<String> = all.toSet()
 }
 
