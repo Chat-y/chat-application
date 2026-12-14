@@ -48,9 +48,11 @@ object ContrastRules {
     /**
      * [fg] over [bg] at the lowest alpha that clears [target].
      *
-     * Returns [fg] unchanged when it already clears the target, and the solid [fg] when even full
-     * alpha cannot (which means the caller chose a foreground too close to its surface; the contrast
-     * test in the suite is what catches that, not this function).
+     * Returns [fg] unchanged when it already clears the target. When full alpha is still short, it
+     * falls back to [ensureRatio] rather than returning a value that fails: that case is reachable in
+     * practice, because a theme whose secondary text sits at 5.8:1 cannot reach a 7:1 high-contrast
+     * target by alpha alone, and a role that silently misses its target is the bug this file exists
+     * to remove.
      */
     fun readableBlend(fg: Long, bg: Long, target: Double = TEXT_TARGET): Long {
         if (ratio(fg, bg) >= target) return fg
@@ -60,7 +62,7 @@ object ContrastRules {
             if (ratio(candidate, bg) >= target) return candidate
             alpha += 0.01
         }
-        return fg
+        return ensureRatio(fg, bg, target)
     }
 
     /**
@@ -102,30 +104,58 @@ object ContrastRules {
  */
 class SemanticPalette(config: ThemeConfig) {
 
+    /**
+     * The theme's high-contrast switch now does something.
+     *
+     * It was declared in ThemeConfig and read by no UI code, so the toggle was a lie. When it is on,
+     * the text target rises from WCAG AA (4.5:1) to AAA (7:1) and the non-text target from 3:1 to
+     * 4.5:1. The values come from the same resolver with a stricter target, so no screen changes and
+     * the user's accent and surfaces are respected. With the switch off these resolve to exactly the
+     * configured colours, because ensureRatio returns its input unchanged when it already passes.
+     */
+    private val textTarget: Double =
+        if (config.highContrast) AAA_TEXT_TARGET else ContrastRules.TEXT_TARGET
+    private val nonTextTarget: Double =
+        if (config.highContrast) AAA_NON_TEXT_TARGET else ContrastRules.NON_TEXT_TARGET
+
+    /** Primary text, raised to the active target. */
+    val textPrimary: Long =
+        ContrastRules.ensureRatio(config.primaryTextColor, config.backgroundColor, textTarget)
+
+    /** Secondary text, raised to the active target. */
+    val textSecondary: Long =
+        ContrastRules.ensureRatio(config.secondaryTextColor, config.backgroundColor, textTarget)
+
     /** De-emphasised text on the page background: timestamps, subtitles, presence. */
     val foregroundTertiary: Long =
-        ContrastRules.readableBlend(config.secondaryTextColor, config.backgroundColor, ContrastRules.TEXT_TARGET)
+        ContrastRules.readableBlend(config.secondaryTextColor, config.backgroundColor, textTarget)
 
     /** Message metadata drawn on a card or bubble surface: time, ticks' label, edited marker. */
     val messageMetadata: Long =
-        ContrastRules.readableBlend(config.secondaryTextColor, config.cardColor, ContrastRules.TEXT_TARGET)
+        ContrastRules.readableBlend(config.secondaryTextColor, config.cardColor, textTarget)
 
     /** Delivery tick glyph inside a bubble. Non-text, so 3:1 rather than 4.5:1. */
     val deliveryTick: Long =
-        ContrastRules.readableBlend(config.secondaryTextColor, config.incomingBubbleColor, ContrastRules.NON_TEXT_TARGET)
+        ContrastRules.readableBlend(config.secondaryTextColor, config.incomingBubbleColor, nonTextTarget)
 
     /** Success as text on a card (delivered, completed, online label). */
     val successText: Long =
-        ContrastRules.ensureRatio(config.successColor, config.cardColor, ContrastRules.TEXT_TARGET)
+        ContrastRules.ensureRatio(config.successColor, config.cardColor, textTarget)
 
     /** Danger as text on a card (destructive labels, error copy). */
     val dangerText: Long =
-        ContrastRules.ensureRatio(config.dangerColor, config.cardColor, ContrastRules.TEXT_TARGET)
+        ContrastRules.ensureRatio(config.dangerColor, config.cardColor, textTarget)
 
     /** Input and control outlines. The plain border stays decorative; this one is the affordance. */
     val controlBorder: Long = ContrastRules.ensureRatio(
         if (config.isDark) 0xFF27272AL else 0xFFE4E4E7L,
         config.backgroundColor,
-        ContrastRules.NON_TEXT_TARGET,
+        nonTextTarget,
     )
 }
+
+/** WCAG AAA for normal text, used when the theme's high-contrast switch is on. */
+const val AAA_TEXT_TARGET = 7.0
+
+/** WCAG AAA for non-text, used when the theme's high-contrast switch is on. */
+const val AAA_NON_TEXT_TARGET = 4.5

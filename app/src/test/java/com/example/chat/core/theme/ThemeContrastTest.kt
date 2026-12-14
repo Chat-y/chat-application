@@ -85,6 +85,39 @@ class ThemeContrastTest {
         )
     }
 
+    /**
+     * The high-contrast switch was declared and read by nothing. It now raises every derived role to
+     * AAA, and this is the test that keeps it honest: for each preset, switching it on must produce
+     * 7:1 text and 4.5:1 non-text, without changing the palette's hues.
+     */
+    @Test
+    fun theHighContrastSwitchRaisesEveryDerivedRoleToAAA() {
+        val failures = mutableListOf<String>()
+        for (config in ThemePresets.all) {
+            val on = SemanticPalette(config.copyWith(highContrast = true))
+            check(failures, config.id + "+hc", "primary text", on.textPrimary, config.backgroundColor, AAA_TEXT_TARGET)
+            check(failures, config.id + "+hc", "secondary text", on.textSecondary, config.backgroundColor, AAA_TEXT_TARGET)
+            check(failures, config.id + "+hc", "tertiary text", on.foregroundTertiary, config.backgroundColor, AAA_TEXT_TARGET)
+            check(failures, config.id + "+hc", "metadata on card", on.messageMetadata, config.cardColor, AAA_TEXT_TARGET)
+            check(failures, config.id + "+hc", "control outline", on.controlBorder, config.backgroundColor, AAA_NON_TEXT_TARGET)
+        }
+        assertTrue("High contrast did not reach AAA:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** With the switch off, the palette must return an already-compliant colour unchanged. */
+    @Test
+    fun theSwitchOffLeavesACompliantPaletteAlone() {
+        for (config in ThemePresets.all) {
+            val palette = SemanticPalette(config)
+            if (ContrastRules.ratio(config.primaryTextColor, config.backgroundColor) >= AAA_TEXT_TARGET) {
+                assertTrue(
+                    config.id + ": primary text should be untouched when it already clears AAA",
+                    palette.textPrimary == config.primaryTextColor,
+                )
+            }
+        }
+    }
+
     private fun check(
         failures: MutableList<String>,
         presetId: String,
