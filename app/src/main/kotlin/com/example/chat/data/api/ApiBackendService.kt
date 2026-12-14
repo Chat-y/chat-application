@@ -3546,10 +3546,14 @@ class ApiBackendService(
         }
     }
 
-    /** False when the encrypted outbox store could not be written. Most
-     *  callers keep the historical best-effort behavior; the quarantine
-     *  hold/release treat false as fatal (a memory-only hold fails open on
-     *  restart). */
+    /** False when the encrypted outbox store could not be written.
+     *
+     *  Every caller except the leave path treats false as fatal, by rolling the in-memory change
+     *  back, throwing, or checking: a memory-only change fails open on the next restart. The leave
+     *  path is the one deliberate exception, and its reason is that this store is written as a whole
+     *  snapshot, so the in-memory state is already correct and any later successful write drops the
+     *  rows it removed; what it leaves open is a failed write followed by a cold start before any
+     *  other outbox change. */
     private fun persistOutboxLocked(): Boolean {
         val accountHash = outboxLoadedFor ?: return false
         val arr = org.json.JSONArray()
