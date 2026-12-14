@@ -92,6 +92,13 @@ class ChatyTokenScaleTest {
     }
 
     @Test
+    fun theContainerPillSharesItsScalarWithTheSheet() {
+        assertEquals(24, ChatyRadius.containerPillDp)
+        assertEquals(ChatyRadius.containerPillDp, ChatyRadius.sheetDp)
+        assertEquals(24, ChatyRadius.allDp.last())
+    }
+
+    @Test
     fun elevationRisesMonotonically() {
         val levels = ChatyElevation.entries.map { it.dp }
         assertEquals(levels.sorted(), levels)

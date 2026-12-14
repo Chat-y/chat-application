@@ -37,8 +37,17 @@ object ChatyRadius {
     /** Message bubbles. */
     const val bubbleDp = 20
 
-    /** Bottom sheets. */
-    const val sheetDp = 24
+    /**
+     * Container pills: a composer shell, the search pill, an island overlay, a docked call or audio
+     * mini-bar. All four corners, so a single-line 48 dp shell is a true capsule.
+     */
+    const val containerPillDp = 24
+
+    /**
+     * Bottom sheets. The same scalar as [containerPillDp], because a sheet and a dock are the same
+     * round in the same family; the shapes differ, not the number.
+     */
+    const val sheetDp = containerPillDp
 
     val tail: Shape = RoundedCornerShape(tailDp.dp)
     val innerStacked: Shape = RoundedCornerShape(innerStackedDp.dp)
@@ -47,7 +56,11 @@ object ChatyRadius {
     val card: Shape = RoundedCornerShape(cardDp.dp)
     val input: Shape = RoundedCornerShape(inputDp.dp)
     val bubble: Shape = RoundedCornerShape(bubbleDp.dp)
-    val sheet: Shape = RoundedCornerShape(sheetDp.dp)
+    /** A container pill: all four corners. */
+    val containerPill: Shape = RoundedCornerShape(containerPillDp.dp)
+
+    /** A bottom sheet: the two top corners only, so its bottom edge meets the screen. */
+    val sheet: Shape = RoundedCornerShape(topStart = sheetDp.dp, topEnd = sheetDp.dp)
 
     /** Capsules, avatars, pills, icon buttons. */
     val full: Shape = RoundedCornerShape(percent = 50)

@@ -395,7 +395,7 @@ fun ChatEntryBar(
     // --- Dispatch (Dart _buildInputRow + _buildStyledEntryRow switch) -------
     // Previous string dispatcher: val style = normalizeEntryStyle(entryStyle)
     val style = com.example.chat.core.theme.ConversationEntryStyles.rendererLayout(entryStyle)
-    val floatingShape = RoundedCornerShape(24.dp)
+    val floatingShape = com.example.chat.ui.kit.ChatyRadius.containerPill
     // Previous/default: Box(modifier) { . Only the chrome modifier changes after opt-in.
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.then(if (appearance.floating) Modifier
         .padding(appearance.floatingMarginDp.dp)
@@ -646,15 +646,15 @@ fun ChatEntryBar(
                         .weight(1f)
                         .shadow(
                             elevation = 6.dp,
-                            shape = RoundedCornerShape(24.dp),
+                            shape = com.example.chat.ui.kit.ChatyRadius.containerPill,
                             clip = false,
                             ambientColor = Color(theme.primaryTextColor).copy(alpha = 0.16f),
                             spotColor = Color(theme.primaryTextColor).copy(alpha = 0.16f),
                         )
-                        .background(colors.inputBg, RoundedCornerShape(24.dp)),
+                        .background(colors.inputBg, com.example.chat.ui.kit.ChatyRadius.containerPill),
                 ) {
                     field(
-                        radius = 24.dp,
+                        radius = com.example.chat.ui.kit.ChatyRadius.containerPillDp.dp,
                         transparent = true,
                         prefix = { emojiBtn(20.dp) },
                         suffix = {
@@ -919,7 +919,7 @@ private fun ComposerTextField(
     textFocusRequester: FocusRequester?,
     onTextInputFocused: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(radius.coerceAtLeast(24.dp))
+    val shape = RoundedCornerShape(radius.coerceAtLeast(com.example.chat.ui.kit.ChatyRadius.containerPillDp.dp))
     // Previous text/placeholder size: val fontSize = (14 * theme.fontScale).sp
     // 14 Dec 2026: the composer's text was 16 sp while the bubble it produces is 15.5 sp, a
     // half-point drift with no recorded reason. It reads the input role now, which is defined as
@@ -1374,7 +1374,7 @@ fun ChatEntryBar(
     // --- Dispatch (Dart _buildInputRow + _buildStyledEntryRow switch) -------
     // Previous string dispatcher: val style = normalizeEntryStyle(entryStyle)
     val style = com.example.chat.core.theme.ConversationEntryStyles.rendererLayout(entryStyle)
-    val floatingShape = RoundedCornerShape(24.dp)
+    val floatingShape = com.example.chat.ui.kit.ChatyRadius.containerPill
     // Previous/default: Box(modifier) { . Only the chrome modifier changes after opt-in.
     Box(modifier.then(if (appearance.floating) Modifier
         .padding(appearance.floatingMarginDp.dp)
@@ -1615,15 +1615,15 @@ fun ChatEntryBar(
                         .weight(1f)
                         .shadow(
                             elevation = 6.dp,
-                            shape = RoundedCornerShape(24.dp),
+                            shape = com.example.chat.ui.kit.ChatyRadius.containerPill,
                             clip = false,
                             ambientColor = Color(0x29000000),
                             spotColor = Color(0x29000000),
                         )
-                        .background(colors.inputBg, RoundedCornerShape(24.dp)),
+                        .background(colors.inputBg, com.example.chat.ui.kit.ChatyRadius.containerPill),
                 ) {
                     field(
-                        radius = 24.dp,
+                        radius = com.example.chat.ui.kit.ChatyRadius.containerPillDp.dp,
                         transparent = true,
                         prefix = { emojiBtn(20.dp) },
                         suffix = {
