@@ -40,6 +40,12 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
         // 14 Dec 2026: the moment this push arrived. Both the inline sync below and the durable
         // continuation carry it, so only one of them does the work.
         val receivedAt = System.currentTimeMillis()
+        // 14 Dec 2026: one deadline for the WHOLE callback. The platform allows about 20 s before it
+        // stops caring whether this returned, and the durable enqueue below blocks too, so a fixed
+        // 12 s sync budget on top of it could run past the window and be killed mid-sync - the exact
+        // outcome the continuation exists to prevent. The sync now takes what is left of the budget.
+        val deadline = android.os.SystemClock.elapsedRealtime() + CALLBACK_BUDGET_MS
+        fun remainingMs(): Long = (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L)
 
         // Persist continuation before any network work; OS may kill this process after the callback.
         when (route) {
@@ -54,7 +60,7 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
         val handler = PushWakeHolder.handler ?: return
         when (route) {
             is PushEnvelope.Route.Sync -> runBlocking {
-                withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
+                withTimeoutOrNull(minOf(SYNC_BUDGET_MS, remainingMs())) {
                     runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                     handler.onAccountSyncNudgeAndWait(route.binding, receivedAt)
                 }
@@ -82,7 +88,7 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                     )
                 }
                 runBlocking {
-                    withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
+                    withTimeoutOrNull(minOf(SYNC_BUDGET_MS, remainingMs())) {
                         // Same cold-process ensure-init as the sync branch; without it
                         // an incoming-call push is dropped on an uninitialized backend.
                         runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -120,7 +126,10 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     private companion object {
-        const val PUSH_WAKE_TIMEOUT_MS = 12_000L
+        /** The most this callback may spend in total, comfortably inside the platform's ~20 s. */
+        const val CALLBACK_BUDGET_MS = 18_000L
+        /** The most the network wake may take out of that budget. */
+        const val SYNC_BUDGET_MS = 12_000L
         const val FALLBACK_CALLER = "Chaty contact"
     }
 }
