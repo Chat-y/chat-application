@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.example.chat.ui.theme.LocalAppColors
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -302,7 +303,10 @@ fun ChatMessageBubble(
     val isVisualMedia = message.attachment?.type in setOf("image", "video")
     val mediaInset = with(LocalDensity.current) { 1f.toDp() }
     val bubbleBg = if (isMe) {
-        colorOverrides?.rightBubbleColor ?: theme.outgoingBubbleColor
+        // Audit CHATY-085: under the high-contrast switch the outgoing fill and its text resolve
+        // together, so the text can reach 7:1 on a preset whose accent fill sits mid-luminance.
+        // With the switch off this is the configured colour, unchanged.
+        colorOverrides?.rightBubbleColor ?: LocalAppColors.current.semantic.outgoingBubbleFill
     } else {
         val incoming = colorOverrides?.leftBubbleColor ?: theme.incomingBubbleColor
         // Keep the selected hue, but make white-on-white presets visibly filled.
@@ -312,7 +316,13 @@ fun ChatMessageBubble(
     }
     val resolvedLinkColor = resolveConversationLinkColor(theme, bubbleBg, colorOverrides?.hyperlinksColor)
     val textColor = if (isMe) {
-        colorOverrides?.rightChatBubbleTextColor ?: theme.outgoingTextColor
+        // Audit CHATY-085: the outgoing text was the one content role read straight from the theme,
+        // so the high-contrast switch never raised it. Resolved against the fill it is drawn on,
+        // because a chat can override the outgoing bubble colour.
+        colorOverrides?.rightChatBubbleTextColor
+            ?: remember(LocalAppColors.current, bubbleBg) {
+                LocalAppColors.current.semantic.outgoingText(bubbleBg)
+            }
     } else {
         colorOverrides?.leftChatBubbleTextColor ?: theme.incomingTextColor
     }

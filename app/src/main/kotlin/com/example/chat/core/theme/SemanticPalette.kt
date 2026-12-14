@@ -126,6 +126,41 @@ class SemanticPalette(config: ThemeConfig) {
     val textSecondary: Long =
         ContrastRules.ensureRatio(config.secondaryTextColor, config.backgroundColor, textTarget)
 
+    /** The configured outgoing text colour, the input every outgoing role resolves from. */
+    private val outgoingTextBase: Long = config.outgoingTextColor
+
+    /**
+     * The outgoing bubble fill.
+     *
+     * Identical to the configured colour whenever the high-contrast switch is off, so nobody who
+     * left the switch alone sees their bubbles change. Under the switch the fill and its text are
+     * resolved together, because on 13 of the 23 presets the accent fill sits in the middle of the
+     * luminance range and no text colour at all can reach 7:1 on it: white tops out between 4.70
+     * (sunset, rose) and 6.70 (daylight). So the fill moves toward the opposite extreme just far
+     * enough for the text to reach the target, by 4% (daylight) to 23% (sunset, rose).
+     *
+     * The move is a blend toward black or white, which scales the channels together, so the hue and
+     * the saturation are the preset's own: the bubble is a deeper shade of that accent, not a
+     * different colour. [MAX_FILL_MOVE] is the point past which a preset would stop reading as
+     * itself; no current preset comes close (23% is the largest), and the contrast test fails loudly
+     * rather than the palette flattening one to grey.
+     */
+    val outgoingBubbleFill: Long = run {
+        val fill = config.outgoingBubbleColor
+        if (!config.highContrast) return@run fill
+        if (ContrastRules.ratio(outgoingTextBase, fill) >= textTarget) return@run fill
+        val textIsLighter = argbLuminance(outgoingTextBase) >= argbLuminance(fill)
+        val toward = if (textIsLighter) 0xFF000000L else 0xFFFFFFFFL
+        val text = if (textIsLighter) 0xFFFFFFFFL else 0xFF000000L
+        var k = 0.01
+        while (k <= MAX_FILL_MOVE) {
+            val candidate = ContrastRules.blend(toward, fill, k)
+            if (ContrastRules.ratio(text, candidate) >= textTarget) return@run candidate
+            k += 0.01
+        }
+        ContrastRules.blend(toward, fill, MAX_FILL_MOVE)
+    }
+
     /** De-emphasised text on the page background: timestamps, subtitles, presence. */
     val foregroundTertiary: Long =
         ContrastRules.readableBlend(config.secondaryTextColor, config.backgroundColor, textTarget)
@@ -137,6 +172,20 @@ class SemanticPalette(config: ThemeConfig) {
     /** Delivery tick glyph inside a bubble. Non-text, so 3:1 rather than 4.5:1. */
     val deliveryTick: Long =
         ContrastRules.readableBlend(config.secondaryTextColor, config.incomingBubbleColor, nonTextTarget)
+
+    /**
+     * The user's own message text on an outgoing bubble.
+     *
+     * This is content, not chrome, so it follows the same target as the other text roles. It was the
+     * one content role left out of the palette: the bubble read `config.outgoingTextColor` straight
+     * from the theme, so with the high-contrast switch on, 13 of the 23 presets sat between 4.70 and
+     * 6.70 against their own bubble fill while the switch promised 7:1.
+     *
+     * The bubble fill is a parameter because a chat can override the outgoing bubble colour, and the
+     * text has to be resolved against the fill it is actually drawn on rather than the preset's.
+     */
+    fun outgoingText(onBubble: Long = outgoingBubbleFill): Long =
+        ContrastRules.ensureRatio(outgoingTextBase, onBubble, textTarget)
 
     /** Success as text on a card (delivered, completed, online label). */
     val successText: Long =
@@ -153,6 +202,13 @@ class SemanticPalette(config: ThemeConfig) {
         nonTextTarget,
     )
 }
+
+/**
+ * The largest share of the way an outgoing bubble fill may move toward black or white under the
+ * high-contrast switch. Past this the bubble stops reading as the preset's accent, which is a
+ * different failure from the one the switch exists to fix.
+ */
+const val MAX_FILL_MOVE = 0.35
 
 /** WCAG AAA for normal text, used when the theme's high-contrast switch is on. */
 const val AAA_TEXT_TARGET = 7.0

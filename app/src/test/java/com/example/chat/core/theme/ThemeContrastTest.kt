@@ -172,9 +172,28 @@ class ThemeContrastTest {
             check(failures, config.id + "+hc", "secondary text", on.textSecondary, config.backgroundColor, AAA_TEXT_TARGET)
             check(failures, config.id + "+hc", "tertiary text", on.foregroundTertiary, config.backgroundColor, AAA_TEXT_TARGET)
             check(failures, config.id + "+hc", "metadata on card", on.messageMetadata, config.cardColor, AAA_TEXT_TARGET)
+            check(
+                failures, config.id + "+hc", "outgoing message text",
+                on.outgoingText(), on.outgoingBubbleFill, AAA_TEXT_TARGET,
+            )
             check(failures, config.id + "+hc", "control outline", on.controlBorder, config.backgroundColor, AAA_NON_TEXT_TARGET)
         }
         assertTrue("High contrast did not reach AAA:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * The high-contrast switch may move the outgoing bubble fill; with the switch off it may not, or
+     * every user who never touched the setting would see their own bubbles change colour.
+     */
+    @Test
+    fun theOutgoingBubbleOnlyMovesWhenHighContrastIsOn() {
+        for (config in ThemePresets.all) {
+            assertEquals(
+                config.id + ": outgoing bubble moved with high contrast off",
+                config.outgoingBubbleColor,
+                SemanticPalette(config).outgoingBubbleFill,
+            )
+        }
     }
 
     /** With the switch off, the palette must return an already-compliant colour unchanged. */
