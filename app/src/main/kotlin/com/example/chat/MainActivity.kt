@@ -57,6 +57,10 @@ class MainActivity : FragmentActivity() {
         }
         handleNotificationIntent(intent)
         handleDeepLink(intent)
+        // 14 Dec 2026: a call launched from its notification, or from the full-screen intent, opens over the
+        // lock screen the way the legacy ACTION_INCOMING_CALL route already did. Without this the call UI was
+        // drawn behind the keyguard until the user unlocked by hand.
+        maybeShowLiveCallOverLockScreen()
         // Registered once per process (FCM token audit, 14 Dec 2026): a push registration that is still
         // owed gets another attempt as soon as the device has a network again.
         PushRegistrationNetworkMonitor.start(applicationContext)
@@ -81,6 +85,7 @@ class MainActivity : FragmentActivity() {
         )
         handleNotificationIntent(intent)
         handleDeepLink(intent)
+        maybeShowLiveCallOverLockScreen()
     }
 
     /** Taps on chat / call notifications (see notifications/ChatyNotifications). */
@@ -89,8 +94,16 @@ class MainActivity : FragmentActivity() {
         when (intent?.action) {
             com.example.chat.notifications.ChatyNotificationPolicy.ACTION_ACCEPT -> {
                 // Normal Activity startup keeps auth/app-lock/permission UI in control.
-                ServiceLocator.notificationCoordinator.requestNotificationAccept(
+                val accepted = ServiceLocator.notificationCoordinator.requestNotificationAccept(
                     intent.getStringExtra(com.example.chat.notifications.ChatyNotificationPolicy.EXTRA_NONCE))
+                // 14 Dec 2026: with the app lock on, the accept is refused on purpose - and the tap then did
+                // nothing at all, so the phone kept ringing behind whatever screen the app opened on. Bring the
+                // incoming-call UI up instead, so Answer is one tap away and the ring has a way out.
+                if (!accepted && ServiceLocator.callSignaling.currentSession?.state ==
+                    com.example.chat.data.services.CallSessionState.incoming
+                ) {
+                    showOverLockScreen()
+                }
             }
             N.ACTION_OPEN_ACCOUNT_CALL -> {
                 val hash = intent.getStringExtra("account_hash") ?: return
@@ -228,6 +241,21 @@ class MainActivity : FragmentActivity() {
                     android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
+    }
+
+    /**
+     * 14 Dec 2026: keeps a live incoming call in front of the keyguard.
+     *
+     * The ring-scoped notification's content intent is the ordinary launch intent, so a tap on a locked
+     * device reached MainActivity without the showWhenLocked flag the legacy ACTION_INCOMING_CALL route
+     * always set, and the call screen sat behind the lock screen. Only a ringing or live incoming call
+     * sets the flag; showOverLockScreen's own listener clears it again when the call is gone.
+     */
+    private fun maybeShowLiveCallOverLockScreen() {
+        val ringing = com.example.chat.notifications.IncomingCallRingService.running ||
+            runCatching { ServiceLocator.callSignaling.currentSession?.state }.getOrNull() ==
+            com.example.chat.data.services.CallSessionState.incoming
+        if (ringing) showOverLockScreen()
     }
 
     override fun onDestroy() {
