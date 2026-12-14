@@ -847,8 +847,27 @@ object ServiceLocator {
         }?.forEach { check(it.delete()) { "Private attachment staging recovery failed. Secure media is blocked." } }
         val root = java.io.File(requireContext().noBackupFilesDir, "chaty_secure_files")
         if (!root.exists()) return
-        root.walkTopDown().filter { it.isFile && it.name.endsWith(".part") }.forEach {
-            check(it.delete()) { "Private media recovery cleanup failed. Secure media is blocked." }
+        // P-09 (performance audit): this runs on the main thread from Application.onCreate,
+        // because secure media must not be admitted before crash recovery has finished (the
+        // admission check in secureAttachmentFiles depends on it). The old recursive
+        // walkTopDown() visited every file in every namespace at every start. Parts are only
+        // ever staged as <root>/<account namespace>/<temp name>.part (see
+        // SecureAttachmentFileCodec and ApiEncryptedAttachmentClient), so the exact two levels
+        // the cache uses are swept instead, which bounds the work to the namespaces that exist.
+        // Moving the sweep off the main thread entirely needs an admission gate that can wait
+        // for it; that is a behaviour change and is written up rather than made here.
+        for (entry in root.listFiles().orEmpty()) {
+            if (!entry.isDirectory) {
+                if (entry.isFile && entry.name.endsWith(".part")) {
+                    check(entry.delete()) { "Private media recovery cleanup failed. Secure media is blocked." }
+                }
+                continue
+            }
+            for (file in entry.listFiles().orEmpty()) {
+                if (file.isFile && file.name.endsWith(".part")) {
+                    check(file.delete()) { "Private media recovery cleanup failed. Secure media is blocked." }
+                }
+            }
         }
     }
 
