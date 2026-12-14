@@ -921,7 +921,11 @@ private fun ComposerTextField(
 ) {
     val shape = RoundedCornerShape(radius.coerceAtLeast(24.dp))
     // Previous text/placeholder size: val fontSize = (14 * theme.fontScale).sp
-    val fontSize = (16 * theme.fontScale).sp
+    // 14 Dec 2026: the composer's text was 16 sp while the bubble it produces is 15.5 sp, a
+    // half-point drift with no recorded reason. It reads the input role now, which is defined as
+    // the body's metrics with its own name so the composer can diverge later on purpose. The
+    // placeholder shares the same value, so both move together.
+    val fontSize = (com.example.chat.ui.kit.ChatyTypeRole.input.sizeSp * theme.fontScale).sp
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1879,7 +1883,11 @@ private fun ComposerTextField(
 ) {
     val shape = CircleShape
     // Previous text/placeholder size: val fontSize = (14 * theme.fontScale).sp
-    val fontSize = (16 * theme.fontScale).sp
+    // 14 Dec 2026: the composer's text was 16 sp while the bubble it produces is 15.5 sp, a
+    // half-point drift with no recorded reason. It reads the input role now, which is defined as
+    // the body's metrics with its own name so the composer can diverge later on purpose. The
+    // placeholder shares the same value, so both move together.
+    val fontSize = (com.example.chat.ui.kit.ChatyTypeRole.input.sizeSp * theme.fontScale).sp
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
