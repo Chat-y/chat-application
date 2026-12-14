@@ -130,6 +130,31 @@ class ConversationsRepository(
     private val snapshotFallback = MessageSnapshotFallback(snapshotCache, messageSnapshotNamespace, withScope)
 
     private val stateLock = Any()
+
+    /*
+     * CHATY-017: who owns which copy of a message, declared rather than inferred. Four copies of
+     * this data exist; only one of them is the owner, and the others have one job each.
+     *
+     *  - MESSAGES, owner: [messagesByChatId]. Everything the UI renders comes from here. It is a
+     *    [ChatMessageMap] so a list is replaced atomically per conversation.
+     *  - MESSAGES, transport page buffer: `ApiBackendService._messages`, private, with zero
+     *    readers outside that class. It is the page the last fetch or socket event produced; it
+     *    feeds this map and must never be read by a screen.
+     *  - MESSAGES, search mirror: the SQLCipher `LocalMessageEntity` table, written through
+     *    `localMessageMirror` so global search works offline. Write-only: nothing reads a
+     *    conversation's messages back out of it to render a screen.
+     *  - MESSAGES, read fallback: the encrypted snapshot cache, through [snapshotFallback]. A
+     *    derived copy, read only when the network and the map have nothing, never written back as
+     *    the truth.
+     *
+     * CONVERSATIONS are the part that is still duplicated: this [conversationsById] map and
+     * `ApiBackendService._conversations` are both read today, 14 call sites on this map and 18 on
+     * `apiBackend.conversations`. This map is the declared owner; the transport list is the page
+     * it was last fed and stays readable until those 18 call sites move here. Naming that is the
+     * whole of this change: no write path is removed and no behaviour moves, because deleting the
+     * second store without a compiler and without moving the readers would be the same class of
+     * mistake as the two that broke tonight's runs.
+     */
     val conversationsById = LinkedHashMap<String, Conversation>()
     /** Single owner for the per-conversation message lists (audit D-19); see [ChatMessageMap]. */
     val messagesByChatId = ChatMessageMap()

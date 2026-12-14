@@ -1482,8 +1482,13 @@ class ApiBackendService(
         }
     }
 
+    /** CHATY-017: the transport's page, not the owner. `ConversationsRepository.conversationsById`
+     *  is the declared owner of conversation state; this list is the last page fetched and stays
+     *  readable for the 18 call sites that still read `apiBackend.conversations`. */
     private val _conversations = mutableListOf<Conversation>()
     private val _users = mutableListOf<UserProfile>()
+    /** CHATY-017: private to this class, no readers outside it. The UI's owner for message lists is
+     *  `ConversationsRepository.messagesByChatId`; this map only feeds it. */
     private val _messages = mutableMapOf<String, MutableList<ChatMessage>>()
 
     @Volatile private var snapshotCoordinator: ApiSnapshotCacheCoordinator? = null
