@@ -1,5 +1,6 @@
 package com.example.chat.core.theme
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,18 +72,90 @@ class ThemeContrastTest {
         )
     }
 
-    /** A role must keep its hue recognisable: ensureRatio moves as little as it can. */
+    /**
+     * A role moves only where it must, only as far as it must, and keeps its hue.
+     *
+     * The first version of this test named the default light preset and assumed its success colour
+     * sat below the target. That was true when it was written and stopped being true when the Ink and
+     * Mint identity gave that preset a dark forest success on a warm card, 6.19:1, so the resolver
+     * correctly returned it unchanged and the assertion failed while the palette was right. Naming a
+     * preset is what made it go stale; this version reads the preset set instead.
+     *
+     * Seven of the 23 presets do sit below the target today (rose 2.11, lavender 2.14, arctic 2.21,
+     * monochrome_light and paper 3.77, coffee 4.05, sage 4.47), so both halves of the property are
+     * exercised on real data: the ones below must clear it without overshooting or changing hue, and
+     * the ones above must come back untouched.
+     */
     @Test
-    fun ensureRatioMovesTheColourNoFurtherThanItMust() {
-        val config = ThemePresets.warmNeutral
-        val palette = SemanticPalette(config)
-        val moved = ContrastRules.ratio(palette.successText, config.cardColor) -
-            ContrastRules.ratio(config.successColor, config.cardColor)
-        assertTrue("success text should gain contrast, not lose it", moved > 0)
-        assertTrue(
-            "the move should be small enough to stay recognisably the brand green, was $moved",
-            moved < 3.0,
-        )
+    fun ensureRatioMovesOnlyTheRolesThatNeedItAndNoFurther() {
+        var moved = 0
+        var untouched = 0
+        for (config in ThemePresets.all) {
+            val palette = SemanticPalette(config)
+            val before = ContrastRules.ratio(config.successColor, config.cardColor)
+            if (before >= ContrastRules.TEXT_TARGET) {
+                untouched++
+                assertEquals(
+                    config.id + ": success text already clears the target at " +
+                        "%.2f".format(before) + ":1, so the resolver must leave it alone",
+                    config.successColor,
+                    palette.successText,
+                )
+                continue
+            }
+            moved++
+            val after = ContrastRules.ratio(palette.successText, config.cardColor)
+            assertTrue(
+                config.id + ": success text was " + "%.2f".format(before) +
+                    ":1 and must clear the target, got " + "%.2f".format(after) + ":1",
+                after >= ContrastRules.TEXT_TARGET - epsilon,
+            )
+            assertTrue(
+                config.id + ": success text overshot to " + "%.2f".format(after) +
+                    ":1, more movement than clearing the target needs",
+                after <= ContrastRules.TEXT_TARGET + MAX_OVERSHOOT,
+            )
+            assertTrue(
+                config.id + ": success text lost its hue, " + "%.1f".format(hue(config.successColor)) +
+                    " to " + "%.1f".format(hue(palette.successText)),
+                hueDistance(config.successColor, palette.successText) <= MAX_HUE_SHIFT,
+            )
+        }
+        assertTrue("no preset exercised the movement path, so this guards nothing", moved > 0)
+        assertTrue("no preset exercised the untouched path", untouched > 0)
+    }
+
+    /**
+     * How far past the target a resolved role may land.
+     *
+     * The resolver steps in hundredths, so the overshoot is the ratio change of a single step. The
+     * largest seen across the preset set is 0.07 (rose, 2.11 to 4.57); a bound of half a point is
+     * four times that and still catches a resolver that overshoots to black or white.
+     */
+    private val MAX_OVERSHOOT = 0.5
+
+    /** A green must stay the same green. The largest hue change across the set is 0.4 degrees. */
+    private val MAX_HUE_SHIFT = 2.0
+
+    /** HSV hue in degrees, with wraparound, so 359 and 1 compare as neighbours. */
+    private fun hue(argb: Long): Double {
+        val r = ((argb shr 16) and 0xFF) / 255.0
+        val g = ((argb shr 8) and 0xFF) / 255.0
+        val b = (argb and 0xFF) / 255.0
+        val max = maxOf(r, g, b)
+        val delta = max - minOf(r, g, b)
+        if (delta < 1e-9) return 0.0
+        val h = when (max) {
+            r -> 60.0 * (((g - b) / delta) % 6.0)
+            g -> 60.0 * (((b - r) / delta) + 2.0)
+            else -> 60.0 * (((r - g) / delta) + 4.0)
+        }
+        return (h + 360.0) % 360.0
+    }
+
+    private fun hueDistance(a: Long, b: Long): Double {
+        val d = kotlin.math.abs(hue(a) - hue(b))
+        return minOf(d, 360.0 - d)
     }
 
     /**
