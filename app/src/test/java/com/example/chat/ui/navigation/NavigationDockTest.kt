@@ -57,9 +57,13 @@ class NavigationDockTest {
     }
 
     @Test
-    fun ensurePresentNeverDuplicates() {
-        val result = NavigationDock.ensurePresent(NavigationDock.destinationIds + NavigationDock.destinationIds)
-        assertEquals(result.size, result.toSet().size)
+    fun ensurePresentAddsNothingWhenEveryDockDestinationIsAlreadyThere() {
+        // It appends what is missing; it does not tidy up the page list it is given. A caller that
+        // hands it duplicates has a catalogue bug, and the dock must not silently reorder or drop
+        // pages to hide it.
+        val pages = listOf("chats", "updates", "calls", "community", "tasks", "settings")
+        val result = NavigationDock.ensurePresent(pages)
+        assertEquals(pages, result)
     }
 
     @Test

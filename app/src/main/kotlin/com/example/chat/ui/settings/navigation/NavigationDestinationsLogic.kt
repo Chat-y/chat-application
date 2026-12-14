@@ -19,6 +19,7 @@ object NavigationDestinationsLogic {
         ChatyNavigationDestinationIds.calls to "Calls",
         ChatyNavigationDestinationIds.settings to "Settings",
         ChatyNavigationDestinationIds.desktop to "Linked devices",
+        ChatyNavigationDestinationIds.community to "Communities",
     )
 
     /** _loadCurrentConfiguration: start from the active configuration, append

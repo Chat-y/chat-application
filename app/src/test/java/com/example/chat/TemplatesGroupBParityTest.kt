@@ -56,7 +56,15 @@ class TemplateProfileCodecParityTest {
             navigationPrimaryDestinationIds = listOf("chats", "tasks"),
             navigationOverflowDestinationIds = listOf("groups", "updates", "calls", "settings", "desktop"),
         )
-        assertEquals(custom, TemplateProfileCodec.decode(TemplateProfileCodec.encode(custom)))
+        // Export writes every supported destination, so this configuration (built without
+        // Communities) round-trips with community appended to overflow and nothing else moved.
+        assertEquals(
+            custom.copy(
+                navigationOverflowDestinationIds =
+                    custom.navigationOverflowDestinationIds.orEmpty() + "community",
+            ),
+            TemplateProfileCodec.decode(TemplateProfileCodec.encode(custom)),
+        )
     }
 
     @Test fun importValidationChainMatchesDart() {
@@ -85,8 +93,23 @@ class TemplateProfileCodecParityTest {
         assertInvalid("""{"kind":"chaty_template_profile","schemaVersion":1,"configuration":{"base":"stream","navPrimary":["chats","tasks"],"navOverflow":["tasks","groups","updates","calls","settings","desktop"]}}""")
         // Unknown destination id.
         assertInvalid("""{"kind":"chaty_template_profile","schemaVersion":1,"configuration":{"base":"stream","navPrimary":["chats","bogus"],"navOverflow":["groups","updates","tasks","calls","settings","desktop"]}}""")
-        // Not every destination assigned exactly once (6 of 7).
-        assertInvalid("""{"kind":"chaty_template_profile","schemaVersion":1,"configuration":{"base":"stream","navPrimary":["chats"],"navOverflow":["groups","updates","tasks","calls","settings"]}}""")
+        // A profile that assigns fewer destinations than the app supports is no longer a format
+        // error: it is migrated, and importMigratesAProfileSavedBeforeADestinationExisted
+        // covers that. The structural cases above still reject.
+    }
+
+    /** Adding a supported destination may not invalidate a profile users already saved. */
+    @Test fun importMigratesAProfileSavedBeforeADestinationExisted() {
+        val decoded = TemplateProfileCodec.decode(
+            """{"kind":"chaty_template_profile","schemaVersion":1,"configuration":{"base":"stream","navPrimary":["chats"],"navOverflow":["groups","updates","tasks","calls","settings"]}}""",
+        )
+        assertEquals(listOf("chats"), decoded.navigationPrimaryDestinationIds)
+        // Desktop was already supported and unassigned; community is new. Both land in overflow,
+        // after the destinations the profile did assign, in `all` order.
+        assertEquals(
+            listOf("groups", "updates", "tasks", "calls", "settings", "desktop", "community"),
+            decoded.navigationOverflowDestinationIds,
+        )
     }
 
     @Test fun validNavigationListsImport() {
@@ -96,7 +119,12 @@ class TemplateProfileCodecParityTest {
         assertEquals(ChatyTemplateId.community, decoded.baseTemplate)
         assertEquals(ChatyTemplateId.powerChat, decoded.componentOverrides[TemplateComponentType.composer])
         assertEquals(listOf("chats", "updates", "calls", "tasks"), decoded.navigationPrimaryDestinationIds)
-        assertEquals(listOf("groups", "settings", "desktop"), decoded.navigationOverflowDestinationIds)
+        // Saved before Communities existed: it imports, gains the new destination in overflow,
+        // and keeps every destination it assigned, in the order it assigned them.
+        assertEquals(
+            listOf("groups", "settings", "desktop", "community"),
+            decoded.navigationOverflowDestinationIds,
+        )
         assertTrue(decoded.hasNavigationDestinationOverride)
     }
 }

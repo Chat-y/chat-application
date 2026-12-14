@@ -81,10 +81,14 @@ object ChatyDockSpec {
      */
     fun dockHeightDp(navInsetDp: Double): Double = LABEL_ROW_DP + navInsetDp.coerceAtLeast(0.0)
 
-    /** One cell's width. Equal division of the window, measured as 102.9 dp on the reference. */
+    /**
+     * One cell's width. Equal division of the window, measured as 102.9 dp on the reference.
+     * A dock with no cells has no cell to size, so it gets 0 rather than the whole width: a full
+     * width here would read as one giant cell.
+     */
     fun cellWidthDp(windowWidthDp: Double, cells: Int = CELLS): Double {
-        val safeCells = cells.coerceAtLeast(1)
-        return (windowWidthDp / safeCells).coerceAtLeast(0.0)
+        if (cells <= 0) return 0.0
+        return (windowWidthDp / cells).coerceAtLeast(0.0)
     }
 
     /** Label size for a dock that draws icons. See [LABEL_SP] and D18. */
