@@ -4628,10 +4628,12 @@ class ApiBackendService(
             conversationsDirty = true
             chatScope.launch { loadConversationsIfNeeded(force = false) }
         }
+        // 14 Dec 2026: the delivery and read ticks on the open conversation are what people look at
+        // when they pick the phone up, and they only move when the room is fetched. The old condition
+        // skipped that fetch whenever the socket was up and the room was already synced - exactly the
+        // case where the ticks are stale but nothing looks wrong. One room fetch per resume.
         activeConversationId?.takeIf { it.isNotEmpty() }?.let { id ->
-            if (!realtime.isConnected || id in dirtyRooms || !syncedRooms.containsKey(id)) {
-                chatScope.launch { loadMessagesIfNeeded(id, force = true) }
-            }
+            chatScope.launch { loadMessagesIfNeeded(id, force = true) }
         }
     }
 
