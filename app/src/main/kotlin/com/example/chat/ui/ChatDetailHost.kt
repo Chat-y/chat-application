@@ -184,7 +184,12 @@ private fun ChatDetailHostContent(
         trafficOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             try { rt.trackConversation(conversation.id) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) {}
+            // CHATY-020: presence and typing are best effort, so the tick loop continues either
+            // way, but the failure is no longer invisible. Exception class only: no room id, no
+            // user id, no message content.
+            catch (failure: Exception) {
+                android.util.Log.w("ChattyPresence", "presence tracking unavailable: ${failure.javaClass.simpleName}")
+            }
             while (true) { delay(3000); rev++ }
         }
     }
