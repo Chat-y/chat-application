@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -253,17 +254,31 @@ fun StandardHomeAppBar(
 
     val largeDefault = !rootCompactHeader && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)
     val headerCollapse = if (largeDefault) com.example.chat.ui.navigation.LocalReferenceHeaderCollapse.current else 0f
+    // Reference geometry (14 Dec 2026 frame forensics): the identity block is the collapse
+    // distance and yields 1:1 with the scroll, the toolbar lane is 65dp and never yields, and the
+    // identity height clamps against window height so a short phone keeps a usable list (defect
+    // D14). The measured rules live in ChatyHeaderSpec; nothing here is tweened.
+    val windowHeightDp = com.example.chat.ui.kit.rememberAdaptiveWindowSize().heightDp
+    val measuredIdentityHeightDp = com.example.chat.ui.kit.navigation.ChatyHeaderSpec
+        .identityHeightDp(windowHeightDp, theme.fontScale.toFloat())
+    val identityAlpha = com.example.chat.ui.kit.navigation.ChatyHeaderSpec.identityAlpha(headerCollapse)
+    val toolbarTitleAlpha = com.example.chat.ui.kit.navigation.ChatyHeaderSpec.titleAlpha(headerCollapse)
     Column(Modifier.fillMaxWidth()) {
-    if (largeDefault && renderIdentity) {
+    if (largeDefault && renderIdentity && com.example.chat.ui.kit.navigation.ChatyHeaderSpec.identityVisible(headerCollapse)) {
         // R1-47: the compact treatment only swaps the geometry constants; the
         // collapse animation, font scaling and personalization stay identical.
-        val identityHeightDp = if (compactIdentity) com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeCompactIdentityMinHeightDp else com.example.chat.ui.navigation.ReferenceLayoutMetrics.compactIdentityHeightDp
+        // 14 Dec 2026: height and opacity now come from the measured reference rather than
+        // compactIdentityHeightDp; compactIdentity keeps its own floor through the spec clamp.
+        val identityHeightDp = measuredIdentityHeightDp
         Column(
             modifier = Modifier.fillMaxWidth()
                 // Previously a fixed height; minimum allows actual identity text measurement at large type.
-                .heightIn(min = with(LocalDensity.current) { (identityHeightDp.toFloat() * theme.fontScale.toFloat()).sp.toDp() } * (1f - headerCollapse))
+                .heightIn(min = with(LocalDensity.current) { identityHeightDp.dp } * (1f - headerCollapse))
                 .clipToBounds()
-                .alpha(1f - headerCollapse)
+                .alpha(identityAlpha)
+                // Parallax (measured 0.49-0.53) is not a separate transform: the block shrinks 1:1
+                // and the content stays centred, so its centre rises by exactly half the collapse.
+                // An explicit offset here would double it. ChatyHeaderSpecTest pins the arithmetic.
                 .padding(horizontal = 24.dp)
                 .combinedClickable(
                     enabled = identityEnabled,
@@ -305,7 +320,9 @@ fun StandardHomeAppBar(
     }
     if (renderActions) Row(
         modifier = Modifier
-            .then(if (largeDefault) Modifier.height(com.example.chat.ui.navigation.ReferenceLayoutMetrics.actionBarHeightDp.dp) else Modifier)
+            // Measured toolbar lane: 65dp, so a fully collapsed header is 89dp with the status
+            // inset, matching the reference. The 56dp lane is unchanged for non-default styles.
+            .then(if (largeDefault) Modifier.height(com.example.chat.ui.kit.navigation.ChatyHeaderSpec.TOOLBAR_DP.dp) else Modifier)
             .padding(start = 16.dp, top = if (largeDefault || rootCompactHeader) 0.dp else 8.dp, end = 4.dp,
                 bottom = if (largeDefault || rootCompactHeader) 0.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -317,9 +334,13 @@ fun StandardHomeAppBar(
                     .combinedClickable(enabled = identityEnabled, onClick = { if (homePrefs.nameTapOpensLocked) onIdentityTap() }, onLongClick = onIdentityLongPress)
                     .padding(horizontal = if (rootCompactHeader) 0.dp else 4.dp, vertical = 2.dp),
             ) {
-                if (!largeDefault || headerCollapse > 0f) Text(
+                // Composed whenever the title has any opacity, so the crossfade has something to
+                // fade. Below 45% the alpha is zero and the lane shows only the identity's absence.
+                if (!largeDefault || com.example.chat.ui.kit.navigation.ChatyHeaderSpec.titleVisible(headerCollapse)) Text(
                     title,
-                    modifier = if (largeDefault) Modifier.alpha(headerCollapse) else Modifier,
+                    // Defect D1/D3: the reference leaves 55-94% with no title. The toolbar title
+                    // now arrives from 45% and completes at 65%, overlapping the identity fade.
+                    modifier = if (largeDefault) Modifier.alpha(toolbarTitleAlpha) else Modifier,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = if (homeStyle == "Classic") Color(theme.accentColor) else Color(theme.primaryTextColor),

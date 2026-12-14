@@ -54,6 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,6 +137,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.chat.ui.chats.home.HomeBulkAction
 import com.example.chat.ui.chats.home.rememberHomeDateGrouping
@@ -256,6 +258,24 @@ fun ChatsHomeScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
+    // Reference header collapse (14 Dec 2026 forensics): the identity block is the collapse
+    // distance, so the header gives up exactly the height the list scrolls. Measured rule:
+    // height = expanded - clamp(scroll, 0, distance), slope 1.000, no easing, exact return.
+    val headerWindowHeightDp = com.example.chat.ui.kit.rememberAdaptiveWindowSize().heightDp
+    val headerFontScale = LocalThemeConfig.current.fontScale.toFloat()
+    val headerIdentityHeightDp = com.example.chat.ui.kit.navigation.ChatyHeaderSpec
+        .identityHeightDp(headerWindowHeightDp, headerFontScale)
+    val headerDistancePx = with(LocalDensity.current) { headerIdentityHeightDp.dp.toPx() }
+    val headerScroll = remember(headerDistancePx) {
+        com.example.chat.ui.kit.navigation.ChatyHeaderScrollState(headerDistancePx)
+    }
+    // The top of the list is the one place the truth is unambiguous, so the header agrees there.
+    LaunchedEffect(listState, headerScroll) {
+        snapshotFlow {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }.collect { atTop -> if (atTop) headerScroll.resyncAtTop() }
+    }
+    val headerCollapseFraction = headerScroll.fraction
 
     val shellHeaderController = com.example.chat.ui.navigation.LocalHomeHeaderController.current
     val shellHeaderId = if (forcedType == ConversationType.group) "groups" else "chats"
@@ -1293,6 +1313,9 @@ fun ChatsHomeScreen(
                     )
                 } else {
                     Box {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.example.chat.ui.navigation.LocalReferenceHeaderCollapse provides headerCollapseFraction,
+                        ) {
                         StandardHomeAppBar(
                             theme = theme,
                             homePrefs = homePrefs,
@@ -1328,6 +1351,7 @@ fun ChatsHomeScreen(
                             onSnack = onSnack,
                             headerExtras = effectiveHeaderExtras,
                         )
+                        } // LocalReferenceHeaderCollapse: the measured collapse fraction for this frame
                         Box(Modifier.align(Alignment.BottomEnd)) {
                             HomeOverflowMenu(
                                 onCheckHomeAppearance = { showAppearanceResetPreview = true },
@@ -1627,6 +1651,7 @@ fun ChatsHomeScreen(
                             // Previously: androidx.compose.runtime.key(accountSessionIdentity) { HomeConversationList(...) }
                             if (!privacyCurtainOn) androidx.compose.runtime.key(accountSessionIdentity) {
                             HomeConversationList(
+                                headerScrollState = headerScroll,
                                 listAnimation = preferencesController?.effects?.homeListAnimation ?: "Standard",
                                 entries = groupedEntries,
                                 clockMinute = homeClockMinute,
@@ -2083,6 +2108,7 @@ fun ChatsHomeScreen(
 /** _conversationsList: sections, archived entry and swipe-wrapped rows. */
 @Composable
 private fun HomeConversationList(
+    headerScrollState: com.example.chat.ui.kit.navigation.ChatyHeaderScrollState? = null,
     listAnimation: String = "Standard",
     entries: List<HomeEntry>,
     clockMinute: Long,
@@ -2150,6 +2176,13 @@ private fun HomeConversationList(
         // modifier itself; never stored as search history, never a secret phrase.
         modifier = Modifier
             .fillMaxSize()
+            // Integrates the list's own consumed scroll into the header collapse. It never
+            // consumes, so the header yields as the content moves, one for one, exactly as the
+            // reference does; a connection that ate the scroll would collapse the header first.
+            .then(
+                if (headerScrollState != null) Modifier.nestedScroll(headerScrollState.connection)
+                else Modifier,
+            )
             .onPreviewKeyEvent { event ->
                 // List subtree only: never steals editing keys from search/composer.
                 if (event.type == KeyEventType.KeyDown && event.key == Key.N &&
