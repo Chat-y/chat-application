@@ -242,24 +242,50 @@ class ApiChatClient(
         data class Rejected(val code: Int, val detail: String?) : SendResult
     }
 
-    /** POST /chat/rooms/<id>/messages {content, client_id} (+ /api/v1 fallback). [clientId] lets
-     *  the server drop a duplicate when a retry follows a send whose response was lost. */
-    fun sendMessageResult(roomId: String, content: String, clientId: String?, messageType: String = "text"): SendResult {
-        if (token() == null) return SendResult.Offline
+    /** POST /chat/rooms/<id>/messages {content, client_id, msg_type} (+ /api/v1 fallback).
+     *
+     *  Account-bound (CHATY-002, 14 Dec 2026): base URL, tenant and token come ONLY from [expected], so a send
+     *  cannot drift onto a newer session between the decision and the request. [clientId] lets the server drop a
+     *  duplicate when a retry follows a send whose response was lost.
+     *
+     *  [isCurrent] is a pure check. It runs before the first request, before the 404 retry and before a
+     *  confirmation is returned. A stale scope answers [SendResult.Offline] rather than throwing: the correct
+     *  response to "the account changed under this send" is to keep the entry queued and publish nothing, which
+     *  is exactly what the outbox flush and the notification reply already do with Offline.
+     *
+     *  This is the single send entry point. The two ambient-shaped overloads that read the live session through
+     *  [baseUrl]/[tenantId]/[token] were removed once their last callers (the outbox flush and
+     *  ScopedMessageSender) moved here; both had already been pinning their own client, so no caller lost a
+     *  behaviour it relied on.
+     */
+    fun sendMessageResult(
+        expected: ApiAccountScope,
+        isCurrent: () -> Boolean,
+        roomId: String,
+        content: String,
+        clientId: String?,
+        messageType: String = "text",
+    ): SendResult {
+        val authToken = expected.token?.takeIf { it.isNotBlank() && !expected.userId.isNullOrBlank() }
+            ?: return SendResult.Offline
         if (messageType !in setOf("text", "audio", "voice", "voice_note")) return SendResult.Rejected(400, "Unsupported declared message type.")
         val roomPath = safePathSegment(roomId)
             ?: return SendResult.Rejected(400, "Invalid conversation identifier.")
+        val base = expected.baseUrl.trimEnd('/')
+        val headers = mapOf(
+            "Authorization" to "Bearer $authToken",
+            "x-tenant-id" to expected.tenantId,
+            "Content-Type" to "application/json",
+        )
+        val payload = JSONObject().put("content", content).put("msg_type", messageType)
+        if (!clientId.isNullOrEmpty()) payload.put("client_id", clientId)
+        val body = payload.toString()
         return try {
-            val payload = JSONObject().put("content", content).put("msg_type", messageType)
-            if (!clientId.isNullOrEmpty()) payload.put("client_id", clientId)
-            val body = payload.toString()
-            var response = transport.execute(
-                "POST", "${base()}/chat/rooms/$roomPath/messages", authHeaders(json = true), body,
-            )
+            if (!isCurrent()) return SendResult.Offline
+            var response = transport.execute("POST", "$base/chat/rooms/$roomPath/messages", headers, body)
+            if (!isCurrent()) return SendResult.Offline          // no 404 retry under a stale scope
             if (response.first == 404) {
-                response = transport.execute(
-                    "POST", "${base()}/api/v1/chat/rooms/$roomPath/messages", authHeaders(json = true), body,
-                )
+                response = transport.execute("POST", "$base/api/v1/chat/rooms/$roomPath/messages", headers, body)
             }
             val code = response.first
             when {
@@ -284,12 +310,14 @@ class ApiChatClient(
                         confirmed.id.isBlank() ||
                             (confirmed.conversationId.isNotBlank() && confirmed.conversationId != roomId) ->
                             SendResult.Rejected(code, "The server's send confirmation did not identify the committed message.")
+                        // Scope changed while the request was in flight: the server may have committed this
+                        // message, but this account no longer owns the result, so nothing is published.
+                        !isCurrent() -> SendResult.Offline
                         else -> SendResult.Ok(confirmed)
                     }
                 }
                 // 14 Dec 2026: an expired credential is its own outcome, not an outage. Folding 401
                 // into Offline made the outbox retry a dead token until every attempt was spent.
-                // Prior: code <= 0 || code == 401 || code == 408 || code == 429 || code >= 500 -> Offline
                 code == 401 -> SendResult.Unauthorized
                 code <= 0 || code == 408 || code == 429 || code >= 500 -> SendResult.Offline
                 // The server's detail can be a string, a coded object or a validation
@@ -301,35 +329,15 @@ class ApiChatClient(
         }
     }
 
-    fun sendMessage(roomId: String, content: String): ChatMessage? {
-        val authToken = token() ?: return null
-        val roomPath = safePathSegment(roomId) ?: return null
-        return try {
-            val payload = JSONObject().put("content", content).toString()
-            var response = transport.execute(
-                "POST", "${base()}/chat/rooms/$roomPath/messages", authHeaders(json = true), payload,
-            )
-            if (response.first == 404) {
-                response = transport.execute(
-                    "POST", "${base()}/api/v1/chat/rooms/$roomPath/messages", authHeaders(json = true), payload,
-                )
-            }
-            // 201 Created is a success for a POST that creates a message; only
-            // sendMessageResult accepted it, so a 201 here read as a failed send.
-            if (response.first != 200 && response.first != 201) return null
-            val body = JSONObject(response.second)
-            val raw = if (body.has("data") && !body.isNull("data")) body.get("data") else body
-            if (raw !is JSONObject) return null
-            ChatMessage.fromApi(deepMap(raw))
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     /** Account-bound send: base URL, tenant and token come ONLY from [expected], used for the primary POST and the
      *  404 retry. [isCurrent] (pure check) runs before each request and before the confirmed message is returned.
      *  Stale scope throws [ApiScopeChangedException] (the caller must not fall back to another channel or publish).
-     *  Other failures keep the existing contract: null = not confirmed. */
+     *  Other failures keep the existing contract: null = not confirmed.
+     *
+     *  No production caller as of 14 Dec 2026 (CHATY-002): the outbox flush and ScopedMessageSender both need the
+     *  [SendResult] classification and use [sendMessageResult] instead. Kept because it is a tested API, and this
+     *  change did not want to delete a tested signature in the same commit that moved the send path. Migrate its
+     *  tests to [sendMessageResult] before removing it. */
     fun sendMessage(expected: ApiAccountScope, isCurrent: () -> Boolean, roomId: String, content: String): ChatMessage? {
         val authToken = expected.token?.takeIf { it.isNotBlank() && !expected.userId.isNullOrBlank() } ?: return null
         val roomPath = safePathSegment(roomId) ?: return null

@@ -1,5 +1,6 @@
 package com.example.chat
 
+import com.example.chat.data.api.ApiAccountScope
 import com.example.chat.data.api.ApiChatClient
 import com.example.chat.data.api.ApiHttpTransport
 import org.junit.Assert.assertEquals
@@ -24,8 +25,12 @@ class SendConfirmationClassificationTest {
         ApiHttpTransport { _, _, _, _ -> code to body },
     )
 
+    /** CHATY-002: the send entry point is account-bound, so the scope is explicit. */
+    private fun scope() =
+        ApiAccountScope("me", "fixture", "fixture", "https://fixture.invalid", "wss://fixture.invalid/ws", 1)
+
     private fun send(code: Int, body: String) =
-        client(code, body).sendMessageResult("room", "hello", clientId = "temp_1")
+        client(code, body).sendMessageResult(scope(), { true }, "room", "hello", clientId = "temp_1")
 
     private fun rejected(result: ApiChatClient.SendResult): ApiChatClient.SendResult.Rejected {
         assertTrue("expected Rejected, got $result", result is ApiChatClient.SendResult.Rejected)

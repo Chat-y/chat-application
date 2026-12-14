@@ -89,14 +89,12 @@ class ScopedMediaTransportTest {
     private class Sock(val l: ApiRealtimeClient.SocketListener) : ApiRealtimeClient.Socket {
         val sent = mutableListOf<String>(); override fun send(text: String): Boolean { sent += text; return true }; override fun close() {}
     }
-    @Test fun wsFallbackOnlyOnSocketOpenedUnderExactlyTheExpectedScope() {
-        // Adapted to the effective ApiRealtimeClient: sendMessageFallback(roomId, content) takes no
-        // scope argument - the client captures socketScope at connect() and every send runs inside
-        // connectionScopeGuard + an identity recheck. The original scope-spoof calls (a caller
-        // claiming scope A or B per send) are UNEXPRESSIBLE against the real API; this test preserves
-        // the same account-switch race instead: a socket captured under A must reject sends once the
-        // current scope becomes B, and no frame may leave the stale socket. (Not identical coverage:
-        // the spoofed-scope parametrization has no real-API counterpart.)
+    @Test fun wsScopedFrameOnlyOnSocketOpenedUnderExactlyTheExpectedScope() {
+        // CHATY-002: this test used sendMessageFallback, which was deleted with no production caller. The
+        // property it guards belongs to every account-scoped frame, so it now rides sendTyping: the client
+        // captures socketScope at connect() and every send runs inside connectionScopeGuard plus an identity
+        // recheck, so a socket captured under A must reject sends once the current scope becomes B and no frame
+        // may leave the stale socket.
         var cur = scope(); val sockets = mutableListOf<Sock>()
         val sched = object : ApiRealtimeClient.Scheduler {
             override fun schedule(delayMillis: Long, run: () -> Unit): ApiRealtimeClient.Scheduler.Cancelable {
@@ -106,15 +104,15 @@ class ScopedMediaTransportTest {
         val rc = ApiRealtimeClient({ "wss://a.example/ws" }, { "tokA" },
             object : ApiRealtimeClient.SocketFactory { override fun connect(url: String, listener: ApiRealtimeClient.SocketListener): ApiRealtimeClient.Socket = Sock(listener).also { sockets += it } },
             sched, null, { cur }, { e, a -> if (e === cur) { a(); true } else false })
-        assertFalse("no socket yet", rc.sendMessageFallback("r", "hi"))
+        assertFalse("no socket yet", rc.sendTyping("r", true))
         rc.connect(); assertEquals(1, sockets.size)
-        assertTrue(rc.sendMessageFallback("r", "hi")); assertEquals(1, sockets[0].sent.size)
+        assertTrue(rc.sendTyping("r", true)); assertEquals(1, sockets[0].sent.size)
         cur = scope(user = "u2", token = "tokB", tenant = "t2", gen = 2)      // switch; old socket not yet cleaned up
-        assertFalse("socket captured under A rejects after the switch", rc.sendMessageFallback("r", "hi"))
+        assertFalse("socket captured under A rejects after the switch", rc.sendTyping("r", true))
         assertEquals("no frame leaked after the switch", 1, sockets[0].sent.size)
         // Positive control: reconnecting under the new scope sends normally (no over-blocking).
         rc.connect(); assertEquals(2, sockets.size)
-        assertTrue(rc.sendMessageFallback("r", "hi")); assertEquals(1, sockets[1].sent.size)
+        assertTrue(rc.sendTyping("r", true)); assertEquals(1, sockets[1].sent.size)
         assertEquals("stale socket still untouched", 1, sockets[0].sent.size)
     }
 }

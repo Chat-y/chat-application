@@ -3767,8 +3767,16 @@ class ApiBackendService(
                     // network drop, so it gets the message timeouts and the single connection retry.
                     transport = ScopedCallHttpTransport(expectedScope, ::withAuthScope, sendRequests,
                         TransportProfile.Message),
-                ).sendMessageResult(entry.conversationId, entry.content, clientId = entry.tempId,
-                    messageType = if (entry.message.type == MessageType.audio) "audio" else "text")
+                ).sendMessageResult(
+                    expected = expectedScope,
+                    // Same scope guard the client now enforces per request; the surrounding pre/post checks stay
+                    // because they also gate the transfer ledger's paused/failed bookkeeping.
+                    isCurrent = { authSnapshot() === expectedScope },
+                    roomId = entry.conversationId,
+                    content = entry.content,
+                    clientId = entry.tempId,
+                    messageType = if (entry.message.type == MessageType.audio) "audio" else "text",
+                )
             }
         } catch (error: Throwable) {
             if (transferId != null) ledger?.finish(transferId, com.example.chat.data.network.TransferStatus.failed)

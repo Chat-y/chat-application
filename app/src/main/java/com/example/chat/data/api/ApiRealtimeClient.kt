@@ -278,16 +278,11 @@ class ApiRealtimeClient(
         }
     }
 
-    /** Message fallback sends only on the socket still owned by this account. */
-    fun sendMessageFallback(roomId: String, content: String): Boolean {
-        val safeRoomId = ApiPathSegments.safe(roomId) ?: return false
-        val currentSocket = socket ?: return false
-        return sendScopedFrame(
-            currentSocket,
-            socketScope,
-            JSONObject().put("type", "send_message").put("room_id", safeRoomId).put("content", content),
-        )
-    }
+    // sendMessageFallback(roomId, content) was removed on 14 Dec 2026 (CHATY-002). It was the "send_message"
+    // WebSocket fallback, and it had no production caller: every send goes through ApiChatClient.sendMessageResult,
+    // which classifies the outcome for the outbox. Its tests went with it. Do not restore it as a silent retry path
+    // for a failed REST send; that would re-open the ambiguity between "the server refused this" and "try again
+    // later" that SendResult exists to remove.
 
     /** Typing indicator is account-scoped and only sent to a validated room. */
     fun sendTyping(roomId: String, isTyping: Boolean): Boolean {

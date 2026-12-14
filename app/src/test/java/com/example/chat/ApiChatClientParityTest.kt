@@ -1,5 +1,6 @@
 package com.example.chat
 
+import com.example.chat.data.api.ApiAccountScope
 import com.example.chat.data.api.ApiChatClient
 import com.example.chat.data.api.ApiHttpTransport
 import org.junit.Assert.assertEquals
@@ -24,14 +25,21 @@ class ApiChatClientParityTest {
     private fun client(t: FakeTransport, tok: String? = "tok") =
         ApiChatClient({ "http://10.0.2.2:8000" }, { "chat-application" }, { tok }, t)
 
+    /** CHATY-002: sends are account-bound, so every send test names its scope explicitly. */
+    private fun scope(token: String? = "tok") =
+        ApiAccountScope("me", token, "chat-application", "http://10.0.2.2:8000", "wss://10.0.2.2:8000/ws", 1)
+
     @Test
     fun rejectsUnsafePathIdentifiersBeforeCallingTransport() {
         val t = FakeTransport { 200 to """{"data":[]}""" }
         assertNull(client(t).listMessages("../admin"))
-        assertNull(client(t).sendMessage("room?next=/admin", "hello"))
         assertEquals(
             ApiChatClient.SendResult.Rejected(400, "Invalid conversation identifier."),
-            client(t).sendMessageResult("room#fragment", "hello", null),
+            client(t).sendMessageResult(scope(), { true }, "room?next=/admin", "hello", null),
+        )
+        assertEquals(
+            ApiChatClient.SendResult.Rejected(400, "Invalid conversation identifier."),
+            client(t).sendMessageResult(scope(), { true }, "room#fragment", "hello", null),
         )
         client(t).editMessage("room/other", "message", "edited")
         client(t).deleteMessage("room", "../message")
@@ -176,14 +184,14 @@ class ApiChatClientParityTest {
             assertEquals("application/json", call.headers["Content-Type"])
             200 to """{"data":{"uid":"m9","room_id":"r1","sender_id":"me","content":"hello there","created_at":"2026-10-25T10:01:00Z"}}"""
         }
-        val confirmed = client(t).sendMessage("r1", "hello there")
-        assertEquals("m9", confirmed!!.id)
+        val result = client(t).sendMessageResult(scope(), { true }, "r1", "hello there", null)
+        assertEquals("m9", (result as ApiChatClient.SendResult.Ok).message.id)
     }
 
     @Test
-    fun sendMessageNullOnHttpFailure() {
+    fun sendMessageOfflineOnHttpFailure() {
         val t = FakeTransport { 500 to "oops" }
-        assertNull(client(t).sendMessage("r1", "hi"))
+        assertEquals(ApiChatClient.SendResult.Offline, client(t).sendMessageResult(scope(), { true }, "r1", "hi", null))
     }
 
     @Test
@@ -232,7 +240,7 @@ class ApiChatClientParityTest {
     @Test fun queuedRetryAndRouteFallbackKeepSameClientIdentityAndPayload() {
         val t = FakeTransport { call -> if (call.url.contains("/api/v1/")) 503 to "{}" else 404 to "{}" }
         val c = client(t)
-        repeat(2) { assertEquals(ApiChatClient.SendResult.Offline, c.sendMessageResult("room", "same payload", "temp_stable-key")) }
+        repeat(2) { assertEquals(ApiChatClient.SendResult.Offline, c.sendMessageResult(scope(), { true }, "room", "same payload", "temp_stable-key")) }
         assertEquals(4, t.calls.size)
         assertEquals(1, t.calls.map { it.body }.distinct().size)
         t.calls.forEach { assertEquals("temp_stable-key", org.json.JSONObject(it.body).getString("client_id")) }
@@ -243,11 +251,11 @@ class ApiChatClientParityTest {
         // re-sent a message the server had already accepted, indefinitely and with no diagnostic.
         // The message is still unconfirmed, but now it stops and says so.
         val missingId = FakeTransport { 200 to """{"data":{"content":"hello"}}""" }
-        val missing = client(missingId).sendMessageResult("room", "hello", "temp_key")
+        val missing = client(missingId).sendMessageResult(scope(), { true }, "room", "hello", "temp_key")
         assertTrue(missing is ApiChatClient.SendResult.Rejected)
         assertEquals(200, (missing as ApiChatClient.SendResult.Rejected).code)
         val wrongRoom = FakeTransport { 200 to """{"data":{"id":"message","room_id":"other-room"}}""" }
-        val wrong = client(wrongRoom).sendMessageResult("room", "hello", "temp_key")
+        val wrong = client(wrongRoom).sendMessageResult(scope(), { true }, "room", "hello", "temp_key")
         assertTrue(wrong is ApiChatClient.SendResult.Rejected)
     }
 

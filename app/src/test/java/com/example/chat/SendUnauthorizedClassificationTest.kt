@@ -1,5 +1,6 @@
 package com.example.chat
 
+import com.example.chat.data.api.ApiAccountScope
 import com.example.chat.data.api.ApiChatClient
 import com.example.chat.data.api.ApiHttpTransport
 import org.junit.Assert.assertEquals
@@ -21,8 +22,12 @@ class SendUnauthorizedClassificationTest {
         ApiHttpTransport { _, _, _, _ -> code to body },
     )
 
+    /** CHATY-002: the send entry point is account-bound, so the scope is explicit. */
+    private fun scope(token: String? = "fixture") =
+        ApiAccountScope("me", token, "fixture", "https://fixture.invalid", "wss://fixture.invalid/ws", 1)
+
     private fun send(code: Int, body: String = "{}") =
-        client(code, body).sendMessageResult("room", "hello", clientId = "temp_1")
+        client(code, body).sendMessageResult(scope(), { true }, "room", "hello", clientId = "temp_1")
 
     @Test
     fun anExpiredCredentialIsItsOwnOutcomeNotAnOutage() {
@@ -51,7 +56,7 @@ class SendUnauthorizedClassificationTest {
         var calls = 0
         val c = ApiChatClient({ "https://fixture.invalid" }, { "fixture" }, { null },
             ApiHttpTransport { _, _, _, _ -> calls++; error("Unexpected request") })
-        assertEquals(ApiChatClient.SendResult.Offline, c.sendMessageResult("room", "hello", clientId = "temp_1"))
+        assertEquals(ApiChatClient.SendResult.Offline, c.sendMessageResult(scope(token = null), { true }, "room", "hello", clientId = "temp_1"))
         assertEquals(0, calls)
     }
 }

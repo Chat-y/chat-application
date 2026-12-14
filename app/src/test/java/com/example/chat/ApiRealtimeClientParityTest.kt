@@ -167,11 +167,13 @@ class ApiRealtimeClientParityTest {
         assertTrue(rig.socket.sent.isEmpty()) // Never replay SDP/ICE after reconnect.
     }
 
-    @Test fun rejectedMessageFallbackEvictsMatchingSocketWithoutReplayingContent() {
+    @Test fun rejectedFrameEvictsMatchingSocketWithoutReplayingContent() {
         val rig = Rig().connect()
         val rejected = rig.socket
         rejected.failSends = true
-        assertFalse(rig.client.sendMessageFallback("r1", "not-replayed"))
+        // CHATY-002: this used sendMessageFallback, deleted with no production caller. sendTyping rides the same
+        // sendScopedFrame eviction path, so the property is unchanged.
+        assertFalse(rig.client.sendTyping("r1", true))
         rig.scheduler.drain()
         assertTrue(rejected.closed)
         rig.scheduler.advanceBy(4_000)
@@ -199,7 +201,7 @@ class ApiRealtimeClientParityTest {
         val old = factory.sockets.single()
         old.failSends = true
         // Queue recovery for this owner, then switch account before it can execute.
-        assertFalse(client.sendMessageFallback("r1", "not-replayed"))
+        assertFalse(client.sendTyping("r1", true))
         current = Any()
         client.connect()
         scheduler.drain()
@@ -625,22 +627,11 @@ class ApiRealtimeClientParityTest {
         assertTrue(rig.listener.newMessages.isEmpty())
     }
 
-    // ── Send fallback + call signal ──────────────────────────────────────
-
-    @Test
-    fun sendMessageFallbackSendsExactPayload() {
-        val rig = Rig().connect()
-        assertTrue(rig.client.sendMessageFallback("r1", "hello world"))
-        val sent = org.json.JSONObject(rig.socket.sent[0])
-        assertEquals("send_message", sent.getString("type"))
-        assertEquals("r1", sent.getString("room_id"))
-        assertEquals("hello world", sent.getString("content"))
-    }
+    // ── Call signal ────────────────────────────────────────────
 
     @Test
     fun allRoomFramesRejectUnsafeIdentifiersBeforeSending() {
         val rig = Rig().connect()
-        assertFalse(rig.client.sendMessageFallback("../admin", "secret"))
         assertFalse(rig.client.sendTyping("room?next=/admin", true))
         assertFalse(rig.client.sendDelivered("room#fragment"))
         assertTrue(rig.socket.sent.isEmpty())
@@ -665,7 +656,6 @@ class ApiRealtimeClientParityTest {
         scheduler.drain()
         val oldSocket = factory.sockets.single()
         current = Any()
-        assertFalse(client.sendMessageFallback("r1", "private message"))
         assertFalse(client.sendTyping("r1", true))
         assertFalse(client.sendDelivered("r1"))
         assertFalse(client.sendCallSignal("u2", mapOf("call_id" to "private-call")))
@@ -673,16 +663,16 @@ class ApiRealtimeClientParityTest {
     }
 
     @Test
-    fun sendMessageFallbackIsNoOpWhenDisconnected() {
+    fun scopedFrameIsNoOpWhenDisconnected() {
         val rig = Rig()
-        assertFalse(rig.client.sendMessageFallback("r1", "x"))
+        assertFalse(rig.client.sendTyping("r1", true))
     }
 
     @Test
-    fun sendMessageFallbackSwallowsErrors() {
+    fun scopedFrameSwallowsErrors() {
         val rig = Rig().connect()
         rig.socket.failSends = true
-        assertFalse(rig.client.sendMessageFallback("r1", "x"))
+        assertFalse(rig.client.sendTyping("r1", true))
         assertTrue(rig.client.isConnected) // send failure alone does not tear down
     }
 
