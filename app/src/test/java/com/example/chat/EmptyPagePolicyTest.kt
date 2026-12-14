@@ -24,4 +24,27 @@ class EmptyPagePolicyTest {
         assertTrue(EmptyPagePolicy.mayApply(heldMessages = 12, consecutiveEmptyPages = 2))
         assertTrue(EmptyPagePolicy.mayApply(heldMessages = 12, consecutiveEmptyPages = 3))
     }
+
+    @Test
+    fun anEmptyPageIsRefusedWhenTheLocalHistoryWasNeverRead() {
+        // Nothing in memory, but this process has not read the room's snapshot: the room
+        // may hold rows the count cannot see, so the first empty answer is refused.
+        assertFalse(
+            EmptyPagePolicy.mayApply(heldMessages = 0, consecutiveEmptyPages = 1, localHistoryKnown = false),
+        )
+    }
+
+    @Test
+    fun aSecondConsecutiveEmptyPageAppliesEvenWhenTheLocalHistoryWasNeverRead() {
+        assertTrue(
+            EmptyPagePolicy.mayApply(heldMessages = 0, consecutiveEmptyPages = 2, localHistoryKnown = false),
+        )
+    }
+
+    @Test
+    fun aKnownEmptyRoomStillAppliesItsFirstEmptyPage() {
+        assertTrue(
+            EmptyPagePolicy.mayApply(heldMessages = 0, consecutiveEmptyPages = 1, localHistoryKnown = true),
+        )
+    }
 }

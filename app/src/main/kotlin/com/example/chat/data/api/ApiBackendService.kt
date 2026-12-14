@@ -2970,12 +2970,12 @@ class ApiBackendService(
      *  Counts consecutive empty answers so a transient one is refused and a real
      *  remote clear still lands on the next fetch. */
     private fun refuseEmptyPage(chatId: String, heldMessages: Int): Boolean {
-        if (heldMessages <= 0) {
-            emptyPageStrikes.remove(chatId)
-            return false
-        }
+        // The in-memory count is only evidence when this process has read the room's local
+        // snapshot. Before that it is zero for a room that may hold hundreds of rows, and
+        // the empty page would be applied and persisted over them.
+        val localHistoryKnown = hydratedRoomSnapshots.contains(chatId)
         val strikes = (emptyPageStrikes[chatId] ?: 0) + 1
-        if (EmptyPagePolicy.mayApply(heldMessages, strikes)) {
+        if (EmptyPagePolicy.mayApply(heldMessages, strikes, localHistoryKnown)) {
             emptyPageStrikes.remove(chatId)
             return false
         }
