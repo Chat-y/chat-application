@@ -88,6 +88,35 @@ class ChatyDimensTest {
         assertEquals(32.dp, ChatyDimens.gutter(ChatyWidthBucket.Expanded))
     }
 
+    /**
+     * The conversation row keeps its own base values (three avatar sizes, a per-template row
+     * height), so the resolver supplies the density rule rather than the number. At a density of 1
+     * the base must come back untouched, because the shipped row was measured at that density; above
+     * the seeded range the clamp must bite, because a hostile density cannot be allowed to produce
+     * an unusable row.
+     */
+    @Test fun templateGeometryKeepsItsBaseAndClampsTheDensity() {
+        val one = ChatyDimens.resolve(ChatyWidthBucket.Compact, 1f, rowDensity = 1f)
+        assertEquals(50.dp, one.rowAvatarFor(50.0))
+        assertEquals(44.dp, one.rowAvatarFor(44.0))
+        assertEquals(72.dp, one.rowHeightFor(72.0))
+
+        val dense = ChatyDimens.resolve(ChatyWidthBucket.Compact, 1f, rowDensity = 1.5f)
+        assertEquals(75.dp, dense.rowAvatarFor(50.0))
+        assertEquals(108.dp, dense.rowHeightFor(72.0))
+
+        val hostile = ChatyDimens.resolve(ChatyWidthBucket.Compact, 1f, rowDensity = 4f)
+        assertEquals(80.dp, hostile.rowAvatarFor(50.0))
+        assertEquals(115.2f, hostile.rowHeightFor(72.0).value, 0.01f)
+    }
+
+    /** The reference gap and the default gap are both available from one resolution. */
+    @Test fun resolvedRowCarriesBothAvatarGaps() {
+        val r = ChatyDimens.resolve(ChatyWidthBucket.Compact, 1f)
+        assertEquals(12.dp, r.rowAvatarGap)
+        assertEquals(8.dp, r.rowAvatarGapReference)
+    }
+
     @Test fun contentCapIsTheExistingListColumnCap() {
         assertEquals(ChatyAdaptiveLogic.LIST_COLUMN_MAX_DP.dp, ChatyDimens.contentMaxWidth())
     }

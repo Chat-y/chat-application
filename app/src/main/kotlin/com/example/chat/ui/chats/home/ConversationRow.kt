@@ -215,10 +215,17 @@ fun ConversationRow(
     }
 
     // Previous oversized geometry retained: (if (referenceRows) 48f else 50f) * effectiveDensity.toFloat()
-    val avatarSize = (if (chatList.compactDefault) ReferenceLayoutMetrics.homeChatAvatarSizeDp.toFloat()
-        else if (referenceRows) ReferenceLayoutMetrics.homeChatReferenceAvatarSizeDp.toFloat()
-        else ReferenceLayoutMetrics.homeChatTemplateAvatarSizeDp.toFloat()) * effectiveDensity.toFloat()
-    val avatarGap = if (referenceRows) ReferenceLayoutMetrics.homeChatReferenceAvatarGapDp else ReferenceLayoutMetrics.homeChatAvatarGapDp
+    // 15 Dec 2026: the row's geometry now resolves through ChatyDimens, so a tablet width bucket, a
+    // font-scale change or a user density above the seeded range all resolve in one place instead of
+    // multiplying a constant by a raw density here. The template still picks the base value; the
+    // resolver supplies the rule. At density 1 these values are identical to the ones they replace,
+    // which is why this lands without a device pass.
+    val dimens = com.example.chat.ui.kit.rememberChatyDimens(rowDensity = effectiveDensity.toFloat())
+    val avatarBaseDp = if (chatList.compactDefault) com.example.chat.ui.kit.ChatyDimens.homeChatAvatarSizeDp.toDouble()
+        else if (referenceRows) com.example.chat.ui.kit.ChatyDimens.homeChatReferenceAvatarSizeDp.toDouble()
+        else com.example.chat.ui.kit.ChatyDimens.homeChatTemplateAvatarSizeDp.toDouble()
+    val avatarSize = dimens.rowAvatarFor(avatarBaseDp).value
+    val avatarGap = if (referenceRows) dimens.rowAvatarGapReference.value else dimens.rowAvatarGap.value
     val avatarShape = if (homePrefs.avatarShape == "circle") chatList.avatarShape else homePrefs.avatarShape
     val subtitleActive = presence?.isTyping == true || presence?.isRecording == true
 
@@ -280,7 +287,7 @@ fun ConversationRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     // Previous minimum: chatList.itemHeight * effectiveDensity; padding: 10.dp each axis.
-                    .heightIn(min = (chatList.itemHeight * effectiveDensity).dp)
+                    .heightIn(min = dimens.rowHeightFor(chatList.itemHeight))
                     .padding(horizontal = ReferenceLayoutMetrics.homeChatRowHorizontalPaddingDp.dp,
                         vertical = if (chatList.compactDefault) ReferenceLayoutMetrics.homeChatRowVerticalPaddingDp.dp else ReferenceLayoutMetrics.homeChatTemplateVerticalPaddingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,

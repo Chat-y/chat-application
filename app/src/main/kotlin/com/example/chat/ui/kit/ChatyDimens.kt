@@ -150,7 +150,28 @@ object ChatyDimens {
         val rowAvatarGap: Dp,
         val gutter: Dp,
         val contentMaxWidth: Dp,
-    )
+        /** Gap between the row avatar and its text when the reference row is active (8 dp). */
+        val rowAvatarGapReference: Dp,
+        /** The row density this geometry was resolved for, already clamped to 0.8-1.6. */
+        val rowDensity: Float,
+    ) {
+
+        /**
+         * Row geometry for a template's own base value.
+         *
+         * The conversation row carries three seeded avatar sizes (44, 48, 50) and a per-template row
+         * height, so the resolver cannot choose one for it. It supplies the rule instead: the same
+         * 0.8-1.6 density clamp the seeded values use, applied to whatever base the template holds.
+         * At a density of 1 the base comes back unchanged, which is why the row looks identical on
+         * the reference phone and why this could be wired without a device pass.
+         */
+        fun rowAvatarFor(baseDp: Double): Dp = scaled(baseDp)
+
+        fun rowHeightFor(baseDp: Double): Dp = scaled(baseDp)
+
+        private fun scaled(baseDp: Double): Dp =
+            (baseDp * rowDensity.coerceIn(0.8f, 1.6f)).toFloat().dp
+    }
 
     /**
      * Identity block height. Compact windows use the compact identity, wider windows the reference
@@ -197,6 +218,8 @@ object ChatyDimens {
         rowAvatarGap = homeChatAvatarGapDp.dp,
         gutter = gutter(bucket),
         contentMaxWidth = contentMaxWidth(),
+        rowAvatarGapReference = homeChatReferenceAvatarGapDp.dp,
+        rowDensity = rowDensity.coerceIn(0.8f, 1.6f),
     )
 }
 
