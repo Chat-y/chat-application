@@ -60,21 +60,30 @@ import com.example.chat.ui.theme.LocalThemeConfig
  * UNCOMPILED (Compose).
  */
 
+/**
+ * The one switch drawing in the app: 52 x 30 dp track, 22 dp thumb, a check when on and a bar when
+ * off. [durationMs] exists because the settings layer animates this at the motion token's fast
+ * duration while the older call sites use 200 ms; passing the number keeps both timings exactly as
+ * they were while the drawing lives in one place. [modifier] is applied before the fixed size, so a
+ * caller can attach a gesture or a semantic owner without duplicating the shape.
+ */
 @Composable
 fun GbCustomSwitch(
     value: Boolean,
     onChanged: (Boolean) -> Unit,
     activeColor: Color? = null,
     interactive: Boolean = true,
+    modifier: Modifier = Modifier,
+    durationMs: Int = 200,
 ) {
     val colors = LocalAppColors.current
     val config = LocalThemeConfig.current
     val view = androidx.compose.ui.platform.LocalView.current
     val active = activeColor ?: Color(config.accentColor)
-    val track by animateColorAsState(if (value) active else colors.foregroundSecondary.copy(alpha = 0.22f), tween(200), label = "gbTrack")
-    val thumbOffset by animateDpAsState(if (value) 22.dp else 0.dp, tween(200), label = "gbThumb")
+    val track by animateColorAsState(if (value) active else colors.foregroundSecondary.copy(alpha = 0.22f), tween(durationMs), label = "gbTrack")
+    val thumbOffset by animateDpAsState(if (value) 22.dp else 0.dp, tween(durationMs), label = "gbThumb")
     Box(
-        Modifier.size(width = 52.dp, height = 30.dp)
+        modifier.size(width = 52.dp, height = 30.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(track)
             // Audit A-04 (non-text): computed 3:1 control outline, not a hand-picked 0.7 alpha.
