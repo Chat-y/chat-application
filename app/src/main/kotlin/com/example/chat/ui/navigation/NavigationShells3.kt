@@ -5,6 +5,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import com.example.chat.core.templates.NavigationTemplate
+import com.example.chat.ui.kit.navigation.ChatyBottomNavigation
+import com.example.chat.ui.kit.navigation.ChatyDockSpec
+import com.example.chat.ui.kit.navigation.ChatyNavIndicator
+import com.example.chat.ui.kit.navigation.ChatyNavItem
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -428,7 +432,27 @@ internal fun BottomShell(
     content: @Composable () -> Unit,
     /** R2-25 placement pass-through: see PresetNavigationShell.leftHandedCompose. */
     leftHandedCompose: Boolean = false,
+    /**
+     * The destinations the dock shows, in order, selected by id. Null keeps every existing dock
+     * style exactly as it was: only a caller that passes a dock list gets the measured dock.
+     */
+    dockIds: List<String>? = null,
+    /** Dock tap, by destination id. Never an index: the dock is a subset of the pages. */
+    onDockSelect: ((String) -> Unit)? = null,
 ) {
+    if (dockIds != null && onDockSelect != null) {
+        ChatyMeasuredDock(
+            colors = colors,
+            dockIds = dockIds,
+            pages = navItemIds,
+            selectedIndex = selectedIndex,
+            onSelect = onDockSelect,
+            leftHandedCompose = leftHandedCompose,
+            fab = fab,
+            content = content,
+        )
+        return
+    }
     val accent = colors.primary
     val sideMargin = when (styleName) {
         "Floating Pill" -> 16f
@@ -969,5 +993,69 @@ internal fun MoreDestinationsSheet(
             }
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+/**
+ * The measured dock: four equal cells, an icon over a 12 sp label, a solid active mark, and a
+ * visible hairline on top. Edge to edge, no radius, no elevation, which the forensics list as
+ * correct rather than as a defect. Selection arrives and leaves by destination id.
+ *
+ * The 64 dp here is the label row. The navigation inset below it belongs to the host, which is
+ * why this draws no inset padding of its own: the same rule the dock it replaces followed.
+ */
+@androidx.compose.runtime.Composable
+private fun ChatyMeasuredDock(
+    colors: ChatyColors,
+    dockIds: List<String>,
+    pages: List<String>,
+    selectedIndex: Int,
+    onSelect: (String) -> Unit,
+    leftHandedCompose: Boolean,
+    fab: @androidx.compose.runtime.Composable () -> Unit,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
+    val dockHeight = ChatyDockSpec.LABEL_ROW_DP.dp
+    val selectedId = NavigationDock.selectedIdFor(selectedIndex, pages, dockIds)
+    val items = dockIds.map { id ->
+        ChatyNavItem(
+            id = id,
+            label = NavigationCatalog.labelFor(id),
+            icon = com.example.chat.ui.icons.chatyIconIdForNavDestination(id)
+                ?: com.example.chat.ui.icons.ChatyIconId.more,
+        )
+    }
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Box(Modifier.fillMaxSize().padding(bottom = dockHeight)) { content() }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(colors.surface),
+        ) {
+            // A visible hairline, not the near-invisible one the forensics flag (D7).
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+            ChatyBottomNavigation(
+                items = items,
+                selectedId = selectedId,
+                onSelect = { onSelect(it.id) },
+                modifier = Modifier.fillMaxWidth(),
+                indicator = ChatyNavIndicator.Underline,
+                dockHeight = dockHeight,
+                containerColor = colors.surface,
+                showBorder = false,
+            )
+        }
+        Box(
+            Modifier
+                .align(if (leftHandedCompose) Alignment.BottomStart else Alignment.BottomEnd)
+                .padding(bottom = dockHeight + 16.dp)
+                .then(
+                    if (leftHandedCompose) Modifier
+                        .windowInsetsPadding(WindowInsets.safeGestures.only(WindowInsetsSides.Horizontal))
+                        .padding(start = 16.dp)
+                    else Modifier.padding(end = 16.dp),
+                ),
+        ) { fab() }
     }
 }

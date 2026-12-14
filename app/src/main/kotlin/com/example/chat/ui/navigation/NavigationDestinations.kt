@@ -40,6 +40,7 @@ object NavigationCatalog {
         ChatyNavigationDestinationIds.calls -> "Calls"
         ChatyNavigationDestinationIds.settings -> "Settings"
         ChatyNavigationDestinationIds.desktop -> "Desktop"
+        ChatyNavigationDestinationIds.community -> "Communities"
         else -> id
     }
 

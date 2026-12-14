@@ -141,7 +141,13 @@ fun MainNavigationShell(
         hideTasks = prefs.hideTasks,
         hideUpdates = prefs.hideUpdates,
     )
-    val allDestinationIds = NavigationCatalog.resolveOrdered(catalogIds, template)
+    // The dock shows four destinations; the pager may hold more (Groups, Tasks, Settings,
+    // Desktop) and may hold fewer when a flag hides one. Every dock destination is guaranteed a
+    // page here so a dock tap always has somewhere to land, and the catalogue order still
+    // decides where that page sits.
+    val allDestinationIds = NavigationDock.ensurePresent(
+        NavigationCatalog.resolveOrdered(catalogIds, template),
+    )
     // Every enabled destination is visible. Templates still choose ordering/style,
     // but must not put destinations behind a More item.
     val primaryIds = allDestinationIds
@@ -476,6 +482,11 @@ fun MainNavigationShell(
                         colors = colors,
                         template = template,
                         styleName = prefs.bottomBarStyle,
+                        dockIds = NavigationDock.destinationIds,
+                        onDockSelect = { dockId ->
+                            val page = NavigationDock.pageIndexFor(dockId, allDestinationIds)
+                            if (page >= 0) selectRootDestination(page, dockId)
+                        },
                         navItemIds = navItemIds,
                         selectedIndex = bottomNavSelectedIndex,
                         primaryCount = primaryIds.size,

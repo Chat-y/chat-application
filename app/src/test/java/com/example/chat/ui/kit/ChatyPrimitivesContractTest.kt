@@ -45,10 +45,12 @@ class ChatyPrimitivesContractTest {
         "ui/kit/ChatyTimestampLabel.kt",
         "ui/kit/ChatyPreviewText.kt",
         "ui/kit/ChatySearchField.kt",
+        "ui/kit/ChatyEmptyState.kt",
         "ui/kit/navigation/ChatyToolbar.kt",
         "ui/kit/navigation/ChatyExpandableHeader.kt",
         "ui/kit/navigation/ChatyHeaderSpec.kt",
         "ui/kit/navigation/ChatyBottomNavigation.kt",
+        "ui/kit/navigation/ChatyDockSpec.kt",
         "ui/kit/navigation/ChatyPageContainer.kt",
         "ui/kit/navigation/ChatyFloatingAction.kt",
         "ui/settings/ChatySettingsGroup.kt",
@@ -65,6 +67,23 @@ class ChatyPrimitivesContractTest {
             assertFalse("$path imports a Material3 surface", text.contains("androidx.compose.material3"))
             assertFalse("$path imports Material icons", text.contains("androidx.compose.material.icons"))
         }
+    }
+
+    /**
+     * The dock's three corrections must stay corrections. A label-only dock, a dotted active
+     * mark and a badge under the legibility floor are the reference's defects, not its design.
+     */
+    @Test fun theDockKeepsItsMeasuredGeometryAndItsThreeCorrections() {
+        val spec = source("ui/kit/navigation/ChatyDockSpec.kt")
+        assertTrue(spec.contains("LABEL_ROW_DP: Double = 64.0"))
+        assertTrue(spec.contains("NAV_INSET_DP: Double = 24.0"))
+        assertTrue(spec.contains("CELLS: Int = 4"))
+        assertTrue(spec.contains("LABEL_SP: Double = 12.0"))
+        assertTrue(spec.contains("BADGE_MIN_DP: Double = 16.0"))
+        val dock = source("ui/kit/navigation/ChatyBottomNavigation.kt")
+        // Every number the dock draws comes from the spec, not from a second table.
+        assertTrue(dock.contains("ChatyDockSpec."))
+        assertTrue(dock.contains("ChatyIcon("))
     }
 
     @Test fun theTextPrimitiveIsFoundationBasicText() {

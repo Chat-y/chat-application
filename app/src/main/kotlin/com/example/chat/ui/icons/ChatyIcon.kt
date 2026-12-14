@@ -201,5 +201,6 @@ fun chatyIconIdForNavDestination(destinationId: String): ChatyIconId? = when (de
     "settings" -> ChatyIconId.settings
     "groups" -> ChatyIconId.groups
     "desktop" -> ChatyIconId.desktop
+    "community" -> ChatyIconId.community
     else -> null
 }
