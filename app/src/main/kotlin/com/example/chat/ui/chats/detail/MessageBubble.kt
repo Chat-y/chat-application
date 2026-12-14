@@ -1,5 +1,6 @@
 package com.example.chat.ui.chats.detail
 
+import com.example.chat.core.theme.ContrastRules
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -315,10 +316,14 @@ fun ChatMessageBubble(
     } else {
         colorOverrides?.leftChatBubbleTextColor ?: theme.incomingTextColor
     }
+    // Audit A-04: a fixed 0.65 alpha dropped the timestamp below 4.5:1 on both bubble
+    // fills. readableBlend raises it only as far as the bubble it sits on requires.
     val timestampColor = if (isMe) {
-        colorOverrides?.rightBubbleTimeColor ?: argbWithAlpha(textColor, 0.65)
+        colorOverrides?.rightBubbleTimeColor
+            ?: ContrastRules.readableBlend(textColor, bubbleBg, ContrastRules.TEXT_TARGET)
     } else {
-        colorOverrides?.leftBubbleTimeColor ?: argbWithAlpha(textColor, 0.65)
+        colorOverrides?.leftBubbleTimeColor
+            ?: ContrastRules.readableBlend(textColor, bubbleBg, ContrastRules.TEXT_TARGET)
     }
     val rawTextSize = colorOverrides?.messageTextSize ?: 15.0
     val messageTextSize = rawTextSize.coerceIn(10.0, 30.0)

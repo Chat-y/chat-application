@@ -1,8 +1,8 @@
 package com.example.chat.ui.core.theme
 
+import com.example.chat.core.theme.SemanticPalette
 import androidx.compose.ui.graphics.Color
 import com.example.chat.core.theme.ThemeConfig
-import com.example.chat.core.theme.argbWithAlpha
 
 /** Shared semantic color resolver, exact port of theme_config.dart's
  *  AppColors construction (accent -> accentColor, foreground ->
@@ -19,7 +19,8 @@ class ChatyColors(theme: ThemeConfig) {
     val onPrimary = Color(theme.onAccentColor)
     val foreground = Color(theme.primaryTextColor)
     val foregroundSecondary = Color(theme.secondaryTextColor)
-    val foregroundTertiary = Color(argbWithAlpha(theme.secondaryTextColor, 0.65))
+    /** Audit A-04: resolved through the shared palette, not a fixed 0.65 alpha. */
+    val foregroundTertiary = Color(SemanticPalette(theme).foregroundTertiary)
     val border = if (theme.isDark) Color(0xFF27272A) else Color(0xFFE4E4E7)
     val borderSubtle = if (theme.isDark) Color(0xFF18181B) else Color(0xFFF4F4F5)
     val divider = if (theme.isDark) Color(0xFF27272A) else Color(0xFFE5E7EB)

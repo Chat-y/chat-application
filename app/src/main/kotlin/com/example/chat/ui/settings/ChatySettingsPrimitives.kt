@@ -324,7 +324,9 @@ fun ChatySettingsTile(
                 }
             }
             if (subtitle != null) {
-                Text(subtitle, color = colors.foregroundSecondary.copy(alpha = 0.7f), fontSize = 12.5.sp)
+                // Audit A-04: 0.7 alpha of secondary reached 3.05:1 on Chaty Light. The
+                // contrast-safe tertiary role replaces the fixed alpha.
+                Text(subtitle, color = colors.foregroundTertiary, fontSize = 12.5.sp)
             }
             (errorMessage ?: statusText)?.let {
                 Text(it, color = if (errorMessage != null) colors.error else colors.foregroundSecondary,
@@ -431,7 +433,8 @@ fun ChatySliderTile(
         }
         if (subtitle != null) {
             Spacer(Modifier.height(4.dp))
-            Text(subtitle, color = colors.foregroundSecondary.copy(alpha = 0.7f), fontSize = 12.sp)
+            // Audit A-04: same pair as above, second tile variant.
+            Text(subtitle, color = colors.foregroundTertiary, fontSize = 12.sp)
         }
         Spacer(Modifier.height(4.dp))
         ChatySlider(value, onChanged, min, max, divisions)
