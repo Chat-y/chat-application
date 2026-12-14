@@ -77,7 +77,8 @@ fun GbCustomSwitch(
         Modifier.size(width = 52.dp, height = 30.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(track)
-            .border(1.2.dp, if (value) active else colors.foregroundSecondary.copy(alpha = 0.7f), RoundedCornerShape(15.dp))
+            // Audit A-04 (non-text): computed 3:1 control outline, not a hand-picked 0.7 alpha.
+            .border(1.2.dp, if (value) active else colors.inputBorder, RoundedCornerShape(15.dp))
             .then(if (interactive) Modifier.clickable { ChatyHapticsPort.selection(view); onChanged(!value) } else Modifier)
             .padding(3.dp),
     ) {

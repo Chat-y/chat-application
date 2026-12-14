@@ -1,5 +1,6 @@
 package com.example.chat.ui.auth
 
+import com.example.chat.ui.theme.LocalAppColors
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 
@@ -406,9 +407,10 @@ fun RegisterOrganizationScreen(
 }
 
 @Composable
-private fun PrefixIcon(theme: ThemeConfig, icon: @Composable (Color) -> Unit) {
+private fun PrefixIcon(@Suppress("UNUSED_PARAMETER") theme: ThemeConfig, icon: @Composable (Color) -> Unit) {
     val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    icon(Color(argbWithAlpha(theme.secondaryTextColor, 0.7)))
+    // Audit A-04 (non-text): the field prefix glyph is a control affordance, not decoration.
+    icon(LocalAppColors.current.inputBorder)
 }
 
 @Composable

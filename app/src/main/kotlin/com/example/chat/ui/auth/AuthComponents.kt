@@ -273,7 +273,8 @@ fun AuthSecondaryButton(text: String, theme: ThemeConfig, onClick: () -> Unit) {
         shape = ChatyUiTokens.cardShape,
         border = androidx.compose.foundation.BorderStroke(
             ChatyUiTokens.space1_5,
-            c(argbWithAlpha(theme.secondaryTextColor, 0.65)),
+            // Audit A-04 (non-text): a button outline is a control boundary; use the 3:1 role.
+            colors.inputBorder,
         ),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = c(theme.primaryTextColor)),
     ) {

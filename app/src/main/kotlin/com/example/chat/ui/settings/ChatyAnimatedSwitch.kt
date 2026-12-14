@@ -82,7 +82,9 @@ fun ChatyAnimatedSwitch(
             .size(width = 52.dp, height = 30.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(track)
-            .border(1.2.dp, if (value) activeColor else colors.foregroundSecondary.copy(alpha = 0.7f), RoundedCornerShape(15.dp))
+            // Audit A-04 (non-text): the off outline is a control boundary, so it uses the
+            // computed 3:1 role instead of a hand-picked 0.7 alpha.
+            .border(1.2.dp, if (value) activeColor else colors.inputBorder, RoundedCornerShape(15.dp))
             .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})
             .padding(3.dp),
     ) {

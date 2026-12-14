@@ -1,5 +1,6 @@
 package com.example.chat.ui.auth
 
+import com.example.chat.ui.theme.LocalAppColors
 import com.example.chat.ui.core.components.auth.ChatyUiTokens
 
 import com.example.chat.ui.core.components.auth.PhoneNumberEntry
@@ -482,7 +483,8 @@ fun RegisterScreen(
 //                                )
                                 com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.organization, Icons.Rounded.Apartment,
                                     contentDescription = null,
-                                    tint = Color(argbWithAlpha(theme.secondaryTextColor, 0.7)),
+                                    // Audit A-04 (non-text): control affordance, computed 3:1 role.
+                                    tint = LocalAppColors.current.inputBorder,
                                     modifier = Modifier.size(ChatyUiTokens.space20),
                                 )
                             },

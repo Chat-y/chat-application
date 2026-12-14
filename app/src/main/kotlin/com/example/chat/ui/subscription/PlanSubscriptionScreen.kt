@@ -1,5 +1,6 @@
 package com.example.chat.ui.subscription
 
+import com.example.chat.ui.theme.LocalAppColors
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -632,7 +633,8 @@ fun PlanSubscriptionScreen(
 //                        )
                         com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.layersOff, Icons.Rounded.LayersClear,
                             contentDescription = null,
-                            tint = Color(argbWithAlpha(theme.secondaryTextColor, 0.7)),
+                            // Audit A-04 (non-text): empty-state glyph, computed 3:1 role.
+                            tint = LocalAppColors.current.inputBorder,
                             modifier = Modifier.size(44.dp),
                         )
                         Spacer(Modifier.height(12.dp))

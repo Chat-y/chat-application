@@ -19,7 +19,8 @@ fun chatySwitchColors(
     val c = LocalAppColors.current
     val offThumb = c.foregroundSecondary
     val offTrack = c.foregroundSecondary.copy(alpha = 0.22f)
-    val offBorder = c.foregroundSecondary.copy(alpha = 0.7f)
+    // Audit A-04 (non-text): computed 3:1 control outline, not a hand-picked 0.7 alpha.
+    val offBorder = c.inputBorder
     return SwitchDefaults.colors(
         checkedThumbColor = checkedThumbColor, checkedTrackColor = checkedTrackColor, checkedBorderColor = Color.Transparent,
         uncheckedThumbColor = offThumb, uncheckedTrackColor = offTrack, uncheckedBorderColor = offBorder,
