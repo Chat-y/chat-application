@@ -825,6 +825,34 @@ private fun ChatDetailHostContent(
         clearTyping = { api.sendTyping(conversation.id, false, messageAccountScope) },
         secureChannel = { !secureChannelResolved || secureChannel },
     )
+    // P-01 (performance audit): the composer persisted a draft on every keystroke: three
+    // synchronous EncryptedSharedPreferences commits, four decrypt/parse passes, a full
+    // conversation-summary rebuild, a chat-list invalidation and a draft RPC per character.
+    // This gate writes once per typing pause instead. It is created per conversation and
+    // holds the account scope captured here, so it can never persist a draft into another
+    // conversation or another account's store; that risk is why a shared buffer inside the
+    // API service was rejected (PerfIntegrationSourceContractTest
+    // .unsafeSharedDraftDebounceIsNotInActiveSource).
+    val draftGate = androidx.compose.runtime.remember(conversation.id, messageAccountScope) {
+        // Captured once, at creation: this lambda outlives the composition when the final
+        // flush runs from onDispose, and it must never read a newer account's scope then.
+        val captured = messageAccountScope
+        // Process scope, not the composition scope: onDispose runs while the composition
+        // scope is being cancelled, so a flush launched there could be cancelled before it
+        // writes. setDraft is safe off the UI thread (it updates memory under its lock and
+        // posts listener notifications to the main thread), and a draft written a moment
+        // after the screen closes is exactly the behaviour a draft needs.
+        com.example.chat.ui.chats.detail.DraftPersistGate(com.example.chat.ServiceLocator.appScope) { text ->
+            api.withAuthScope(captured) { api.setDraft(conversation.id, text) }
+            if (api.authSnapshot() === captured) {
+                repo.setDraft(conversation.id, text)
+            }
+        }
+    }
+    // A draft typed and never sent still has to survive the screen being left.
+    androidx.compose.runtime.DisposableEffect(draftGate) {
+        onDispose { draftGate.writeLatest() }
+    }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     androidx.compose.runtime.key(mediaStamp, conversation.id) {
     ChatDetailScreen(
@@ -963,15 +991,9 @@ private fun ChatDetailHostContent(
         },
         liveTransfers = liveTransferItems,
         onProbeConnection = { try { ServiceLocator.connectionHealth.probeConnection() } catch (caughtFailure: Exception) { if (caughtFailure is kotlinx.coroutines.CancellationException) throw caughtFailure;} },
-        onDraftChanged = { text ->
-            val captured = messageAccountScope
-            api.withAuthScope(captured) { api.setDraft(conversation.id, text) }
-            scope.launch {
-                if (api.authSnapshot() === captured) {
-                    try { repo.setDraft(conversation.id, text) } catch (caughtFailure: Exception) { if (caughtFailure is kotlinx.coroutines.CancellationException) throw caughtFailure;}
-                }
-            }
-        },
+        // P-01: debounced through the gate above, one write per typing pause instead of
+        // one per character.
+        onDraftChanged = draftGate::submit,
         onTypingChanged = { typing ->
             val allowed = privacy.typingIndicators && !prefs.home.ghostMode && !gbB("yo_want_ghostmode", false)
             // A privacy change emits only a best-effort stop, never a final positive heartbeat.

@@ -1880,13 +1880,26 @@ class ApiBackendService(
 
     fun setDraft(conversationId: String, draft: String) {
         val key = currentAccountKey() ?: return
-        multiAccount.saveDraft(key, conversationId, draft)
         synchronized(chatLock) {
             val idx = _conversations.indexOfFirst { it.id == conversationId }
             if (idx != -1) _conversations[idx] = _conversations[idx].copy(draftText = draft)
         }
-        persistAccountConversationSnapshot()
         notifyChatListeners()
+        // P-01 (performance audit): the draft map, the recent-conversation summaries and the
+        // account registry are three synchronous EncryptedSharedPreferences commits, and the
+        // summary rebuild walks every conversation. They used to run on the caller's thread,
+        // which is the UI thread on every keystroke. They now run once per caller-side typing
+        // pause, off the UI thread, and only while the account that owned the draft is still
+        // active, so a switch can never write a draft into the wrong store. The in-memory
+        // draft above stays synchronous, so the composer and the chat list read it at once.
+        chatScope.launch(Dispatchers.IO) {
+            if (currentAccountKey() != key) return@launch
+            multiAccount.saveDraft(key, conversationId, draft)
+            if (currentAccountKey() != key) return@launch
+            runCatching { persistAccountConversationSnapshot() }.onFailure {
+                android.util.Log.w("ChatyDraft", "draft summary persist failed: ${it.javaClass.simpleName}")
+            }
+        }
     }
     val users: List<UserProfile> get() = synchronized(chatLock) { _users.toList() }
     /** Short owner+cache snapshot only; signaling callers need no UI thread and no IO. */
