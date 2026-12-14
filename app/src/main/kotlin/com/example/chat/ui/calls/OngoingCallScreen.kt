@@ -1011,34 +1011,33 @@ private fun IosSupportedAudioControls(session: ChatyCallSession, ready: Boolean,
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { action ->
                         if (action == null) Spacer(Modifier.weight(1f)) else {
-                            Column(Modifier.weight(1f).semantics {
-                                contentDescription = action.label
-                                role = Role.Button
-                                stateDescription = if (action.label == "Mute") {
-                                    if (session.isMuted) "Muted" else "Microphone on"
-                                } else if (action.label == "Speaker") {
-                                    if (session.audioRoute == AudioRouteType.speaker) "Speaker on" else "Speaker off"
-                                } else ""
-                                // Emulator hierarchy (run 41851643303) showed this labelled
-                                // summary node split from the IconButton click node, so no
-                                // node carried label + click together and the control was not
-                                // actionable by its label. Carry the action on the labelled
-                                // node itself; IconButton keeps pointer visuals.
-                                if (action.enabled) {
-                                    onClick(label = action.label) { action.onClick(); true }
-                                } else disabled()
-                            }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Audit A-11: the name, the state and the click now live on the
+                            // IconButton below. The old labelled summary node sat beside the
+                            // IconButton's own click node, so TalkBack stopped twice per control.
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 val isEnd = action.label == "End"
                                 IconButton(onClick = action.onClick, enabled = action.enabled,
                                     modifier = Modifier.size(60.dp).clip(CircleShape).background(
-                                        if (isEnd) colors.error else if (action.active) colors.accent else colors.foreground.copy(alpha = 0.10f))) {
+                                        if (isEnd) colors.error else if (action.active) colors.accent else colors.foreground.copy(alpha = 0.10f))
+                                        // Audit A-11: one node carries the name, the state and the click.
+                                        .semantics {
+                                            contentDescription = action.label
+                                            stateDescription = when (action.label) {
+                                                "Mute" -> if (session.isMuted) "Muted" else "Microphone on"
+                                                "Speaker" -> if (session.audioRoute == AudioRouteType.speaker) "Speaker on" else "Speaker off"
+                                                else -> ""
+                                            }
+                                        }) {
                                     Icon(action.icon, null, tint = if (isEnd) colors.onError else if (action.active) colors.onAccent else
                                         colors.foreground.copy(alpha = if (action.enabled) 1f else 0.4f), modifier = Modifier.size(26.dp))
                                 }
                                 Spacer(Modifier.height(6.dp))
 // Previous implementation retained:                                 Text(action.label, color = colors.foreground, fontSize = 12.sp,
+                                // The button above already announces this label; keep the visible
+                                // caption out of the accessibility tree so it is not read twice.
                                 Text(action.label, color = colors.foreground, style = com.example.chat.ui.calls.callTypographyRoles(androidx.compose.material3.MaterialTheme.typography).control,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.clearAndSetSemantics { })
                             }
                         }
                     }
