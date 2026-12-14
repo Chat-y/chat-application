@@ -1,6 +1,5 @@
 package com.example.chat.ui.chats.detail
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,11 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import com.example.chat.core.theme.ThemeConfig
+import com.example.chat.ui.core.system.SampledBitmapDecoder
 import com.example.chat.ui.theme.ChatyAsyncImage
 import java.io.File
 import kotlin.math.floor
@@ -50,6 +53,14 @@ fun ChatWallpaper(
     avatarUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    // CHATY-012: a wallpaper is drawn at most screen-sized and cropped, so the decode is bounded
+    // to the screen's long edge instead of the photo's. SampledBitmapDecoder keeps the sampled
+    // edge at or above the target, so the crop loses nothing, and an image already smaller than
+    // the screen decodes at sample 1 exactly as it did before.
+    val screenLongEdgePx = with(LocalDensity.current) {
+        maxOf(LocalConfiguration.current.screenWidthDp, LocalConfiguration.current.screenHeightDp)
+            .dp.roundToPx()
+    }
     val gradientColors = listOf(
         Color(theme.surfaceColor),
         Color(theme.backgroundColor),
@@ -83,9 +94,10 @@ fun ChatWallpaper(
             )
             return
         }
-        val fileBitmap = remember(avatarUrl) {
+        val fileBitmap = remember(avatarUrl, screenLongEdgePx) {
             if (File(avatarUrl).exists()) {
-                BitmapFactory.decodeFile(avatarUrl)?.asImageBitmap()
+                SampledBitmapDecoder.decode({ File(avatarUrl).inputStream() }, screenLongEdgePx)
+                    ?.asImageBitmap()
             } else {
                 null
             }
@@ -109,10 +121,11 @@ fun ChatWallpaper(
         )
         "Gradient" -> gradientBox()
         "Image" -> {
-            val bitmap = remember(imagePath) {
+            val bitmap = remember(imagePath, screenLongEdgePx) {
                 val path = imagePath
                 if (!path.isNullOrEmpty() && File(path).exists()) {
-                    BitmapFactory.decodeFile(path)?.asImageBitmap()
+                    SampledBitmapDecoder.decode({ File(path).inputStream() }, screenLongEdgePx)
+                        ?.asImageBitmap()
                 } else {
                     null
                 }
