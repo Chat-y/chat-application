@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.example.chat.core.theme.ThemeConfig
+import com.example.chat.core.theme.SemanticPalette
 import com.example.chat.core.theme.ThemePresets
 import com.example.chat.core.theme.argbWithAlpha
 
@@ -20,6 +21,9 @@ private fun c(argb: Long): Color = Color(argb)
  *  (lib/ui/core/theme/theme_config.dart lines ~272-318). */
 class AppColors(config: ThemeConfig) {
     private val isDark = config.isDark
+    /** Contrast-safe derived roles. See [SemanticPalette]: a fixed alpha cannot be compliant across
+     *  23 presets and any user-made theme, so the de-emphasised and status roles resolve here. */
+    val semantic = SemanticPalette(config)
     val primary = c(config.accentColor)
     val onPrimary = c(config.onAccentColor)
     val secondary = c(argbWithAlpha(config.accentColor, 0.8))
@@ -36,12 +40,13 @@ class AppColors(config: ThemeConfig) {
     val onSurfaceElevated = c(config.primaryTextColor)
     val foreground = c(config.primaryTextColor)
     val foregroundSecondary = c(config.secondaryTextColor)
-    val foregroundTertiary = c(argbWithAlpha(config.secondaryTextColor, 0.65))
+    val foregroundTertiary = c(semantic.foregroundTertiary)
     val border = c(if (isDark) 0xFF27272AL else 0xFFE4E4E7L)
     val borderSubtle = c(if (isDark) 0xFF18181BL else 0xFFF4F4F5L)
     val divider = c(if (isDark) 0xFF27272AL else 0xFFE5E7EBL)
     val input = c(config.surfaceColor)
-    val inputBorder = c(if (isDark) 0xFF27272AL else 0xFFE4E4E7L)
+    /** Control outline, resolved to 3:1. The plain [border] stays decorative. */
+    val inputBorder = c(semantic.controlBorder)
     val inputFill = c(if (isDark) 0xFF18181BL else 0xFFF4F4F5L)
     val disabled = c(if (isDark) 0xFF27272AL else 0xFFE4E4E7L)
     val disabledForeground = c(if (isDark) 0xFF52525BL else 0xFFA1A1AAL)
@@ -49,11 +54,17 @@ class AppColors(config: ThemeConfig) {
     val onSelected = c(config.onAccentColor)
     val hover = c(argbWithAlpha(config.accentColor, 0.08))
     val pressed = c(argbWithAlpha(config.accentColor, 0.16))
-    val success = c(config.successColor)
+    /** Success as text on a card, moved the smallest distance that clears 4.5:1. */
+    val success = c(semantic.successText)
+    /** The exact brand success, for fills and tints where contrast is not the constraint. */
+    val successFill = c(config.successColor)
     val onSuccess = Color.White
     val warning = c(0xFFF59E0BL)
     val onWarning = Color.Black
-    val error = c(config.dangerColor)
+    /** Danger as text on a card, moved the smallest distance that clears 4.5:1. */
+    val error = c(semantic.dangerText)
+    /** The exact brand danger, for fills and tints where contrast is not the constraint. */
+    val dangerFill = c(config.dangerColor)
     val onError = Color.White
     val info = c(config.linkColor)
     val onInfo = Color.White
@@ -66,6 +77,7 @@ class AppColors(config: ThemeConfig) {
 /** Port of the ChatColors extension (theme_config.dart lines ~320-340). */
 class ChatColors(config: ThemeConfig) {
     private val isDark = config.isDark
+    private val semantic = SemanticPalette(config)
     val incomingBubble = c(config.incomingBubbleColor)
     val incomingText = c(config.incomingTextColor)
     val outgoingBubble = c(config.outgoingBubbleColor)
@@ -74,8 +86,8 @@ class ChatColors(config: ThemeConfig) {
     val replyBorder = c(config.accentColor)
     val composerSurface = c(config.surfaceColor)
     val composerBorder = c(if (isDark) 0xFF27272AL else 0xFFE4E4E7L)
-    val messageMetadata = c(argbWithAlpha(config.secondaryTextColor, 0.7))
-    val deliveryTick = c(argbWithAlpha(config.secondaryTextColor, 0.8))
+    val messageMetadata = c(semantic.messageMetadata)
+    val deliveryTick = c(semantic.deliveryTick)
     val readTick = when (config.tickStyle) {
         "Neon" -> c(0xFF39FF14L)
         "iOS Style" -> c(0xFF34C759L)
