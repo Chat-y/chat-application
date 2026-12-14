@@ -621,7 +621,8 @@ private fun EmailCodeLoginForm(
                     theme, onRegister, onRegisterOrganization, !loading)
                 // ChatyAuthLink(authCopy("Create account"), theme, onRegister, !loading)
                 // ChatyAuthLink(authCopy("Create a workspace"), theme, onRegisterOrganization, !loading)
-                if (demoLogin != null) {
+                // Debug builds only: a release build renders no synthetic-session entry.
+                if (com.example.chat.BuildConfig.DEBUG && demoLogin != null) {
                     TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), enabled = !loading, onClick = {
                         loading = true
                         scope.launch {

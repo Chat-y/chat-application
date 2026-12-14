@@ -680,6 +680,15 @@ fun AppRoot() {
                 confirmButton={androidx.compose.material3.TextButton(onClick={authLinkNotice=null}) {androidx.compose.material3.Text("OK")}})
         }
         val loginScreen: @Composable () -> Unit = {
+            // Offline demo entry: debug builds only. A release build ships no path to a
+            // synthetic local session (audit: debug tooling in a release build). The
+            // release-build emulator smoke test that logs in through this needs a
+            // different route once a release build exists.
+            val demoLoginEntry: (suspend () -> String)? = if (com.example.chat.BuildConfig.DEBUG) {
+                { ServiceLocator.apiBackend.loginDemo().id }
+            } else {
+                null
+            }
             if (v2Flow != null) com.example.chat.ui.auth.v2.AuthV2Host(v2Flow,false,v2Workspace,
                 onBack={route=AuthRoute.Welcome},onSignedIn={ServiceLocator.appLock.onSignedIn();afterAuthentication()},onWorkspace={v2Workspace=it},active=route==AuthRoute.Login,onUseExistingForms={useLegacyAuth=true})
             else LoginScreen(
@@ -721,9 +730,9 @@ fun AppRoot() {
                     val user = ServiceLocator.apiBackend.login(identifier, password, tenant, isDefaultTenant)
                     user.id
                 },
-                // Offline demo entry (user-requested keep-demo): the card stays hidden
-                // unless wired here; loginDemo owns all fail-closed real-credential guards.
-                demoLogin = { ServiceLocator.apiBackend.loginDemo().id },
+                // Wired only in debug builds; loginDemo owns all fail-closed
+                // real-credential guards, and this keeps it unreachable in release.
+                demoLogin = demoLoginEntry,
             )
         }
         val registerScreen: @Composable () -> Unit = {
