@@ -27,7 +27,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.chat.domain.models.MessageAttachment
 import kotlinx.coroutines.ensureActive
@@ -211,36 +211,59 @@ internal fun MediaAttachmentPreview(
             video && thumbnail != null -> Image(thumbnail!!.asImageBitmap(), attachment.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             video || (url == null && ownedSource?.consumerModel() == null) -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             !sticker && binding == null && remoteImage != null && remoteImage !== chatyRemoteImage && url != null -> url?.let { remoteImage(it, Modifier.fillMaxSize(), attachment.name) }
-            else -> SubcomposeAsyncImage(
-                imageLoader = if (sticker && !motionDisabled) StickerImageLoader.get(context) else coil.Coil.imageLoader(context),
-                model = ImageRequest.Builder(context).data(ownedSource?.consumerModel() ?: url)
-                    // P-04: the memory cache used to be disabled here as well as the disk cache, so
-                    // every tile re-fetched and re-decoded each time it scrolled back into view.
-                    .memoryCachePolicy(
-                        if (cacheableInMemory) coil.request.CachePolicy.ENABLED else coil.request.CachePolicy.DISABLED
-                    )
-                    .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                    .crossfade(true).build(),
-                contentDescription = attachment.name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = if (sticker) ContentScale.Fit else ContentScale.Crop,
-                onSuccess = { state ->
-                    val image = state.result.drawable
-                    // Previous: only updated this tile's ratio, leaving album parents forced square.
-                    if (currentDecodeGeneration === decodeGeneration &&
-                        (binding == null || binding.currentSession() == binding.session) &&
-                        image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
-                        ratio = (image.intrinsicWidth.toFloat() / image.intrinsicHeight).coerceIn(0.65f, 1.8f)
-                        // Retired account/session results must not resize a replacement album.
-                        if (!video && !sticker && (binding == null || binding.currentSession() == binding.session))
-                            aspectRatioNow?.invoke(ratio)
-                    }
-                },
-                loading = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) } },
-                error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            else -> {
+                // P-12 (performance audit): SubcomposeAsyncImage measures its loading and error
+                // slots with a SubcomposeLayout, so every media row re-measures through
+                // subcomposition while the list flings, which a 144 Hz frame budget cannot pay for.
+                // The same three appearances are drawn here from plain state: an ordinary
+                // AsyncImage plus two conditional overlays. What a user sees is unchanged: the
+                // same spinner, the same broken-image line, the same crossfade, and the same
+                // aspect-ratio hand-off to album parents.
+                val imageState = remember(attachment.id, attachment.url, binding?.session) {
+                    mutableStateOf<coil.compose.AsyncImagePainter.State>(coil.compose.AsyncImagePainter.State.Empty)
+                }
+                AsyncImage(
+                    imageLoader = if (sticker && !motionDisabled) StickerImageLoader.get(context) else coil.Coil.imageLoader(context),
+                    model = ImageRequest.Builder(context).data(ownedSource?.consumerModel() ?: url)
+                        // P-04: the memory cache used to be disabled here as well as the disk cache, so
+                        // every tile re-fetched and re-decoded each time it scrolled back into view.
+                        .memoryCachePolicy(
+                            if (cacheableInMemory) coil.request.CachePolicy.ENABLED else coil.request.CachePolicy.DISABLED
+                        )
+                        .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                        .crossfade(true).build(),
+                    contentDescription = attachment.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = if (sticker) ContentScale.Fit else ContentScale.Crop,
+                    onState = { state ->
+                        imageState.value = state
+                        if (state is coil.compose.AsyncImagePainter.State.Success) {
+                            val image = state.result.drawable
+                            // Previous: only updated this tile's ratio, leaving album parents forced square.
+                            if (currentDecodeGeneration === decodeGeneration &&
+                                (binding == null || binding.currentSession() == binding.session) &&
+                                image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
+                                ratio = (image.intrinsicWidth.toFloat() / image.intrinsicHeight).coerceIn(0.65f, 1.8f)
+                                // Retired account/session results must not resize a replacement album.
+                                if (!video && !sticker && (binding == null || binding.currentSession() == binding.session))
+                                    aspectRatioNow?.invoke(ratio)
+                            }
+                        }
+                    },
+                )
+                when (imageState.value) {
+                    is coil.compose.AsyncImagePainter.State.Loading ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
+                    is coil.compose.AsyncImagePainter.State.Error ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
 //Icon(Icons.Rounded.BrokenImage, "Preview unavailable. Tap to open")
-                com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.mediaError, Icons.Rounded.BrokenImage, "Preview unavailable. Tap to open") } },
-            )
+                            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.mediaError, Icons.Rounded.BrokenImage, "Preview unavailable. Tap to open")
+                        }
+                    else -> Unit
+                }
+            }
         }
         if (video) FilledIconButton(onClick = { open() }, modifier = Modifier.align(Alignment.Center)) {
             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.playArrow, semanticLabel = "Play video")
