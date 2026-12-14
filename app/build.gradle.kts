@@ -1,7 +1,9 @@
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
+import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.zip.GZIPInputStream
 
@@ -243,11 +245,11 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
             "Release signing identity is a throwaway: the keystore password is the placeholder the old CI fallback used. " +
                 "Set CHATY_KEYSTORE_B64 / CHATY_KEYSTORE_PASSWORD to the real Chaty release keystore and its password."
         }
-        var keyStore: java.security.KeyStore? = null
+        var keyStore: KeyStore? = null
         var lastError: Throwable? = null
         for (type in listOf("PKCS12", "JKS")) {
             try {
-                val candidate = java.security.KeyStore.getInstance(type)
+                val candidate = KeyStore.getInstance(type)
                 chatyKeystoreFile.inputStream().use { candidate.load(it, chatyKeystorePassword.toCharArray()) }
                 keyStore = candidate
                 break
@@ -263,7 +265,7 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
             "Release signing identity wrong: ${chatyKeystoreFile.path} has no '$chatyKeyAlias' alias " +
                 "(aliases: ${store.aliases().toList().joinToString()})."
         }
-        val certificate = store.getCertificate(chatyKeyAlias) as? java.security.cert.X509Certificate
+        val certificate = store.getCertificate(chatyKeyAlias) as? X509Certificate
             ?: throw GradleException(
                 "Release signing identity wrong: alias '$chatyKeyAlias' in ${chatyKeystoreFile.path} is not an X.509 certificate."
             )
