@@ -1199,7 +1199,11 @@ class ApiBackendService(
             conversationsDirty = true
             val incoming = ApiChatClient(
                 baseUrl = { owner.baseUrl }, tenantId = { owner.tenantId }, token = { owner.token },
-                transport = ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests),
+                // Message plane: the push wake reads conversations and rooms. It is still
+                // bounded by the caller's 12 s wake budget, but it must not abandon the
+                // fetch at the call plane's 3 s read timeout first.
+                transport = ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests,
+                    TransportProfile.Message),
             )
             val loaded = conversationsSyncMutex.withLock {
                 authSnapshot() === owner && loadConversationsForScope(owner, incoming)
@@ -2209,7 +2213,9 @@ class ApiBackendService(
         if (expected.userId.isNullOrBlank() || expected.token.isNullOrBlank()) return CheckedMessagesOutcome.AUTHENTICATION_REQUIRED
         val reader = ApiChatClient(
             baseUrl = { expected.baseUrl }, tenantId = { expected.tenantId }, token = { expected.token },
-            transport = ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests),
+            // Message plane: this is a message read, not call signalling.
+            transport = ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests,
+                TransportProfile.Message),
         )
         val result = withContext(Dispatchers.IO) { reader.readMessagesChecked(chatId) }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2898,7 +2904,9 @@ class ApiBackendService(
         var merged = false
         val sender = ScopedMessageSender(
             current = ::authSnapshot, guarded = ::withAuthScope,
-            transportFor = { ScopedCallHttpTransport(it, ::withAuthScope, sendRequests) },
+            // Message plane: a send must outlive a slow handshake, not the call plane's 3 s read.
+            transportFor = { ScopedCallHttpTransport(it, ::withAuthScope, sendRequests,
+                TransportProfile.Message) },
             merge = { confirmed ->
                 merged = true
                 synchronized(chatLock) {
@@ -3530,7 +3538,10 @@ class ApiBackendService(
                 if (authSnapshot() !== expectedScope) ApiChatClient.SendResult.Offline
                 else ApiChatClient(
                     baseUrl = { expectedScope.baseUrl }, tenantId = { expectedScope.tenantId }, token = { expectedScope.token },
-                    transport = ScopedCallHttpTransport(expectedScope, ::withAuthScope, sendRequests),
+                    // Message plane: the outbox retry is the path a queued message takes after a
+                    // network drop, so it gets the message timeouts and the single connection retry.
+                    transport = ScopedCallHttpTransport(expectedScope, ::withAuthScope, sendRequests,
+                        TransportProfile.Message),
                 ).sendMessageResult(entry.conversationId, entry.content, clientId = entry.tempId,
                     messageType = if (entry.message.type == MessageType.audio) "audio" else "text")
             }
