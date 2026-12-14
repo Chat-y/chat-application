@@ -302,11 +302,14 @@ fun ChatMessageBubble(
     }
     val isVisualMedia = message.attachment?.type in setOf("image", "video")
     val mediaInset = with(LocalDensity.current) { 1f.toDp() }
+    // Audit CHATY-085: read once, in composable scope. A CompositionLocal read inside the remember
+    // lambda below is not a composable call site, and the compiler rejects it there.
+    val appColors = LocalAppColors.current
     val bubbleBg = if (isMe) {
         // Audit CHATY-085: under the high-contrast switch the outgoing fill and its text resolve
         // together, so the text can reach 7:1 on a preset whose accent fill sits mid-luminance.
         // With the switch off this is the configured colour, unchanged.
-        colorOverrides?.rightBubbleColor ?: LocalAppColors.current.semantic.outgoingBubbleFill
+        colorOverrides?.rightBubbleColor ?: appColors.semantic.outgoingBubbleFill
     } else {
         val incoming = colorOverrides?.leftBubbleColor ?: theme.incomingBubbleColor
         // Keep the selected hue, but make white-on-white presets visibly filled.
@@ -320,9 +323,7 @@ fun ChatMessageBubble(
         // so the high-contrast switch never raised it. Resolved against the fill it is drawn on,
         // because a chat can override the outgoing bubble colour.
         colorOverrides?.rightChatBubbleTextColor
-            ?: remember(LocalAppColors.current, bubbleBg) {
-                LocalAppColors.current.semantic.outgoingText(bubbleBg)
-            }
+            ?: remember(appColors, bubbleBg) { appColors.semantic.outgoingText(bubbleBg) }
     } else {
         colorOverrides?.leftChatBubbleTextColor ?: theme.incomingTextColor
     }
