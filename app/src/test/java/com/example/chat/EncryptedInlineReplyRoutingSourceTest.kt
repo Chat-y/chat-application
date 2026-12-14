@@ -12,8 +12,18 @@ class EncryptedInlineReplyRoutingSourceTest {
     }
     @Test fun notificationUsesInjectedOwnerAndStableNonceInsteadOfRegularOnlySend() {
         val source = source("src/main/java/com/example/chat/notifications/ChatyNotificationCoordinator.kt")
-        assertTrue(source.contains("if (replySender(account, id, text, replyNonce))"))
-        assertTrue(source.contains("if (!registry.isCurrent(replyNonce, e)) return"))
+        // 14 Dec 2026: the send runs on the scope the pre-send token refresh returns, which is still an
+        // injected owner and never the ambient snapshot, and it is wrapped so a throw becomes a visible
+        // failure instead of silence. The in-flight nonce re-check is skipped only for a route restored
+        // from the persisted store, which restoreAction has already matched to the live account.
+        assertTrue(source.contains("val owner = runCatching { api.ensureFreshToken(account) }.getOrNull() ?: account"))
+        assertTrue(source.contains("replySender(owner, id, text, replyNonce)"))
+        assertTrue(source.contains("val sent = try {"))
+        assertTrue(source.contains("if (!restored && !registry.isCurrent(replyNonce, e)) return"))
+        // A refreshed owner may differ by generation only, never by account identity.
+        assertTrue(source.contains("owner.userId != account.userId || owner.tenantId != account.tenantId"))
+        // A restored route is admitted only for the account it was minted for.
+        assertTrue(source.contains("if (accountKeyOf(owner) != parts[1]) return null"))
     }
     @Test fun secureBranchKeepsExactOwnerAndNonceAndHasNoRestCatchFallback() {
         val source = source("src/main/kotlin/com/example/chat/ServiceLocator.kt")

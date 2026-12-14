@@ -97,14 +97,19 @@ class ChatyNotificationLaneTest {
         assertTrue(sink.active.isEmpty())
     }
 
-    @Test fun callbackReminderOrphanReconcilesAndDoesNotUseMissedClear() {
+    @Test fun callbackReminderOrphanIsAdoptedAndMissedClearNeverTouchesIt() {
         val owner = scope(); cur = owner
         lane.postCallbackReminder(owner, "request"); ex.drain()
         lane.clearMissedCalls(owner); ex.drain()
-        assertTrue("cr:${owner.generation}:request" in sink.active)
+        assertTrue("clearMissedCalls must never retire a callback reminder", "cr:${owner.generation}:request" in sink.active)
         val orphan = "cr:999:orphan"
         sink.active += orphan
         lane.reconcileOnStart(); ex.drain()
+        // 14 Dec 2026: reminders are adopted like messages, not cancelled on a restart.
+        assertTrue(orphan in sink.active)
+        assertTrue("cr:${owner.generation}:request" in sink.active)
+        // ...and an adopted reminder is still retired by the next auth transition: 999 is not the live generation.
+        lane.cleanupNonCurrent(); ex.drain()
         assertFalse(orphan in sink.active)
         assertTrue("cr:${owner.generation}:request" in sink.active)
     }
@@ -275,11 +280,15 @@ class ChatyNotificationLaneTest {
         assertEquals(setOf(lane.callTag(a, "k2")), sink.active)
     }
 
-    @Test fun reconcileOnStart_cancels_orphans_and_keeps_lane_owned_tags() {
+    @Test fun reconcileOnStart_adopts_orphaned_message_tags_and_cancels_only_dead_call_rings() {
         val a = scope(); cur = a; post(a); ex.drain()
         sink.active += "m:1:old"; sink.active += "c:1:oldcall"; sink.active += "foreign:x"
         lane.reconcileOnStart(); ex.drain()
-        assertFalse("m:1:old" in sink.active); assertFalse("c:1:oldcall" in sink.active)
+        // 14 Dec 2026: a message alert outlives the process that posted it (the tap and the inline reply
+        // carry their own routing), so reconcile adopts it instead of wiping the shade on every restart.
+        assertTrue("m:1:old" in sink.active)
+        // An incoming-call ring belongs to the process that started it, so that one is still cancelled.
+        assertFalse("c:1:oldcall" in sink.active)
         assertTrue("foreign:x" in sink.active); assertTrue(lane.messageTag(a, "c1") in sink.active)
     }
 
@@ -297,17 +306,22 @@ class ChatyNotificationLaneTest {
         assertFalse(sink.log.any { it.endsWith(":late") })
     }
 
-    @Test fun orphan_cancel_failure_is_retained_with_exact_tag_and_kind_and_retried_next_drain() {
+    @Test fun adopted_message_orphans_are_never_cancelled_and_a_failed_call_orphan_cancel_is_retained_and_retried() {
         val a = scope(); cur = a // generation of a equals the number in the orphan tag below on purpose
         val msgOrphan = "m:${a.generation}:old"; val callOrphan = "c:${a.generation}:oldcall"
         sink.active += msgOrphan; sink.active += callOrphan
-        sink.failOrphan = msgOrphan
+        sink.failOrphan = callOrphan
+        sink.kinds.clear()
         lane.reconcileOnStart(); ex.drain()
-        assertTrue(msgOrphan in sink.active); assertFalse(callOrphan in sink.active)
+        // 14 Dec 2026: a message tag is adopted, so no cancel is attempted for it at all.
+        assertEquals(listOf("call:$callOrphan"), sink.kinds)
+        assertTrue(msgOrphan in sink.active)
+        assertTrue("a failed call-ring cancel stays retained", callOrphan in sink.active)
         sink.kinds.clear(); sink.failOrphan = null
         lane.cleanupNonCurrent(); ex.drain() // next drain retries ONCE, even though its generation equals the current one
-        assertEquals(listOf("msg:$msgOrphan"), sink.kinds)
-        assertFalse(msgOrphan in sink.active)
+        assertEquals(listOf("call:$callOrphan"), sink.kinds)
+        assertFalse(callOrphan in sink.active)
+        assertTrue(msgOrphan in sink.active)
         sink.kinds.clear(); lane.cleanupNonCurrent(); ex.drain(); assertTrue(sink.kinds.isEmpty())
     }
 
@@ -344,7 +358,13 @@ class ChatyNotificationLaneTest {
         val a = scope(); cur = a
         sink.active += "foreign:x"; sink.active += "m:notanumber:y"
         lane.reconcileOnStart(); ex.drain()
-        assertTrue("foreign:x" in sink.active); assertFalse("m:notanumber:y" in sink.active) // m: prefix is ours
+        assertTrue("foreign:x" in sink.active)
+        // 14 Dec 2026: an ours-prefixed message tag is adopted even when its generation does not parse, so
+        // reconcile never cancels it. It is still retired by the next auth transition.
+        assertTrue("m:notanumber:y" in sink.active)
+        lane.cleanupNonCurrent(); ex.drain()
+        assertFalse("m:notanumber:y" in sink.active)
+        assertTrue("foreign:x" in sink.active)
     }
 
     @Test fun throwing_scope_supplier_does_not_wedge_cleanup_or_later_ops() {
