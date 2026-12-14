@@ -4,10 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -40,6 +38,13 @@ object ListEntranceAnimations {
  *    its current progress.
  *  - Honors the system animator scale (reduced motion): scale 0 renders settled.
  *  - "Standard" or unknown styles return the modifier unchanged.
+ *
+ * P-05 (performance audit): the animated value is read only inside the
+ * [graphicsLayer] blocks, never during composition. A graphicsLayer block runs in the
+ * draw phase and its snapshot reads invalidate that layer alone, so an arrival costs no
+ * recomposition per frame. The previous shape read `progress.value` into a local and used
+ * it both as a parameter and inside the blocks, which recomposed the whole row on every
+ * frame of the 420 ms animation, for every row on screen at the time.
  */
 @Composable
 fun Modifier.listEntrance(style: String, key: Any): Modifier {
@@ -47,59 +52,66 @@ fun Modifier.listEntrance(style: String, key: Any): Modifier {
     // Observe accessibility changes while the list stays mounted, not only its initial value.
     if (com.example.chat.ui.kit.rememberChatyReduceMotion()) return this
     val progress = remember(key) { Animatable(0f) }
-    val arrived = remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) {
         progress.animateTo(1f, tween(durationMillis = 420))
-        arrived.value = true
     }
-    val p = if (arrived.value) 1f else progress.value
     return when (style) {
-        "Fade" -> this.alpha(p)
+        "Fade" -> this.graphicsLayer { alpha = progress.value }
         "Grow" -> this.graphicsLayer {
+            val p = progress.value
             val s = 0.5f + 0.5f * p
             scaleX = s; scaleY = s; alpha = p
         }
         "Cards" -> this.graphicsLayer {
+            val p = progress.value
             translationX = (1f - p) * 260f
             rotationZ = (1f - p) * 6f
             alpha = p
         }
         "Curl" -> this.graphicsLayer {
+            val p = progress.value
             transformOrigin = TransformOrigin(0.5f, 0f)
             rotationX = -90f * (1f - p)
             alpha = p
         }
         "Wave" -> this.graphicsLayer {
+            val p = progress.value
             translationY = (1f - p) * 120f
             rotationZ = (1f - p) * 4f
             alpha = p
         }
         "Flip" -> this.graphicsLayer {
+            val p = progress.value
             transformOrigin = TransformOrigin(0.5f, 0.5f)
             cameraDistance = 16f
             rotationY = -90f * (1f - p)
             alpha = p
         }
         "Fly" -> this.graphicsLayer {
+            val p = progress.value
             translationX = -(1f - p) * size.width
             alpha = p
         }
         "Reverse Fly" -> this.graphicsLayer {
+            val p = progress.value
             translationX = (1f - p) * size.width
             alpha = p
         }
         "Helix" -> this.graphicsLayer {
+            val p = progress.value
             rotationZ = 360f * (1f - p)
             val s = 0.3f + 0.7f * p
             scaleX = s; scaleY = s
             alpha = p
         }
         "Fan" -> this.graphicsLayer {
+            val p = progress.value
             transformOrigin = TransformOrigin(0.5f, 1f)
             rotationZ = -45f * (1f - p)
             alpha = p
         }
         "Tilt" -> this.graphicsLayer {
+            val p = progress.value
             transformOrigin = TransformOrigin(0.5f, 0.5f)
             rotationX = 30f * (1f - p)
             val s = 0.7f + 0.3f * p
@@ -107,16 +119,19 @@ fun Modifier.listEntrance(style: String, key: Any): Modifier {
             alpha = p
         }
         "Zipper" -> this.graphicsLayer {
+            val p = progress.value
             translationY = (1f - p) * size.height
             alpha = p
         }
         "Twirl" -> this.graphicsLayer {
+            val p = progress.value
             rotationZ = 720f * (1f - p)
             val s = p
             scaleX = s; scaleY = s
             alpha = p
         }
         "Slide In" -> this.graphicsLayer {
+            val p = progress.value
             translationY = (1f - p) * size.height
             alpha = 0.3f + 0.7f * p
         }
