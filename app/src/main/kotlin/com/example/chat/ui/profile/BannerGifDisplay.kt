@@ -21,10 +21,7 @@ internal fun BannerGifDisplay(url: String, allowed: () -> Boolean, onError: () -
         scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
     } }
     DisposableEffect(url, image) {
-        val loader = coil.ImageLoader.Builder(context.applicationContext)
-            .components { add(coil.decode.GifDecoder.Factory(enforceMinimumFrameDelay = true)) }
-            .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
-            .diskCachePolicy(coil.request.CachePolicy.DISABLED).build()
+        val loader = bannerGifLoader(context.applicationContext)
         var loadJob: kotlinx.coroutines.Job? = null
         var request: coil.request.Disposable? = null
         var animation: android.graphics.drawable.Animatable? = null
@@ -79,9 +76,10 @@ internal fun BannerGifDisplay(url: String, allowed: () -> Boolean, onError: () -
             guard.close()
             // Synchronous stop prevents a frame running while serialized reservation cleanup waits.
             try { stop() } finally {
-                try { loader.shutdown() } finally {
-                    scope.launch(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main.immediate) { guard.dispose() }
-                }
+                // CHATY-013: nothing to shut down. The loader is shared by every banner, so a
+                // shutdown here would take it out from under the next one. Its caches are
+                // disabled, so nothing accumulates in its place.
+                scope.launch(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main.immediate) { guard.dispose() }
             }
         }
     }
@@ -125,3 +123,22 @@ private suspend fun fetchGif(url: String): ByteArray = kotlinx.coroutines.suspen
         }
     })
 }
+
+/**
+ * CHATY-013: one Coil loader for every banner, built on first use. It used to be constructed
+ * inside the DisposableEffect, so a banner built a fresh loader, with its own dispatcher and
+ * thread pool, every time that effect restarted, and shut it down on the way out. The two
+ * policies that made it special are unchanged: the animated GIF decoder with the minimum frame
+ * delay, and both caches disabled.
+ */
+@Volatile private var sharedBannerGifLoader: coil.ImageLoader? = null
+
+private fun bannerGifLoader(appContext: android.content.Context): coil.ImageLoader =
+    sharedBannerGifLoader ?: synchronized(bannerGifLoaderLock) {
+        sharedBannerGifLoader ?: coil.ImageLoader.Builder(appContext)
+            .components { add(coil.decode.GifDecoder.Factory(enforceMinimumFrameDelay = true)) }
+            .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+            .diskCachePolicy(coil.request.CachePolicy.DISABLED).build().also { sharedBannerGifLoader = it }
+    }
+
+private val bannerGifLoaderLock = Any()
