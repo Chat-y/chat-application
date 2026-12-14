@@ -5,6 +5,7 @@ import com.example.chat.domain.models.Conversation
 import com.example.chat.domain.models.UserProfile
 import com.example.chat.domain.models.PresenceState
 import java.time.Instant
+import com.example.chat.data.network.NetworkDiagnostics
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -363,8 +364,7 @@ class ApiChatClient(
                     "PUT", "${base()}/api/v1/chat/rooms/$roomPath/messages/$messagePath", authHeaders(json = true), payload,
                 )
             }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("editMessage", error) }
     }
 
     /** deleteMessage: DELETE /chat/rooms/<id>/messages/<msgId> (+ fallback). */
@@ -381,8 +381,7 @@ class ApiChatClient(
                     "DELETE", "${base()}/api/v1/chat/rooms/$roomPath/messages/$messagePath", authHeaders(), null,
                 )
             }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("deleteMessage", error) }
     }
 
     /** clearConversationMessages: DELETE /chat/rooms/<id>/messages (+ fallback). */
@@ -419,8 +418,7 @@ class ApiChatClient(
                     "DELETE", "${base()}/api/v1/chat/rooms/$roomPath/messages", authHeaders(), null,
                 )
             }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("clearMessages", error) }
     }
 
     */
@@ -597,8 +595,7 @@ class ApiChatClient(
             if (response.first == 404) {
                 transport.execute("DELETE", "${base()}/api/v1/app-users/$userPath", authHeaders(), null)
             }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("deleteUser", error) }
     }
 
     /** deleteConversation: DELETE /chat/rooms/<id> (+ fallback); errors
@@ -611,8 +608,7 @@ class ApiChatClient(
             if (response.first == 404) {
                 transport.execute("DELETE", "${base()}/api/v1/chat/rooms/$roomPath", authHeaders(), null)
             }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("deleteRoom", error) }
     }
 
     /** loadUsers: GET /chat/users[?search=] with /api/v1 fallback; on network

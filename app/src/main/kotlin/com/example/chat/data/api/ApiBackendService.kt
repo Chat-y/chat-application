@@ -8,6 +8,7 @@ import android.content.Context
 import com.example.chat.data.demo.DemoMode
 import com.example.chat.data.demo.DemoSampleData
 import com.example.chat.data.messaging.SnapshotCacheStore
+import com.example.chat.data.network.NetworkDiagnostics
 import com.example.chat.domain.models.ChatMessage
 import com.example.chat.domain.models.ChatTask
 import com.example.chat.domain.models.Conversation
@@ -467,8 +468,7 @@ class ApiBackendService(
                 val jwt = ApiAuthClient({ "" }, { "" }, ApiHttpTransport { _, _, _, _ -> 0 to "" })
                     .decodeJwt(session.token!!)
                 uid = (if (jwt.has("uid")) jwt.get("uid") else jwt.optString("sub")).toString()
-            } catch (_: Exception) {
-            }
+            } catch (error: Exception) { NetworkDiagnostics.failure("resolveWebSocketUrl.jwt", error) }
         }
         if (uid.isEmpty()) return null
         val resolved = ApiRealtimeClient.resolveWebSocketUrl(
@@ -1037,7 +1037,7 @@ class ApiBackendService(
         if (expected.token.isNullOrBlank() || chatId.isBlank()) return
         var hadUnread = false
         if (!withAuthScope(expected) {
-            try { onConversationRead(chatId) } catch (_: Exception) {}
+            try { onConversationRead(chatId) } catch (error: Exception) { NetworkDiagnostics.failure("markConversationRead.notification", error) }
             synchronized(chatLock) {
                 val idx = _conversations.indexOfFirst { it.id == chatId }
                 if (idx != -1 && _conversations[idx].unreadCount > 0) {
@@ -1285,7 +1285,7 @@ class ApiBackendService(
     fun onNetworkRegained() {
         realtime.reconnectNow()
         chatScope.launch { flushOutbox() } // send what was typed while offline
-        try { retryFcmTokenHook?.invoke() } catch (_: Exception) {}
+        try { retryFcmTokenHook?.invoke() } catch (error: Exception) { NetworkDiagnostics.failure("onNetworkRegained.fcmToken", error) }
     }
 
     /** Invalidates local media copies for deleted/removed messages. Set by the locator BEFORE initialize(). */
@@ -1332,7 +1332,11 @@ class ApiBackendService(
         if (refs.isNotEmpty()) runCatching { onAttachmentsGone(refs) }
     }
 
-    private val chatCoroutineExceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> }
+    // Every fire-and-forget launch in this scope reports through one sink instead of
+    // vanishing. Cancellation is filtered inside the sink.
+    private val chatCoroutineExceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, failure ->
+        NetworkDiagnostics.failure("chatScope", failure)
+    }
 
     @Volatile private var _chatScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + chatCoroutineExceptionHandler)
     private val chatScope: CoroutineScope get() = _chatScope
@@ -1376,7 +1380,7 @@ class ApiBackendService(
         listeners.toList().forEach { l ->
             try { l() }
             catch (c: kotlinx.coroutines.CancellationException) { throw c }
-            catch (_: Exception) { /* isolated: later listeners still run */ }
+            catch (error: Exception) { /* isolated: later listeners still run */ NetworkDiagnostics.failure("chatListeners", error) }
         }
     }
 
@@ -1834,8 +1838,7 @@ class ApiBackendService(
                         markConversationRead(roomId, readOwner)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                    }
+                    } catch (error: Exception) { NetworkDiagnostics.failure("setSplitActiveConversations.load", error) }
                 }
             }
         }
@@ -1987,7 +1990,7 @@ class ApiBackendService(
     private fun saveLocalState(kind: String, value: org.json.JSONObject) = synchronized(localStateLock) {
         val key = localStateKey(kind)
         localStateCache[key] = value
-        try { prefs.edit().putString(key, value.toString()).apply() } catch (_: Exception) {}
+        try { prefs.edit().putString(key, value.toString()).apply() } catch (error: Exception) { NetworkDiagnostics.failure("saveLocalState", error) }
     }
 
     /** field: pinned | muted | archived. */
@@ -2065,8 +2068,7 @@ class ApiBackendService(
                 _users.clear()
             }
             DemoMode.active = false
-            try { session.signOut() } catch (_: Exception) {
-            }
+            try { session.signOut() } catch (error: Exception) { NetworkDiagnostics.failure("loginDemo.signOut", error) }
             throw e
         }
         notifyChatListeners()
@@ -2688,8 +2690,7 @@ class ApiBackendService(
                     markConversationRead(conversationId, readOwner)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                }
+                } catch (error: Exception) { NetworkDiagnostics.failure("setActiveConversation.load", error) }
             }
         }
     }
@@ -2743,8 +2744,7 @@ class ApiBackendService(
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                    }
+                    } catch (error: Exception) { NetworkDiagnostics.failure("backgroundSync.tick", error) }
                 }
             } finally {
                 if (activeSyncJob === job) syncRunning = false
@@ -3749,7 +3749,7 @@ class ApiBackendService(
         // Queue is already durable. Scheduler failure must not erase it or claim the message was rejected.
         try { MessageOutboxRetryWorker.schedule(appContext, hash) }
         catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (_: Exception) { /* Existing foreground reconnect/switch paths still retry the saved queue. */ }
+        catch (error: Exception) { /* Existing foreground reconnect/switch paths still retry the saved queue. */ NetworkDiagnostics.failure("scheduleOutboxRecovery", error) }
     }
 
     /** Drain different conversations independently, FIFO within each one. */
@@ -4013,8 +4013,7 @@ class ApiBackendService(
             ) {
                 DemoMode.active = true
             }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("initialize.demoRestore", error) }
         session.restore()
         // Losslessly migrate legacy single-account installs into the encrypted multi-account registry
         // without clearing the legacy store or logging the user out.
@@ -4049,8 +4048,7 @@ class ApiBackendService(
         // Dart initialize(): restore _currentOrg from the persisted org payload.
         try {
             prefs.getString("api_hub_org", null)?.let { currentOrg = ApiChatClient.deepMap(org.json.JSONObject(it)) }
-        } catch (_: Exception) {
-        }
+        } catch (error: Exception) { NetworkDiagnostics.failure("initialize.orgPayload", error) }
         // Dart initialize(): after session restore, fire the chat-plane loads.
         if (session.isAuthenticated) {
             if (isDemoSession) {
@@ -4075,8 +4073,7 @@ class ApiBackendService(
                 chatScope.launch { loadUsers() }
                 chatScope.launch { loadTasks() }
                 // Dart _syncFcmToken() (api_backend_service.dart:119).
-                try { syncFcmTokenHook?.invoke() } catch (_: Exception) {
-                }
+                try { syncFcmTokenHook?.invoke() } catch (error: Exception) { NetworkDiagnostics.failure("initialize.fcmToken", error) }
             }
         }
         } catch (t: Throwable) {
@@ -4107,12 +4104,9 @@ class ApiBackendService(
         val storedStrictDemo = DemoMode.isDemoRestSession(storedToken, storedUser)
         val memoryIsDemo = DemoMode.isDemoUser(session.currentUser?.id) || session.token == DemoMode.TOKEN
         when {
-            memoryIsDemo && storedStrictDemo -> try { session.signOut() } catch (_: Exception) {
-            }
-            memoryIsDemo -> try { session.clearInMemoryOnly() } catch (_: Exception) {
-            }
-            storedStrictDemo -> try { sessionStore.clear() } catch (_: Exception) {
-            }
+            memoryIsDemo && storedStrictDemo -> try { session.signOut() } catch (error: Exception) { NetworkDiagnostics.failure("purgeDemoResidue.signOut", error) }
+            memoryIsDemo -> try { session.clearInMemoryOnly() } catch (error: Exception) { NetworkDiagnostics.failure("purgeDemoResidue.clearMemory", error) }
+            storedStrictDemo -> try { sessionStore.clear() } catch (error: Exception) { NetworkDiagnostics.failure("purgeDemoResidue.clearStore", error) }
         }
         DemoMode.active = false
         synchronized(chatLock) {
@@ -4199,8 +4193,7 @@ class ApiBackendService(
         }
         chatScope.launch { loadUsers() }
         chatScope.launch { loadTasks() }
-        try { syncFcmTokenHook?.invoke() } catch (_: Exception) {
-        }
+        try { syncFcmTokenHook?.invoke() } catch (error: Exception) { NetworkDiagnostics.failure("afterAuthAdopted.fcmToken", error) }
     }
 
     /**
@@ -4352,8 +4345,7 @@ class ApiBackendService(
                 for ((k, v) in orgMap) orgJson.put(k, v)
                 prefs.edit().putString("api_hub_org", orgJson.toString()).apply()
                 currentOrg = orgMap
-            } catch (_: Exception) {
-            }
+            } catch (error: Exception) { NetworkDiagnostics.failure("updateProfile.orgPrefs", error) }
         }
         Triple(result.user, orgId, resolvedOrgName)
     } }
@@ -4515,8 +4507,7 @@ class ApiBackendService(
         val activeKey = currentAccountKey()
         val oldHash = currentAccountHash()
         // Dart signOut: FirebaseNotificationService.unregisterOnLogout first.
-        try { unregisterFcmHook?.invoke() } catch (_: Exception) {
-        }
+        try { unregisterFcmHook?.invoke() } catch (error: Exception) { NetworkDiagnostics.failure("signOut.unregisterFcm", error) }
         realtime.disconnect()
         resetSessionCoroutineScope()
         syncRunning = false
@@ -4727,7 +4718,7 @@ class ApiBackendService(
         }
         chatScope.launch { loadUsers() }
         chatScope.launch { loadTasks() }
-        try { syncFcmTokenHook?.invoke() } catch (_: Exception) {}
+        try { syncFcmTokenHook?.invoke() } catch (error: Exception) { NetworkDiagnostics.failure("switchToAccount.fcmToken", error) }
         notifyChatListeners()
 
         AccountSwitchResult.Switched(
@@ -4941,7 +4932,10 @@ class ApiBackendService(
     private fun saveRefreshToken(token: String?) {
         try {
             sessionStore.saveRefreshToken(token)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            // A rotated refresh token that cannot be saved is the difference between
+            // staying signed in and being signed out on the next refresh.
+            NetworkDiagnostics.failure("saveRefreshToken", error)
         }
     }
 
@@ -5081,7 +5075,7 @@ class ApiBackendService(
     /** Marks the room read on the server and clears the local unread badge. */
     fun markConversationRead(chatId: String) {
         if (session.token == null || chatId.isEmpty()) return
-        try { onConversationRead(chatId) } catch (_: Exception) {}
+        try { onConversationRead(chatId) } catch (error: Exception) { NetworkDiagnostics.failure("markConversationRead.notification", error) }
         var hadUnread = false
         synchronized(chatLock) {
             val idx = _conversations.indexOfFirst { it.id == chatId }
