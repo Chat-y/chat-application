@@ -1,6 +1,7 @@
 package com.example.chat.ui.kit
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -70,14 +71,15 @@ import com.example.chat.ui.theme.LocalAppColors
  * UNCOMPILED (Compose) - verified only by reading against the Dart.
  */
 object ChatyMotionTokens {
-    const val RECORDER_MIC_BASE_SCALE = 1.04f
-    const val RECORDER_MIC_LEVEL_SCALE = 0.08f
-    const val INSTANT_MS = 80   // chaty_motion.dart instant
-    const val FAST_MS = 140
-    const val BASE_MS = 220
-    const val ACTIVE_ICON_SCALE = 0.92f
-    const val ACTIVE_SCALE = 0.97f
-    val enter = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f) // Curves.easeOutCubic
+    // Values live in ChatyMotionSpec; these names stay so no call site moves.
+    const val RECORDER_MIC_BASE_SCALE = ChatyMotionSpec.RECORDER_MIC_BASE_SCALE
+    const val RECORDER_MIC_LEVEL_SCALE = ChatyMotionSpec.RECORDER_MIC_LEVEL_SCALE
+    const val INSTANT_MS = ChatyMotionSpec.INSTANT_MS
+    const val FAST_MS = ChatyMotionSpec.FAST_MS
+    const val BASE_MS = ChatyMotionSpec.BASE_MS
+    const val ACTIVE_ICON_SCALE = ChatyMotionSpec.ACTIVE_ICON_SCALE
+    const val ACTIVE_SCALE = ChatyMotionSpec.ACTIVE_SCALE
+    val enter: Easing = ChatyMotionSpec.enter
 }
 
 @Composable

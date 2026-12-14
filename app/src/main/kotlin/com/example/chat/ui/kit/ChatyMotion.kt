@@ -22,20 +22,21 @@ import androidx.compose.ui.platform.LocalContext
  * Callers must honour [disableAnimations] and show a static state when motion is disabled.
  */
 object ChatyMotion {
-    const val instantMs = 80
-    const val fastMs = 140
-    const val baseMs = 220
-    const val emphasisMs = 320
+    // Values live in ChatyMotionSpec; these names stay so no call site moves.
+    const val instantMs = ChatyMotionSpec.INSTANT_MS
+    const val fastMs = ChatyMotionSpec.FAST_MS
+    const val baseMs = ChatyMotionSpec.BASE_MS
+    const val emphasisMs = ChatyMotionSpec.EMPHASIS_MS
     // Small feedback transform only; never changes measured bubble/touch geometry.
     const val reactionFeedbackScale = 1.06f
 
-    val standard: Easing = CubicBezierEasing(0.645f, 0.045f, 0.355f, 1.0f)
-    val enter: Easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1.0f)
-    val exit: Easing = CubicBezierEasing(0.55f, 0.055f, 0.675f, 0.19f)
-    val springSoft: Easing = CubicBezierEasing(0.175f, 0.885f, 0.32f, 1.275f)
-    val springSnappy: Easing = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
-    val springGentle: Easing = CubicBezierEasing(0.2f, 1.0f, 0.25f, 1.0f)
-    val microPress: Easing = CubicBezierEasing(0.25f, 0.46f, 0.45f, 0.94f)
+    val standard: Easing = ChatyMotionSpec.standard
+    val enter: Easing = ChatyMotionSpec.enter
+    val exit: Easing = ChatyMotionSpec.exit
+    val springSoft: Easing = ChatyMotionSpec.springSoft
+    val springSnappy: Easing = ChatyMotionSpec.springSnappy
+    val springGentle: Easing = ChatyMotionSpec.springGentle
+    val microPress: Easing = ChatyMotionSpec.microPress
 
     /** Dart MediaQuery.disableAnimations on Android == "Remove animations" / animator duration scale 0. */
     fun disableAnimations(context: Context): Boolean = try {
