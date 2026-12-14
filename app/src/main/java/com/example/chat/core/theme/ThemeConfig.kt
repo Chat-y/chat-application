@@ -93,6 +93,13 @@ data class ThemeConfig(
     val onSurfaceColor: Long get() = primaryTextColor
     val onBackgroundColor: Long get() = primaryTextColor
     val dividerColor: Long get() = argbWithAlpha(secondaryTextColor, 0.2)
+
+    /** Read-receipt ticks on an outgoing bubble: chat semantics, not a preset field.
+     *
+     *  Every preset used the same two blues, because a tick that changed hue per preset stopped
+     *  reading as a receipt. It was hand-switched on `isDark` in two files before this, which is
+     *  why the pair lives here as one decision rather than as two copies of an if-expression. */
+    val readReceiptColor: Long get() = if (isDark) 0xFF53BDEBL else 0xFF34B7F1L
     val scaffoldBackgroundColor: Long get() = backgroundColor
 
     /** Dart copyWith with its fontScale guard/clamp. */

@@ -29,5 +29,7 @@ class ChatyColors(theme: ThemeConfig) {
     val warning = Color(0xFFF59E0B)
     val error = Color(theme.dangerColor)
     val info = Color(theme.linkColor)
+    /** Read-receipt ticks. One decision, resolved from ThemeConfig rather than per call site. */
+    val readReceipt = Color(theme.readReceiptColor)
     val shadow = if (theme.isDark) Color(0x66000000) else Color(0x0F000000)
 }

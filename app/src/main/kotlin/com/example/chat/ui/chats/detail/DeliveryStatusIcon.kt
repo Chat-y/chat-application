@@ -56,9 +56,10 @@ fun DeliveryStatusIcon(
         DeliveryState.failed -> "Message failed to send"
     }
     val isStock = com.example.chat.core.theme.canonicalDeliveryStyle(style) == DeliveryIconStyle.stock
-    val isDark = com.example.chat.ui.theme.LocalThemeConfig.current.isDark
+    // 14 Dec 2026: the stock tick's read colour is the palette's read-receipt role, not a
+    // dark/light pair written here. The role resolves the pair in ThemeConfig.
     val effectiveReadColor = if (isStock) {
-        if (isDark) Color(0xFF53BDEB) else Color(0xFF34B7F1)
+        Color(com.example.chat.ui.theme.LocalThemeConfig.current.readReceiptColor)
     } else {
         readColor
     }

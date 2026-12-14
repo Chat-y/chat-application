@@ -413,7 +413,9 @@ fun ConversationRow(
                                 style = theme.deliveryTickStyle,
                                 state = lastOwnMessageState,
                                 unreadColor = Color(theme.secondaryTextColor),
-                                readColor = if (theme.isDark) Color(0xFF53BDEB) else Color(0xFF34B7F1),
+                                // 14 Dec 2026: the read tick reads the palette's read-receipt role
+                                // instead of a second copy of the dark/light pair.
+                                readColor = Color(theme.readReceiptColor),
                                 size = 13.dp,
                             )
                             Spacer(Modifier.width(ChatySpacing.xs))
