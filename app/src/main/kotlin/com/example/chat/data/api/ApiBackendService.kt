@@ -3554,6 +3554,11 @@ class ApiBackendService(
                     ledger?.setStatus(transferId, com.example.chat.data.network.TransferStatus.paused)
                     ledger?.finish(transferId, com.example.chat.data.network.TransferStatus.paused)
                 }
+                // The credential is being renewed for this same entry: paused, not failed.
+                ApiChatClient.SendResult.Unauthorized -> {
+                    ledger?.setStatus(transferId, com.example.chat.data.network.TransferStatus.paused)
+                    ledger?.finish(transferId, com.example.chat.data.network.TransferStatus.paused)
+                }
             }
         }
         when (result) {
@@ -3623,6 +3628,9 @@ class ApiBackendService(
                 if (updated) notifyChatListeners()
             }
             ApiChatClient.SendResult.Offline -> Unit // stays queued (clock)
+            // 14 Dec 2026: stays queued as well, but the flush loop renews the credential and retries
+            // this same entry instead of leaving the queue behind a dead token.
+            ApiChatClient.SendResult.Unauthorized -> Unit
         }
         return result
     }
@@ -3646,6 +3654,54 @@ class ApiBackendService(
         if (authSnapshot() !== owner) return false
         return synchronized(outboxLock) { outboxLoadedFor == accountHash && nextOutboxEntryLocked() != null }
     }
+
+    /** The retry chain has ended with messages still queued (14 Dec 2026).
+     *
+     *  Returning success on the last attempt left those rows on the clock forever: no durable
+     *  "not sent" state, nothing the user could see, nothing to retry, and a queue that had quietly
+     *  stopped trying. Every still-eligible row goes into the SAME durable failed state a rejected send
+     *  uses (the red mark the chat already renders, and the retry that goes back through retryMessage),
+     *  so there is one mechanism, not a second one invented for this case. Held and conflicted rows are
+     *  left exactly as they are: they already carry their own state and their own reason.
+     *
+     *  Durable or nothing: if the outbox cannot be written, nothing is flipped and the rows keep the
+     *  state they had, which is where the old behaviour left them anyway. Returns how many rows were
+     *  marked.
+     */
+    suspend fun abandonOutboxRetries(accountHash: String): Int {
+        val expected = authSnapshot()
+        if (accountHashFor(expected) != accountHash || expected.token.isNullOrBlank() || isDemoSession) return 0
+        ensureOutboxLoaded(expected)
+        if (authSnapshot() !== expected) return 0
+        var flipped: List<String> = emptyList()
+        var guarded = false
+        withAuthScope(expected) {
+            synchronized(outboxLock) {
+                val indexes = outbox.indices.filter { i ->
+                    val e = outbox[i]
+                    e.conversationId.isNotBlank() && !e.held && !e.requiresReconciliation && !e.failed
+                }
+                if (indexes.isNotEmpty()) {
+                    val previous = indexes.associateWith { outbox[it] }
+                    for (i in indexes) outbox[i] = outbox[i].copy(failed = true)
+                    if (!persistOutboxLocked()) {
+                        for ((i, e) in previous) outbox[i] = e
+                        throw java.io.IOException("The unsent messages could not be marked as failed; nothing was changed.")
+                    }
+                    flipped = indexes.map { outbox[it].tempId }
+                }
+            }
+            guarded = true
+        }
+        if (!guarded || authSnapshot() !== expected) return flipped.size
+        // Same publication the quarantine hold uses: the row stops looking like a send still in flight.
+        for (id in flipped) {
+            val conversationId = synchronized(outboxLock) { outbox.firstOrNull { it.tempId == id }?.conversationId } ?: continue
+            setLocalDeliveryState(conversationId, id, DeliveryState.failed)
+        }
+        return flipped.size
+    }
+
     private suspend fun scheduleOutboxRecovery(expected: ApiAccountScope) {
         val hash = accountHashFor(expected) ?: return
         // Queue is already durable. Scheduler failure must not erase it or claim the message was rejected.
@@ -3673,9 +3729,13 @@ class ApiBackendService(
 
     private suspend fun flushConversationOutbox(expected: ApiAccountScope, conversationId: String) {
         if (authSnapshot() !== expected) return
+        // 14 Dec 2026: a renewed credential is a new scope for the SAME account, so the loop follows
+        // the scope it is currently sending under instead of the one it started with.
+        var scope = expected
+        var renewed = false
         val lock = conversationFlushLocks.getOrPut("${expected.generation}:$conversationId") { kotlinx.coroutines.sync.Mutex() }
         lock.withLock {
-            while (authSnapshot() === expected) {
+            while (authSnapshot() === scope) {
                 val next = synchronized(outboxLock) {
                     // A held/conflicted/failed row blocks only its own delivery, not the
                     // rest of the conversation: one red message the user has not retried
@@ -3688,18 +3748,29 @@ class ApiBackendService(
                 val result = try {
                     val dispatchLocks = conversationDispatchLocks
                     if (dispatchLocks != null) {
-                        val key = com.example.chat.data.messaging.ConversationDispatchLocks.accountKey(expected.userId, expected.tenantId, expected.baseUrl)
+                        val key = com.example.chat.data.messaging.ConversationDispatchLocks.accountKey(scope.userId, scope.tenantId, scope.baseUrl)
                         dispatchLocks.withLock(key, conversationId) {
                             val held = synchronized(outboxLock) {
                                 outbox.none { it.tempId == next.tempId && !it.held && !it.failed && !it.requiresReconciliation } ||
                                     heldConversations.contains(conversationId)
                             }
-                            if (held) null else sendOutboxEntry(next, expected)
+                            if (held) null else sendOutboxEntry(next, scope)
                         }
                     } else {
-                        if (isHeld(conversationId)) null else sendOutboxEntry(next, expected)
+                        if (isHeld(conversationId)) null else sendOutboxEntry(next, scope)
                     }
                 } finally { outboxSendPermits.release() }
+                if (result == ApiChatClient.SendResult.Unauthorized) {
+                    // Expired credential, not an outage: renew once and send this same entry rather
+                    // than leaving the queue behind a dead token. A second 401 in one pass is not
+                    // something a renewal fixes, and an unchanged token has nothing to retry with.
+                    if (renewed) break
+                    renewed = true
+                    val fresh = ensureFreshToken(scope)
+                    if (fresh == null || fresh.token.isNullOrBlank() || fresh.token == scope.token || authSnapshot() !== fresh) break
+                    scope = fresh
+                    continue
+                }
                 if (result == null || result == ApiChatClient.SendResult.Offline) break
             }
         }

@@ -233,6 +233,10 @@ class ApiChatClient(
         data class Ok(val message: ChatMessage) : SendResult
         /** No network / server unreachable / 5xx: keep it queued (clock) and retry later. */
         data object Offline : SendResult
+        /** 401: the access token expired or was rejected. This is not an outage, so the caller renews
+         *  the credential and retries the same entry instead of spending an attempt on a dead token
+         *  (14 Dec 2026). */
+        data object Unauthorized : SendResult
         /** The server refused it (4xx, e.g. recipient deactivated): retrying will not help. */
         data class Rejected(val code: Int, val detail: String?) : SendResult
     }
@@ -268,8 +272,11 @@ class ApiChatClient(
                         else SendResult.Ok(confirmed)
                     } else SendResult.Offline
                 }
-                // 401 = token expired: the refresh logic renews it, then the outbox retries.
-                code <= 0 || code == 401 || code == 408 || code == 429 || code >= 500 -> SendResult.Offline
+                // 14 Dec 2026: an expired credential is its own outcome, not an outage. Folding 401
+                // into Offline made the outbox retry a dead token until every attempt was spent.
+                // Prior: code <= 0 || code == 401 || code == 408 || code == 429 || code >= 500 -> Offline
+                code == 401 -> SendResult.Unauthorized
+                code <= 0 || code == 408 || code == 429 || code >= 500 -> SendResult.Offline
                 else -> SendResult.Rejected(code, try {
                     JSONObject(response.second).optString("detail").ifEmpty { null }
                 } catch (_: Exception) { null })

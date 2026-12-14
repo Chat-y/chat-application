@@ -22,12 +22,33 @@ class MessageOutboxRetryWorker(context: Context, params: WorkerParameters) : Cor
             // safety stop. Six attempts stopped retrying after roughly ten minutes,
             // which left a message typed during a longer outage on the clock until the
             // user touched the app again.
-            if (ServiceLocator.apiBackend.retryActiveOutboxFromWorker(hash) && runAttemptCount < 40) Result.retry() else Result.success()
+            val stillQueued = ServiceLocator.apiBackend.retryActiveOutboxFromWorker(hash)
+            if (stillQueued && runAttemptCount < MAX_ATTEMPTS) {
+                Result.retry()
+            } else {
+                // 14 Dec 2026: the chain is over. Returning success with rows still queued orphaned
+                // them - on the clock forever, no durable failure, nothing the user could retry.
+                if (stillQueued) finishExhausted(hash)
+                Result.success()
+            }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (_: Exception) { if (runAttemptCount < 40) Result.retry() else Result.failure() }
+        catch (_: Exception) {
+            if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else { finishExhausted(hash); Result.failure() }
+        }
     }
+
+    /** Last attempt, still queued: put the rows in the durable failed state the chat already renders a
+     *  red mark for, so the user can retry them (retryMessage). Best effort on purpose - if the durable
+     *  write fails the rows keep their current state, which is exactly what the old behaviour left them
+     *  in, and this must never turn into another retry. */
+    private suspend fun finishExhausted(hash: String) {
+        runCatching { ServiceLocator.apiBackend.abandonOutboxRetries(hash) }
+    }
+
     companion object {
         private const val ACCOUNT = "account_hash"
+        /** The cap the chain already used; naming it keeps the worker and its message in step. */
+        private const val MAX_ATTEMPTS = 40
         fun cancel(context: Context, hash: String) {
             require(hash.matches(Regex("[a-f0-9]{64}")))
             WorkManager.getInstance(context.applicationContext).cancelUniqueWork("chaty_message_outbox_retry_$hash")
