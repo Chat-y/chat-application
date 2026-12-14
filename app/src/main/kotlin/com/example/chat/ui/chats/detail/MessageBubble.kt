@@ -290,7 +290,7 @@ fun ChatMessageBubble(
         val unavailable = com.example.chat.core.messages.ViewOnceTextPolicy.unavailable(message)
         androidx.compose.material3.Surface(
             modifier = Modifier.padding(8.dp).clickable(enabled = !isMe && !unavailable) { onViewOnceOpen?.invoke() },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            shape = BubbleShapes.R16,
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(if (unavailable) "No longer available" else "View once message")
@@ -350,8 +350,8 @@ fun ChatMessageBubble(
             Box(
                 Modifier
                     .testTag("message_system_bubble")
-                    .background(Color(infoBg), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(theme.cardColor), RoundedCornerShape(12.dp))
+                    .background(Color(infoBg), BubbleShapes.R12)
+                    .border(1.dp, Color(theme.cardColor), BubbleShapes.R12)
                     .padding(vertical = 5.dp, horizontal = 12.dp),
             ) {
                 Text(
@@ -477,7 +477,7 @@ fun ChatMessageBubble(
                 Modifier
                     .background(
                         Color(argbWithAlpha(bubbleBg, 0.55)),
-                        RoundedCornerShape(10.dp),
+                        BubbleShapes.R10,
                     )
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -589,7 +589,7 @@ fun ChatMessageBubble(
                     .background(
                         if (isSelected) Color(argbWithAlpha(theme.accentColor, 0.12))
                         else Color.Transparent,
-                        RoundedCornerShape(16.dp),
+                        BubbleShapes.R16,
                     ),
                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
             ) {
@@ -679,7 +679,7 @@ fun ChatMessageBubble(
                                 .padding(bottom = 7.dp)
                                 .background(
                                     Color.Black.copy(alpha = 0.12f),
-                                    RoundedCornerShape(10.dp),
+                                    BubbleShapes.R10,
                                 )
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -710,7 +710,7 @@ fun ChatMessageBubble(
                                         colorOverrides?.quotedBackgroundColor
                                             ?: argbWithAlpha(textColor, 0.10),
                                     ),
-                                    RoundedCornerShape(8.dp),
+                                    BubbleShapes.R8,
                                 )
                                 .drawBehind {
                                     // 3dp left quote divider bar.
@@ -1097,7 +1097,7 @@ private fun TaskCardChip(
                 } else {
                     Color(theme.surfaceColor).copy(alpha = 0.85f)
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = BubbleShapes.R12,
             )
             .border(
                 width = 1.2.dp,
@@ -1110,7 +1110,7 @@ private fun TaskCardChip(
                 } else {
                     Color(theme.accentColor).copy(alpha = 0.35f)
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = BubbleShapes.R12,
             )
             .padding(12.dp),
     ) {
@@ -1186,7 +1186,7 @@ private fun TaskCardChip(
                         color = priorityColor,
                     ),
                     modifier = Modifier
-                        .background(priorityColor.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                        .background(priorityColor.copy(alpha = 0.15f), BubbleShapes.R4)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -1349,13 +1349,13 @@ private fun ReactionBadge(
     Row(
         Modifier
             .reactionFeedback(count, isSelected, reduceMotion)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(BubbleShapes.R14)
             .background(backgroundColor)
             .border(
                 width = if (isSelected) 1.5.dp else 1.dp,
                 // Previous immediate border: if (isSelected) activeBorderColor else activeBorderColor.copy(alpha = 0.25f)
                 color = borderColor,
-                shape = RoundedCornerShape(14.dp),
+                shape = BubbleShapes.R14,
             )
             .clickable(role = androidx.compose.ui.semantics.Role.Button) { tapNow() }
             .defaultMinSize(minHeight = 48.dp)
@@ -1643,7 +1643,7 @@ private fun GuardedVoiceNoteCard(
             .widthIn(max = 250.dp)
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .background(Color.Black.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+            .background(Color.Black.copy(alpha = 0.12f), BubbleShapes.R14)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1685,7 +1685,7 @@ private fun GuardedVoiceNoteCard(
                 }
             } else androidx.compose.material3.LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(BubbleShapes.R3),
                 color = playingBarColor ?: MaterialTheme.colorScheme.primary,
                 trackColor = (playingBarColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.24f),
             )
@@ -1711,7 +1711,7 @@ private fun DocumentPreview(
             .widthIn(max = 270.dp)
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .background(Color.Black.copy(alpha = 0.13f), RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.13f), BubbleShapes.R12)
             .clickable(enabled = onTap != null, role = androidx.compose.ui.semantics.Role.Button) { onTap?.invoke() }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1720,7 +1720,7 @@ private fun DocumentPreview(
             Modifier
                 .width(44.dp)
                 .height(48.dp)
-                .background(accentColor.copy(alpha = 0.2f), RoundedCornerShape(10.dp)),
+                .background(accentColor.copy(alpha = 0.2f), BubbleShapes.R10),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -1778,7 +1778,7 @@ private fun LocationCard(message: ChatMessage, textColor: Color, accentColor: Co
         Modifier
             .widthIn(max = 270.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(BubbleShapes.R12)
             .background(Color.Black.copy(alpha = 0.12f)),
     ) {
         Box(
@@ -1849,7 +1849,7 @@ private fun ContactCard(message: ChatMessage, textColor: Color, accentColor: Col
         Modifier
             .widthIn(max = 270.dp)
             .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.12f), BubbleShapes.R12)
             .padding(11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1927,9 +1927,9 @@ private fun P2pFileInviteCard(
         Column(
             Modifier
                 .widthIn(min = 220.dp, max = 290.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(BubbleShapes.R14)
                 .background(scheme.surface)
-                .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                .border(1.dp, accentColor.copy(alpha = 0.30f), BubbleShapes.R14)
                 .clickable(onClick = onTap),
         ) {
             Box(
@@ -1980,15 +1980,15 @@ private fun P2pFileInviteCard(
     Row(
         Modifier
             .widthIn(min = 220.dp, max = 290.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(BubbleShapes.R14)
             .background(accentColor.copy(alpha = 0.10f))
-            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.28f), BubbleShapes.R14)
             .clickable(onClick = onTap)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accentColor.copy(alpha = 0.16f)),
+            Modifier.size(42.dp).clip(BubbleShapes.R12).background(accentColor.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
             val fileIcon = if (attachment.type == "image") Icons.Outlined.ImageNotSupported else Icons.Rounded.Description
@@ -2024,9 +2024,9 @@ private fun ViewOnceLockedCard(
             .widthIn(max = 210.dp)
             .fillMaxWidth()
             .heightIn(min = 130.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(BubbleShapes.R14)
             .background(surfaceColor.copy(alpha = 0.55f))
-            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.35f), BubbleShapes.R14)
             .clickable(
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = if (isVoice) "Play view-once voice message" else "Open view-once message",
@@ -2068,7 +2068,7 @@ private fun ViewOnceExpiredCard(textColor: Color, onTap: (() -> Unit)? = null) {
             .widthIn(max = 210.dp)
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .background(textColor.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
+            .background(textColor.copy(alpha = 0.06f), BubbleShapes.R14)
             .clickable(
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = "View-once message expired. Details",
@@ -2747,7 +2747,7 @@ fun ChatMessageBubble(
         val unavailable = com.example.chat.core.messages.ViewOnceTextPolicy.unavailable(message)
         androidx.compose.material3.Surface(
             modifier = Modifier.padding(8.dp).clickable(enabled = !isMe && !unavailable) { onViewOnceOpen?.invoke() },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            shape = BubbleShapes.R16,
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(if (unavailable) "No longer available" else "View once message")
@@ -2803,8 +2803,8 @@ fun ChatMessageBubble(
             Box(
                 Modifier
                     .testTag("message_system_bubble")
-                    .background(Color(infoBg), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(theme.cardColor), RoundedCornerShape(12.dp))
+                    .background(Color(infoBg), BubbleShapes.R12)
+                    .border(1.dp, Color(theme.cardColor), BubbleShapes.R12)
                     .padding(vertical = 5.dp, horizontal = 12.dp),
             ) {
                 Text(
@@ -2918,7 +2918,7 @@ fun ChatMessageBubble(
                 Modifier
                     .background(
                         Color(argbWithAlpha(bubbleBg, 0.55)),
-                        RoundedCornerShape(10.dp),
+                        BubbleShapes.R10,
                     )
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3009,7 +3009,7 @@ fun ChatMessageBubble(
                     .background(
                         if (isSelected) Color(argbWithAlpha(theme.accentColor, 0.12))
                         else Color.Transparent,
-                        RoundedCornerShape(16.dp),
+                        BubbleShapes.R16,
                     ),
                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
             ) {
@@ -3099,7 +3099,7 @@ fun ChatMessageBubble(
                                 .padding(bottom = 7.dp)
                                 .background(
                                     Color.Black.copy(alpha = 0.12f),
-                                    RoundedCornerShape(10.dp),
+                                    BubbleShapes.R10,
                                 )
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -3130,7 +3130,7 @@ fun ChatMessageBubble(
                                         colorOverrides?.quotedBackgroundColor
                                             ?: argbWithAlpha(0xFF000000L, 0.13),
                                     ),
-                                    RoundedCornerShape(8.dp),
+                                    BubbleShapes.R8,
                                 )
                                 .drawBehind {
                                     // 3dp left quote divider bar.
@@ -3514,7 +3514,7 @@ private fun TaskCardChip(
                 } else {
                     Color(theme.surfaceColor).copy(alpha = 0.85f)
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = BubbleShapes.R12,
             )
             .border(
                 width = 1.2.dp,
@@ -3527,7 +3527,7 @@ private fun TaskCardChip(
                 } else {
                     Color(theme.accentColor).copy(alpha = 0.35f)
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = BubbleShapes.R12,
             )
             .padding(12.dp),
     ) {
@@ -3602,7 +3602,7 @@ private fun TaskCardChip(
                         color = priorityColor,
                     ),
                     modifier = Modifier
-                        .background(priorityColor.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                        .background(priorityColor.copy(alpha = 0.15f), BubbleShapes.R4)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -3749,13 +3749,13 @@ private fun ReactionBadge(
 ) {
     Row(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(BubbleShapes.R14)
             .background(backgroundColor)
             .border(
                 width = if (isSelected) 1.5.dp else 1.dp,
                 color = if (isSelected) activeBorderColor
                 else activeBorderColor.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(14.dp),
+                shape = BubbleShapes.R14,
             )
             .pointerInput(emoji) { detectTapGestures(onTap = { onTap() }) }
             .padding(horizontal = 7.dp, vertical = 3.5.dp),
@@ -4041,7 +4041,7 @@ private fun GuardedVoiceNoteCard(
             .widthIn(max = 250.dp)
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .background(Color.Black.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+            .background(Color.Black.copy(alpha = 0.12f), BubbleShapes.R14)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -4083,7 +4083,7 @@ private fun GuardedVoiceNoteCard(
                 }
             } else androidx.compose.material3.LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(BubbleShapes.R3),
                 color = playingBarColor ?: MaterialTheme.colorScheme.primary,
                 trackColor = (playingBarColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.24f),
             )
@@ -4109,7 +4109,7 @@ private fun DocumentPreview(
             .widthIn(max = 270.dp)
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .background(Color.Black.copy(alpha = 0.13f), RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.13f), BubbleShapes.R12)
             .pointerInput(attachment.id) { detectTapGestures(onTap = { onTap?.invoke() }) }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -4118,7 +4118,7 @@ private fun DocumentPreview(
             Modifier
                 .width(44.dp)
                 .height(48.dp)
-                .background(accentColor.copy(alpha = 0.2f), RoundedCornerShape(10.dp)),
+                .background(accentColor.copy(alpha = 0.2f), BubbleShapes.R10),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -4170,7 +4170,7 @@ private fun LocationCard(message: ChatMessage, textColor: Color, accentColor: Co
         Modifier
             .widthIn(max = 270.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(BubbleShapes.R12)
             .background(Color.Black.copy(alpha = 0.12f)),
     ) {
         Box(
@@ -4229,7 +4229,7 @@ private fun ContactCard(message: ChatMessage, textColor: Color, accentColor: Col
         Modifier
             .widthIn(max = 270.dp)
             .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.12f), BubbleShapes.R12)
             .padding(11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4306,9 +4306,9 @@ private fun P2pFileInviteCard(
         Column(
             Modifier
                 .widthIn(min = 220.dp, max = 290.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(BubbleShapes.R14)
                 .background(Color(0xFF111820))
-                .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                .border(1.dp, accentColor.copy(alpha = 0.30f), BubbleShapes.R14)
                 .clickable(onClick = onTap),
         ) {
             Box(
@@ -4359,15 +4359,15 @@ private fun P2pFileInviteCard(
     Row(
         Modifier
             .widthIn(min = 220.dp, max = 290.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(BubbleShapes.R14)
             .background(accentColor.copy(alpha = 0.10f))
-            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.28f), BubbleShapes.R14)
             .clickable(onClick = onTap)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accentColor.copy(alpha = 0.16f)),
+            Modifier.size(42.dp).clip(BubbleShapes.R12).background(accentColor.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
             val fileIcon = if (attachment.type == "image") Icons.Outlined.ImageNotSupported else Icons.Rounded.Description
@@ -4402,9 +4402,9 @@ private fun ViewOnceLockedCard(
         Modifier
             .width(210.dp)
             .height(130.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(BubbleShapes.R14)
             .background(surfaceColor.copy(alpha = 0.55f))
-            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.35f), BubbleShapes.R14)
             .clickable(
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = if (isVoice) "Play view-once voice message" else "Open view-once message",
@@ -4444,7 +4444,7 @@ private fun ViewOnceExpiredCard(textColor: Color, onTap: (() -> Unit)? = null) {
         Modifier
             .width(210.dp)
             .height(64.dp)
-            .background(textColor.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
+            .background(textColor.copy(alpha = 0.06f), BubbleShapes.R14)
             .clickable(
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = "View-once message expired. Details",

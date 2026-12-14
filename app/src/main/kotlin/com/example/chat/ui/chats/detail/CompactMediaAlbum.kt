@@ -3,7 +3,6 @@ package com.example.chat.ui.chats.detail
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,7 +28,7 @@ internal fun CompactMediaAlbum(
     val currentOnMenu by rememberUpdatedState(onMenu)
     val currentOnReply by rememberUpdatedState(onReply)
     val currentOnReact by rememberUpdatedState(onReact)
-    Column(Modifier.widthIn(max = 300.dp).fillMaxWidth().clip(RoundedCornerShape(9.dp)),
+    Column(Modifier.widthIn(max = 300.dp).fillMaxWidth().clip(BubbleShapes.R9),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         var start = 0
         for (columns in mediaAlbumColumns(messages.size)) {

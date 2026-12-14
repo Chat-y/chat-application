@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CloudOff
@@ -160,7 +159,7 @@ internal fun MediaAttachmentPreview(
     Box(
         Modifier.then(if (fillAllocatedBounds) Modifier.fillMaxSize()
             else Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(if (sticker) 1f else fixedRatio ?: ratio))
-            .clip(RoundedCornerShape(9.dp)).background(if (sticker) Color.Transparent else Color.Black.copy(alpha = 0.12f))
+            .clip(BubbleShapes.R9).background(if (sticker) Color.Transparent else Color.Black.copy(alpha = 0.12f))
             .onGloballyPositioned { tileBounds = it.boundsInWindow() }
             .then(if (previewActionable) Modifier.clickable {
                 if (failed && retryable) retry() else open()
@@ -276,7 +275,7 @@ internal fun MediaAttachmentPreview(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.55f), BubbleShapes.R6)
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             )
         }

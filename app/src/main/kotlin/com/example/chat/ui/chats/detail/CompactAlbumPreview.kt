@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +37,7 @@ internal fun CompactAlbumPreview(
     val aspectRatios = remember(binding?.session, visible.map { Triple(it.id, it.attachment?.id, it.attachment?.url) }) {
         mutableStateMapOf<String, Float>()
     }
-    Column(Modifier.widthIn(max = 300.dp).fillMaxWidth().clip(RoundedCornerShape(9.dp)),
+    Column(Modifier.widthIn(max = 300.dp).fillMaxWidth().clip(BubbleShapes.R9),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         var start = 0
         for (columns in mediaAlbumColumns(visible.size)) {
@@ -87,7 +86,7 @@ internal fun CompactAlbumPreview(
                                 androidx.compose.material3.Text("+$hiddenCount",
                                     modifier = Modifier.padding(6.dp)
                                         .background(androidx.compose.material3.MaterialTheme.colorScheme.surface,
-                                            RoundedCornerShape(12.dp))
+                                            BubbleShapes.R12)
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
                                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
