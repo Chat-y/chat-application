@@ -386,6 +386,12 @@ fun ChatDetailScreen(
     // Dart initState: the composer restores the persisted draft.
     var composerText by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf(conversation.draftText) }
     var sending by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf(false) }
+    // Texts whose send has not returned yet. A second, different message must not be
+    // dropped because the first one is still in flight; only a repeat of the same draft
+    // is refused, which is what the flag was really guarding against (double tap).
+    val inFlightSendTexts = remember(conversation.id, currentUserId, messageSessionIdentity) {
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    }
     val draftOwner = Triple(conversation.id, currentUserId, messageSessionIdentity)
     val currentDraftOwner by rememberUpdatedState(draftOwner)
     val currentActionMessages by rememberUpdatedState(messages)
@@ -1182,7 +1188,7 @@ fun ChatDetailScreen(
         if (currentDraftOwner != draftOwner || !isMessageSessionCurrent()) return
         val submittedDraft = composerText
         val text = submittedDraft.trim()
-        if (text.isEmpty() || sending) return
+        if (text.isEmpty() || text in inFlightSendTexts) return
         if (recoveredViewOnceNeedsChoice && editingMessage == null) {
             scope.launch { snackbarHostState.showSnackbar("Choose a send mode for the recovered view-once text first. Nothing was sent.") }
             return
@@ -1249,6 +1255,7 @@ fun ChatDetailScreen(
             return
         }
         sending = true
+        inFlightSendTexts.add(text)
         val clearedRevision = draftRevision
         // Leave the current persisted draft intact through cancellation/process interruption.
         scope.launch {
@@ -1294,7 +1301,9 @@ fun ChatDetailScreen(
                     "Send was not confirmed. Draft kept; check the chat before sending again.",
                 )
             } finally {
-                if (currentDraftOwner == submittedOwner) sending = false
+                inFlightSendTexts.remove(text)
+                // Another send may still be in flight; only report idle when none is.
+                if (currentDraftOwner == submittedOwner) sending = inFlightSendTexts.isNotEmpty()
             }
         }
     }
