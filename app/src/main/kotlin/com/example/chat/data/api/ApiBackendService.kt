@@ -1248,7 +1248,10 @@ class ApiBackendService(
      *  itself told us nothing, so do a bounded sync over the authenticated
      *  channel and emit incoming-message events for notification posting. */
     private val pushSyncMutex = kotlinx.coroutines.sync.Mutex()
-    private val notifiedPushMessageIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    // 14 Dec 2026: bounded. This set answers "have I already notified about this message?" and used
+    // to grow for the life of the process, one entry per message ever seen. A couple of thousand ids
+    // covers far more than the window in which a duplicate could happen.
+    private val notifiedPushMessageIds = com.example.chat.core.util.BoundedIdSet()
 
     fun onPushNudge() {
         if (session.token == null || DemoMode.active) return
