@@ -106,6 +106,24 @@ internal object ApiMessageDeliveryMerge {
     }
 
     /**
+     * True when [remote] is the server's own record of the unconfirmed local row [pending] (14 Dec 2026).
+     *
+     * The realtime echo path and the REST reload path have to agree on when a pending row has been
+     * superseded, or a message disappears from the thread on one path and stays on the other. Text
+     * equality alone was not that rule: a peer's identical text ("ok") must never consume a send this
+     * device still has queued, so the sender must match too, and an attachment's identity travels with
+     * the row because two different photos can carry the same caption.
+     */
+    fun acknowledgesPending(pending: ChatMessage, remote: ChatMessage): Boolean =
+        remote.senderId.isNotBlank() &&
+            remote.senderId == pending.senderId &&
+            remote.text == pending.text &&
+            remote.type == pending.type &&
+            (remote.attachment?.name ?: "") == (pending.attachment?.name ?: "") &&
+            (remote.attachment?.size ?: "") == (pending.attachment?.size ?: "") &&
+            (remote.attachment?.type ?: "") == (pending.attachment?.type ?: "")
+
+    /**
      * Returns true only when the room actually needs a network `GET /messages` fetch
      * instead of relying on local storage + live WebSocket updates.
      */

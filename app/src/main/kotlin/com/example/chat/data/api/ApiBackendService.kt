@@ -598,13 +598,10 @@ class ApiBackendService(
                 val optIdx = if (list.any { it.id == normalized.id } || normalized.senderId != myId) -1
                 else list.indexOfFirst { m ->
                     m.deliveryState == DeliveryState.sending && m.id.startsWith("temp_") &&
-                        m.text == normalized.text && m.senderId == myId &&
-                        // Same-text attachments must not consume each other: type and attachment
+                        // 14 Dec 2026: one rule for both paths (ApiMessageDeliveryMerge.acknowledgesPending).
+                        // Same-text attachments must not consume each other: sender, type and attachment
                         // payload must also match (Prior: sender + text only).
-                        m.type == normalized.type &&
-                        (m.attachment?.name ?: "") == (normalized.attachment?.name ?: "") &&
-                        (m.attachment?.size ?: "") == (normalized.attachment?.size ?: "") &&
-                        (m.attachment?.type ?: "") == (normalized.attachment?.type ?: "")
+                        ApiMessageDeliveryMerge.acknowledgesPending(m, normalized)
                 }
                 if (optIdx != -1) {
                     // Our own queued message came back from the server: it is sent (one tick).
@@ -2238,7 +2235,10 @@ class ApiBackendService(
                 conversation = _conversations.firstOrNull { it.id == chatId }
                 val merged = ApiMessageDeliveryMerge.mergeRemoteMessages(current, remote) { m ->
                     (m.deliveryState == DeliveryState.sending || m.id.startsWith("temp_")) &&
-                        (isQueued(m.id) || remote.none { it.text == m.text })
+                        // 14 Dec 2026: the page supersedes this row only when it carries OUR message.
+                        // Prior: remote.none { it.text == m.text }, which dropped a still-queued send
+                        // whenever the peer happened to send the same words.
+                        (isQueued(m.id) || remote.none { r -> ApiMessageDeliveryMerge.acknowledgesPending(m, r) })
                 }
                 // The newest page is not the whole history: keep every row this process
                 // already loaded that is older than the oldest message the page carried,
@@ -2839,7 +2839,9 @@ class ApiBackendService(
                 val current = _messages[chatId] ?: mutableListOf()
                 val merged = ApiMessageDeliveryMerge.mergeRemoteMessages(current, remote) {
                     (it.deliveryState == DeliveryState.sending || it.id.startsWith("temp_")) &&
-                        (isQueued(it.id) || remote.none { r -> r.text == it.text })
+                        // 14 Dec 2026: same rule as applyLoadedMessages and the realtime echo path.
+                        // Prior: (isQueued(it.id) || remote.none { r -> r.text == it.text })
+                        (isQueued(it.id) || remote.none { r -> ApiMessageDeliveryMerge.acknowledgesPending(it, r) })
                 }.toMutableList()
                 val hasChanges = merged != current
                 if (hasChanges) {
