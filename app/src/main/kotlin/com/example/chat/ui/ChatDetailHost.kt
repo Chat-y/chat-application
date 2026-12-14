@@ -807,7 +807,15 @@ private fun ChatDetailHostContent(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error;
-                if (api.authSnapshot() === expected) toast("Unable to verify call permission.")
+                // 14 Dec 2026: this reported every failure as "Unable to verify call permission.",
+                // which named a permission problem for audio, network and signaling failures alike
+                // and hid the real reason. The call paths throw fixed English sentences for the
+                // conditions they check; anything else (a platform exception) gets a neutral line
+                // rather than a claim about permissions.
+                if (api.authSnapshot() === expected) toast(
+                    (error as? IllegalStateException)?.message?.takeIf { it.isNotBlank() }
+                        ?: "Couldn't start the call. Try again."
+                )
             } finally { callStarting = false }
         }
     }

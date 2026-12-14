@@ -459,13 +459,25 @@ class WebRtcCallMediaController(
 // Previous implementation retained:             val focus = CallMediaAudioFocus(audioManager, ::applyFocusMayPlay)
 // Previous implementation retained:             callFocus = focus
 // Previous implementation retained:             check(focus.acquire()) { "Call audio focus is unavailable. Try again from the call screen." }
+            // 14 Dec 2026: the call no longer dies on the audio-route layer. The Flutter call path
+            // never consulted it (CallAudioController was registered in the locator and had no
+            // call site) and its platform setPreferredRoute swallowed every failure and returned
+            // default capabilities, so a route request could not fail a call. Starting the session
+            // is now best effort: the platform keeps the device it has and the call proceeds.
             setupStage = CallFailureStage.AUDIO_SESSION
-            if (audioSessions?.start(checkNotNull(audioSessionOwner), isVideo) == false) {
-                throw IllegalStateException("Call audio could not be initialized.")
+            val audioSessionStarted = audioSessions?.start(checkNotNull(audioSessionOwner), isVideo) ?: false
+            if (!audioSessionStarted) {
+                // Fixed stage name only; never a device name, an address or exception text.
+                CallFailureDiagnostics.report(CallFailureStage.AUDIO_SESSION)
             }
             atCallStageSync(CallFailureStage.FOREGROUND) { check(readyForeground.isActive) { "Call foreground execution was lost." } }
-            if (microphoneCapture.state.value == CallMicrophoneCaptureState.unavailable)
-                throw CallMicrophoneUnavailable()
+            // A microphone WebRTC could not open is a degraded call, not a dead one: Flutter parity
+            // (getUserMedia handed back whatever the plugin produced). The capture monitor already
+            // reports it through microphoneFailureListener, which carries the real
+            // MICROPHONE_UNAVAILABLE health state, so setup must not fail the call a second time.
+            if (microphoneCapture.state.value == CallMicrophoneCaptureState.unavailable) {
+                CallFailureDiagnostics.report(CallFailureStage.MICROPHONE_UNAVAILABLE)
+            }
             preparedInitialSpeakerMode = if (audioSessions != null) isVideo else null
         } catch (failure: Throwable) {
             try {
@@ -885,7 +897,12 @@ class WebRtcCallMediaController(
         } else {
             val route = if (on) com.example.chat.core.audio.AudioOutputRoute.speaker
                 else com.example.chat.core.audio.AudioOutputRoute.receiver
-            check(sessions.switchRoute(checkNotNull(audioSessionOwner), route)) { "Call audio route did not switch." }
+            // 14 Dec 2026: a call whose audio session did not start still gets a working speaker
+            // toggle through the platform flag, which is what the Flutter call used
+            // (Helper.setSpeakerphoneOn). A failed route request no longer throws into the UI.
+            if (!sessions.switchRoute(checkNotNull(audioSessionOwner), route)) {
+                audioManager.isSpeakerphoneOn = on
+            }
         }
     }
 
