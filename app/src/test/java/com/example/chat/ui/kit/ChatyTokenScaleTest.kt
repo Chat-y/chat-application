@@ -42,9 +42,9 @@ class ChatyTokenScaleTest {
 
     @Test
     fun spacingIsOneFourDpRhythmWithOneHairline() {
-        val steps = ChatySpacing.steps
+        val steps = ChatySpacing.values
         assertEquals(steps.sorted(), steps)
-        assertEquals(ChatySpacing.hairline, steps.first())
+        assertEquals(2, steps.first())
         for (step in steps.drop(1)) {
             assertEquals("$step dp is not on the 4 dp rhythm", 0, step % 4)
         }

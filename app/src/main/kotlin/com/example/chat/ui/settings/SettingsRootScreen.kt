@@ -105,6 +105,7 @@ import com.example.chat.core.preferences.ChatyPreferencesController
 import com.example.chat.core.theme.ThemeController
 import com.example.chat.domain.models.UserProfile
 import com.example.chat.ui.kit.ChatyBackButton
+import com.example.chat.ui.kit.ChatySpacing
 import com.example.chat.ui.theme.ChatyAsyncImage
 import com.example.chat.ui.theme.LocalAppColors
 import kotlinx.coroutines.launch
@@ -323,7 +324,7 @@ fun SettingsRootScreen(
                 Modifier.fillMaxWidth().then(if (suppressDuplicateTitle) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))).height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (canGoBack) Box(Modifier.padding(8.dp)) { ChatyBackButton(onPressed = onBack) } else Spacer(Modifier.width(16.dp))
+                if (canGoBack) Box(Modifier.padding(ChatySpacing.sm)) { ChatyBackButton(onPressed = onBack) } else Spacer(Modifier.width(ChatySpacing.base))
                 if (suppressDuplicateTitle) Spacer(Modifier.weight(1f))
                 else Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_root_settings), Modifier.weight(1f).semantics { heading() }, color = colors.foreground, fontWeight = FontWeight.Bold, fontSize = 20.sp) // was: "Settings"
                 IconButton(onClick = { onNavigate(SettingsDestination.EditProfile) }) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.edit, semanticLabel = "Edit profile", modifier = Modifier.size(24.dp), color = colors.foreground) }
@@ -353,18 +354,18 @@ fun SettingsRootScreen(
                     )
                 }
                 item { HorizontalDivider(thickness = 1.dp, color = colors.divider) }
-                item { Spacer(Modifier.height(8.dp)) }
+                item { Spacer(Modifier.height(ChatySpacing.sm)) }
                 item {
                 Column(
                     Modifier.fillMaxWidth()
                         .background(colors.surfaceSecondary, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .border(1.dp, colors.borderSubtle, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                        .navigationBarsPadding().padding(top = 12.dp, bottom = 16.dp),
+                        .navigationBarsPadding().padding(top = ChatySpacing.md, bottom = ChatySpacing.base),
                 ) {
                     var settingsRowOrdinal = -1
                     renderedRootGroups.forEach { group ->
-                        Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)) {
-                            Text(group.title, Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 8.dp).semantics { heading() }, color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Column(Modifier.fillMaxWidth().padding(start = ChatySpacing.md, top = ChatySpacing.sm, end = ChatySpacing.md, bottom = ChatySpacing.sm)) {
+                            Text(group.title, Modifier.padding(start = ChatySpacing.md, top = ChatySpacing.sm, end = ChatySpacing.md, bottom = ChatySpacing.sm).semantics { heading() }, color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Column(
                                 Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(24.dp))
                                     .border(1.dp, colors.borderSubtle, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
@@ -390,20 +391,20 @@ fun SettingsRootScreen(
                                     }) { open(row.dest) }
                                     }
                                     }
-                                    if (i < group.rows.lastIndex) HorizontalDivider(Modifier.padding(start = RootTileDividerInset, end = 16.dp), thickness = 1.dp, color = colors.divider)
+                                    if (i < group.rows.lastIndex) HorizontalDivider(Modifier.padding(start = RootTileDividerInset, end = ChatySpacing.base), thickness = 1.dp, color = colors.divider)
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(ChatySpacing.base))
                     OutlinedButton(
                         onClick = onLogout,
-                        modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(48.dp).semantics { contentDescription = "Log out of Chaty. Asks for confirmation." },
+                        modifier = Modifier.padding(horizontal = ChatySpacing.lg).fillMaxWidth().height(48.dp).semantics { contentDescription = "Log out of Chaty. Asks for confirmation." },
                         shape = RoundedCornerShape(14.dp),
                         border = androidx.compose.foundation.BorderStroke(1.2.dp, colors.error.copy(alpha = 0.8f)),
                     ) {
                         com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.logout, semanticLabel = null, modifier = Modifier.size(20.dp), color = colors.error)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(ChatySpacing.sm))
                         Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_main_log_out_of_chaty), color = colors.error, fontSize = 15.sp, fontWeight = FontWeight.Bold) // was: "Log Out of Chaty"
                     }
                 }
@@ -416,17 +417,17 @@ fun SettingsRootScreen(
     if (pickTarget != RootPick.None) {
         val avatar = pickTarget == RootPick.Avatar
         ModalBottomSheet(dragHandle = { com.example.chat.ui.kit.ChatySheetGrabber() }, tonalElevation = 0.dp, containerColor = com.example.chat.ui.theme.LocalAppColors.current.surfaceElevated, shape = com.example.chat.ui.kit.ChatyModalShape, onDismissRequest = { pickTarget = RootPick.None }) {
-            Column(Modifier.padding(bottom = 16.dp)) {
+            Column(Modifier.padding(bottom = ChatySpacing.base)) {
                 for ((icon, label, src) in listOf(
                     Triple(Icons.Rounded.PhotoCamera, "Take photo", ProfileMediaSource.camera),
                     Triple(Icons.Rounded.PhotoLibrary, "Choose from gallery", ProfileMediaSource.gallery),
                 )) {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { pickTarget = RootPick.None; runPick(avatar, src) }.padding(horizontal = 16.dp, vertical = 14.dp), // SET-R4-032
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { pickTarget = RootPick.None; runPick(avatar, src) }.padding(horizontal = ChatySpacing.base, vertical = 14.dp), // SET-R4-032
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(icon, null, tint = colors.foreground)
-                        Spacer(Modifier.width(32.dp))
+                        Spacer(Modifier.width(ChatySpacing.xxl))
                         Text(label, color = colors.foreground, fontSize = 16.sp)
                     }
                 }
@@ -447,7 +448,7 @@ fun SettingsRootScreen(
 
 //Icon(Icons.Outlined.Shield, null, tint = colors.accent)
                     com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.shield, Icons.Outlined.Shield, null, tint = colors.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(ChatySpacing.sm))
                     Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_root_privacy_policy), color = colors.foreground, fontSize = 18.sp) // was: "Privacy Policy"
                 }
             },
@@ -458,7 +459,7 @@ fun SettingsRootScreen(
                     // Previous: Modifier.verticalScroll(rememberScrollState())
                 ) {
                     Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_root_your_privacy_is_our_priority), color = colors.foreground, fontWeight = FontWeight.Bold, fontSize = 14.sp) // was: "Your Privacy is Our Priority"
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(ChatySpacing.sm))
                     Text(
                         "Optional cross-app island:\nIf you turn this feature on and grant Android notification access, Chaty can read notification text and actions and media-session information to show the island and perform actions you choose. The optional accessibility host places a tappable island above other apps; its configuration does not retrieve screen content or inject gestures. Overlay access lets the island float over other apps. Turn the island off in Chaty or revoke special access in Android Settings. Battery settings are optional troubleshooting controls, not a promise of always-on delivery.\n\n" +
                         "\u2022 Message and call transport:\nStandard chat messages use HTTPS to reach the configured service. In this Kotlin release they are not end-to-end encrypted; the service can access their content. Calls and realtime features also exchange required signaling data with the service.\n\n" +
@@ -487,7 +488,7 @@ fun SettingsRootScreen(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.info, semanticLabel = null, color = colors.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(ChatySpacing.sm))
                     Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_root_about_chaty), color = colors.foreground, fontSize = 18.sp) // was: "About Chaty"
                 }
             },
@@ -498,7 +499,7 @@ fun SettingsRootScreen(
                     // Previous: Modifier.verticalScroll(rememberScrollState())
                 ) {
                     Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_root_chaty), color = colors.foreground, fontWeight = FontWeight.Bold) // was: "Chaty"
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(ChatySpacing.xs))
                     // SET-R1-016/028: one guarded lookup per dialog open, not per recomposition
                     val versionText = remember {
                         try {
@@ -512,7 +513,7 @@ fun SettingsRootScreen(
                     androidx.compose.foundation.text.selection.SelectionContainer {
                         Text(versionText, color = colors.foregroundSecondary, fontSize = 12.sp)
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(ChatySpacing.md))
                     Text(
                         "Chaty is a messaging app with optional cross-app island features. Notification access lets the island show other apps' notifications and media controls. Overlay access, or the optional accessibility host, lets it appear above other apps. These are your choices, not requirements for ordinary messaging. Open the island permission settings to see access status and turn it off. Standard chats are not end-to-end encrypted in this version.\n\nPackage: ${context.packageName}",
                         color = colors.foregroundSecondary, fontSize = 13.sp, lineHeight = 16.9.sp,
@@ -541,7 +542,7 @@ private fun SettingsProfileHeader(
     val colors = LocalAppColors.current
     // The header is a separate composable after the CI extraction; density belongs here.
     val density = androidx.compose.ui.platform.LocalDensity.current
-                Column(Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.padding(start = ChatySpacing.base, top = ChatySpacing.sm, end = ChatySpacing.base, bottom = ChatySpacing.base), horizontalAlignment = Alignment.CenterHorizontally) {
                     // val bannerWidthDp = (minOf(LocalConfiguration.current.screenWidthDp, 720) - 32).coerceAtLeast(0)
                     // SET-R1-007/R2-045: use the capped container width; cap height on wide windows
                     // val bannerHeight = (if (bannerWidthDp > 480) 180f else bannerWidthDp * 9f / 16f).dp
@@ -610,11 +611,11 @@ private fun SettingsProfileHeader(
                     }
                     Spacer(Modifier.height((ProfileMetrics.profileAvatarOverlapDp + ProfileMetrics.profileHeaderFollowingGapDp).dp))
                     Row(
-                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Edit profile") { onEditProfile() }.padding(horizontal = 8.dp, vertical = 4.dp),
+                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Edit profile") { onEditProfile() }.padding(horizontal = ChatySpacing.sm, vertical = ChatySpacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(displayName, Modifier.weight(1f, fill = false), color = colors.foreground, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.35).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(ChatySpacing.xs))
                         // SET-R1-049: chevron-right matches the row's real destination (was KeyboardArrowDown)
 
 //Icon(Icons.Rounded.ChevronRight, null, Modifier.size(21.dp), tint = colors.foregroundSecondary)
@@ -624,7 +625,7 @@ private fun SettingsProfileHeader(
                     Text(handle, color = colors.foregroundSecondary, fontSize = 13.sp)
                     if (user.about.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(user.about, Modifier.padding(horizontal = 20.dp), color = colors.foregroundSecondary, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        Text(user.about, Modifier.padding(horizontal = ChatySpacing.lg), color = colors.foregroundSecondary, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                 }
 }
@@ -655,11 +656,11 @@ private fun RootItemTile(icon: ImageVector, tint: Color, title: String, subtitle
 private fun RootItemTilePreviousBody(icon: ImageVector, tint: Color, title: String, subtitle: String, trailingIcon: ImageVector? = null, onTap: () -> Unit) {
     val colors = LocalAppColors.current
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp), // SET-R2-039
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onTap).padding(horizontal = ChatySpacing.md, vertical = ChatySpacing.sm), // SET-R2-039
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(24.dp), tint = tint) }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(ChatySpacing.md))
         Column(Modifier.weight(1f)) {
             Text(title, color = colors.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (subtitle.isNotEmpty()) {
@@ -667,7 +668,7 @@ private fun RootItemTilePreviousBody(icon: ImageVector, tint: Color, title: Stri
                 Text(subtitle, color = colors.foregroundSecondary, fontSize = 14.sp, lineHeight = 17.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) // SET-R1-058
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ChatySpacing.sm))
         if (trailingIcon != null) Icon(trailingIcon, null, Modifier.size(20.dp), tint = colors.foregroundSecondary)
         else com.example.chat.ui.icons.ChatyIcon(
             com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null,

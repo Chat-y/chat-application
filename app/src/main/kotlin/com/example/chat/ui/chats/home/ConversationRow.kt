@@ -46,6 +46,7 @@ import com.example.chat.domain.models.ConversationType
 import com.example.chat.domain.models.DeliveryState
 import com.example.chat.domain.models.HomePreferences
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.example.chat.ui.kit.ChatySpacing
 
 /** Live presence snapshot for one (conversation, other-user) pair. Null from
  *  the provider means "no presence data" - the Dart screen renders exactly
@@ -256,7 +257,7 @@ fun ConversationRow(
     Column(modifier) {
         Box(
             Modifier
-                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .padding(horizontal = ChatySpacing.xs, vertical = 2.dp)
                 .background(tileColor, RoundedCornerShape(tileRadius.dp))
                 .clearAndSetSemantics {
                     contentDescription = rowDescription
@@ -347,7 +348,7 @@ fun ConversationRow(
                                     color = Color(theme.accentColor),
                                     modifier = Modifier.size(14.dp),
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(ChatySpacing.xs))
                             }
                             // 14 Dec 2026: the kit's text primitive. Size, weight, colour,
                             // lines and the weight modifier are unchanged.
@@ -394,7 +395,7 @@ fun ConversationRow(
     //                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(ChatySpacing.xs))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!locked && lastOwnMessageState != null) {
                             // The shared tick painter (ui/chats/detail), exact
@@ -407,7 +408,7 @@ fun ConversationRow(
                                 readColor = if (theme.isDark) Color(0xFF53BDEB) else Color(0xFF34B7F1),
                                 size = 13.dp,
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(ChatySpacing.xs))
                         }
                         val subtitleSize = (13.5 * effectiveDensity * textSizeScale * theme.fontScale).sp
                         if (!locked && conversation.draftText.isNotEmpty()) {
