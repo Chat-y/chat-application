@@ -3,6 +3,7 @@ package com.example.chat.data.local
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -17,7 +18,16 @@ import androidx.room.RoomDatabase
  *  already see; SQLCipher protects it at rest, and it powers offline global
  *  search (messages + captions) without a server round trip.
  */
-@Entity(tableName = "messages")
+@Entity(
+    tableName = "messages",
+    // Audit D-14: every read below filters by conversationId and orders by
+    // createdAtMillis, and global search orders by createdAtMillis. Without these
+    // the whole table was scanned and sorted on every conversation open.
+    indices = [
+        Index(value = ["conversationId", "createdAtMillis"]),
+        Index(value = ["createdAtMillis"]),
+    ],
+)
 data class LocalMessageEntity(
     @PrimaryKey val id: String,
     val conversationId: String,
@@ -66,7 +76,7 @@ interface LocalMessageDao {
     suspend fun count(): Int
 }
 
-@Database(entities = [LocalMessageEntity::class], version = 1, exportSchema = false)
+@Database(entities = [LocalMessageEntity::class], version = 2, exportSchema = false)
 abstract class SecureMessageDatabase : RoomDatabase() {
     abstract fun messages(): LocalMessageDao
 }

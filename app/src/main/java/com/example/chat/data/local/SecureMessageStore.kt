@@ -2,6 +2,8 @@ package com.example.chat.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.chat.data.e2ee.SecureKeyValueStore
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
@@ -53,6 +55,7 @@ class SecureMessageStore(
                 dbFileNameFor(ns),
             )
                 .openHelperFactory(SupportOpenHelperFactory(passphrase.toByteArray(Charsets.UTF_8)))
+                .addMigrations(MIGRATION_1_2)
                 .build()
                 .also { dbs[ns] = it }
         }
@@ -78,6 +81,25 @@ class SecureMessageStore(
     }
 
     companion object {
+        /**
+         * Audit D-14: the message table had no index at all, so a conversation open scanned
+         * and sorted the whole table. Names are Room's own generated index names
+         * (`index_<table>_<columns>`) so the migrated schema matches the entity exactly;
+         * SecureMessageIndexTest pins both sides.
+         */
+        val INDEX_SQL: List<String> = listOf(
+            "CREATE INDEX IF NOT EXISTS index_messages_conversationId_createdAtMillis " +
+                "ON messages (conversationId, createdAtMillis)",
+            "CREATE INDEX IF NOT EXISTS index_messages_createdAtMillis ON messages (createdAtMillis)",
+        )
+
+        /** 1 -> 2: adds the two message indexes. No column or type changes, so no rebuild. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (statement in INDEX_SQL) db.execSQL(statement)
+            }
+        }
+
         private const val DEFAULT_NAMESPACE = "__default__"
         private const val KEY_DB_PASSPHRASE = "secure_message_db_passphrase_v1"
     }
