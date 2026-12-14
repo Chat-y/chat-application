@@ -299,7 +299,14 @@ class ConversationsRepository(
             check(withScope(expectedScope) {
                 synchronized(stateLock) { wasSecure = defaultEncryptionRequested() || secureChannelIds.contains(conversationId) }
             }) { "Account changed while checking encrypted routing." }
-            check(!wasSecure) { "Encrypted chats cannot return to regular messaging. Nothing was changed." }
+            // A build that cannot produce encrypted messages cannot be protecting an
+            // encrypted conversation. Refusing the revert there is not a safety rule,
+            // it is a dead end: requireSendRouting() refuses every send in that chat
+            // and the menu that would clear the flag is hidden. Allow the clear only
+            // in that build; a build that can encrypt still refuses to downgrade.
+            check(!wasSecure || !experimentalSecureRoutingEnabled()) {
+                "Encrypted chats cannot return to regular messaging. Nothing was changed."
+            }
         }
         val cache = snapshotCache
             ?: throw IllegalStateException("Secure settings storage is unavailable.")

@@ -834,7 +834,10 @@ private fun ChatDetailHostContent(
         ghostModeEnabled = prefs.home.ghostMode,
         onToggleGhostMode = { prefs.updateHome(prefs.home.copy(ghostMode = !prefs.home.ghostMode)) },
         secureChannelEnabled = secureChannel,
-        onToggleSecureChannel = if (!secureRoutingAvailable || !secureChannelResolved) null
+        // A chat left secure by an older build keeps the control even though this
+        // build cannot enable routing, otherwise its flag can never be cleared and
+        // every send in that chat stays refused.
+        onToggleSecureChannel = if (!secureChannelResolved || (!secureRoutingAvailable && !secureChannel)) null
         else if (ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING) ({ keySafetyOpen = true }) else ({
             val next = !secureChannel
             // Close the send gate synchronously, before any suspended setup/storage work.
