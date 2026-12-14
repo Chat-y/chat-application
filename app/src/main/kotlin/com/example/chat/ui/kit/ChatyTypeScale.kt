@@ -30,7 +30,11 @@ enum class ChatyTypeRole(
     val composeSlot: String,
     val trackingSp: Float = 0f,
 ) {
-    /** Screen titles. Maps to headlineSmall. */
+    /**
+     * Top-level destination titles (e.g. "Chaty" on the main chat list, "Settings", "New Chat"),
+     * active call screen peer name, and contact/group profile sheet headers. Maps to headlineSmall.
+     * The open thread's contact name is not here: that is [headerTitle], 16 sp with the Chrome cap.
+     */
     screenTitle(20f, 26f, 600, Tier.Chrome, "headlineSmall", -0.2f),
 
     /**

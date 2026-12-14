@@ -165,16 +165,17 @@ private fun HomeCountBadgePreviousBody(count: Int, color: Color, textColor: Colo
 /** ChatyTimeLabel: 12pt, w700 highlighted / w500 otherwise. */
 @Composable
 fun HomeTimeLabel(text: String, highlight: Boolean, color: Color, highlightColor: Color) {
-    // 14 Dec 2026: delegates to the kit's timestamp label at the measured 11 sp row
-    // size (the forensics measure the row timestamp at 11 sp, this used 12). The old
-    // body is kept below.
+    // 14 Dec 2026: delegates to the kit's timestamp label, whose own default is the value
+    // this row wants. The audit's finding was that the row timestamp sat at 11 sp, under the
+    // 12 sp floor for content; 12 sp clears the floor and stays subordinate to the preview
+    // above it, which is the caption role at 13.5 sp. No role is passed here on purpose: the
+    // timestamp role is 11 sp and is chrome-only, and caption would make the time as large as
+    // the message preview.
     com.example.chat.ui.kit.ChatyTimestampLabel(
         text = text,
         highlighted = highlight,
         color = color,
         highlightColor = highlightColor,
-        // 11 sp to the caption role, 13.5 sp, so the row timestamp is legible and shares one scale.
-        role = com.example.chat.ui.kit.ChatyTypeRole.caption,
     )
 }
 
