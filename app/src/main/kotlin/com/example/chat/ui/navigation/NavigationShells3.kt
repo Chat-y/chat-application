@@ -665,7 +665,13 @@ private fun CustomNavItem(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onTap),
+        // Audit A-02: a plain clickable told TalkBack nothing about which destination
+        // was current. selectable publishes the tab role and the selected state, and
+        // keeps the same pointer path and ripple. Pattern copied from the radial menu
+        // (NavigationShells2.kt) and ConversationRow.
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .selectable(selected = isSelected, onClick = onTap, role = Role.Tab),
     ) {
         when (styleName) {
             "Active Pill Chip" -> Row(
