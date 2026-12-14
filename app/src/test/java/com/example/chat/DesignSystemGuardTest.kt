@@ -35,7 +35,7 @@ class DesignSystemGuardTest {
         Rule(
             name = "font size literal",
             regex = Regex("""fontSize\s*=\s*\d+(?:\.\d+)?\.sp"""),
-            baseline = 1189,
+            baseline = 1188,
             fix = "pass a ChatyTypeRole to ChatyText instead of a size",
         ),
         Rule(

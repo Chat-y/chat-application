@@ -166,14 +166,17 @@ fun GhostModePill(
         modifier = Modifier
             .semantics { contentDescription = if (isGhost) "Turn off ghost mode" else "Turn on ghost mode" }
             .padding(start = 6.dp)
+            // 14 Dec 2026: a pill with a label in it is a capsule, not a 12 dp rounded rectangle.
+            // 12 dp is not one of the nine radii in the scale, and the app's own rule is that
+            // buttons are capsules.
             .background(
                 if (isGhost) Color(theme.accentColor).copy(alpha = 0.2f) else Color.Transparent /* Prior active fill: 0x336366F1 */,
-                RoundedCornerShape(12.dp),
+                com.example.chat.ui.kit.ChatyRadius.full,
             )
             .border(
                 1.dp,
                 if (isGhost) Color(theme.accentColor).copy(alpha = 0.5f) else /* Prior active border: 0x806366F1 */ Color(argbWithAlpha(theme.secondaryTextColor, 0.2)),
-                RoundedCornerShape(12.dp),
+                com.example.chat.ui.kit.ChatyRadius.full,
             )
             .clickable {
                 onToggle(!isGhost)
@@ -196,10 +199,14 @@ fun GhostModePill(
         )
         if (isGhost) {
             Spacer(Modifier.width(5.dp))
-            Text(
-                androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_ghost),  // was: "Ghost"
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+            // 14 Dec 2026: 11 sp was the pill's own number, under the 12 sp floor for content and
+            // outside the type scale entirely. It reads the button label role now: 14 sp on an
+            // 18 sp line, weight 600 from the role. No weight is passed on purpose: ChatyText lets
+            // the role win over an explicit weight, so passing Bold here would read as a decision
+            // and change nothing.
+            com.example.chat.ui.kit.ChatyText(
+                text = androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_ghost),  // was: "Ghost"
+                role = com.example.chat.ui.kit.ChatyTypeRole.buttonLabel,
                 color = Color(theme.accentColor), // Prior active text: 0xFF818CF8
             )
         }
