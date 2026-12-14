@@ -256,16 +256,17 @@ class ChatyNotificationLane(
                 if (records.containsKey(tag)) continue
                 val kind = kindFromPrefix(tag) ?: continue
                 attempted += tag
-                val ok = runCatching {
-                    when (kind) {
-                        Kind.MESSAGE -> sink.cancelMessage(tag)
-                        Kind.CALL -> sink.cancelIncomingCall(tag)
-                        Kind.MISSED -> sink.cancelMissedCall(tag)
-                        Kind.REMINDER -> sink.cancelCallbackReminder(tag)
-                    }
-                }.isSuccess
-                if (!ok) {
+                // 14 Dec 2026: a message or missed-call alert is no longer tied to the process that posted
+                // it - the tap and the inline reply carry their own routing - so a process restart used to
+                // wipe the user's whole shade for no reason. Adopt those tags instead of cancelling them.
+                // An incoming-call ring does belong to the process that started it, so that one still goes.
+                if (kind != Kind.CALL) {
                     records[tag] = Record(kind, generationFromTag(tag) ?: -1L)
+                    continue
+                }
+                val ok = runCatching { sink.cancelIncomingCall(tag) }.isSuccess
+                if (!ok) {
+                    records[tag] = Record(kind, -1L)
                     pendingCancel += tag
                 }
             }
