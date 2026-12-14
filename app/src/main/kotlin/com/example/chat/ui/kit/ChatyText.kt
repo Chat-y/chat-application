@@ -79,14 +79,11 @@ fun ChatyText(
     /** Theme and user text scale, folded in the same way the geometry resolver folds it. */
     fontScale: Float = 1f,
 ) {
-    val resolvedSize = role?.size(fontScale) ?: size
-    val resolvedWeight = role?.weight() ?: weight
-    val resolvedLineHeight = role?.lineHeight(fontScale) ?: lineHeight
-    val resolvedTracking = role?.tracking() ?: letterSpacing
+    val resolved = resolveChatyTextRole(role, fontScale, size, weight, lineHeight, letterSpacing)
     BasicText(
         text = text,
         modifier = modifier,
-        style = chatyTextStyle(color, resolvedSize, resolvedWeight, resolvedLineHeight, resolvedTracking, textAlign),
+        style = chatyTextStyle(color, resolved.size, resolved.weight, resolved.lineHeight, resolved.tracking, textAlign),
         overflow = overflow,
         softWrap = true,
         maxLines = maxLines,
@@ -107,16 +104,52 @@ fun ChatyAnnotatedText(
     overflow: TextOverflow = TextOverflow.Clip,
     textAlign: TextAlign? = null,
     color: Color = chatyTextColor(tone),
+    /** The semantic role, which wins over [size], [weight] and [lineHeight], as in [ChatyText]. */
+    role: ChatyTypeRole? = null,
+    /** Theme and user text scale, folded exactly as [ChatyText] folds it. */
+    fontScale: Float = 1f,
 ) {
+    val resolved = resolveChatyTextRole(role, fontScale, size, weight, lineHeight, null)
     BasicText(
         text = text,
         modifier = modifier,
-        style = chatyTextStyle(color, size, weight, lineHeight, null, textAlign),
+        style = chatyTextStyle(color, resolved.size, resolved.weight, resolved.lineHeight, resolved.tracking, textAlign),
         overflow = overflow,
         softWrap = true,
         maxLines = maxLines,
     )
 }
+
+/**
+ * A role folded over a call site's own overrides: the role wins wherever it has a value, and the
+ * caller's value stands in where it does not. This is the single precedence rule for kit text, so a
+ * primitive cannot grow its own.
+ */
+internal data class ChatyResolvedText(
+    val size: TextUnit?,
+    val weight: FontWeight?,
+    val lineHeight: TextUnit?,
+    val tracking: TextUnit?,
+)
+
+/**
+ * The one place a [ChatyTypeRole] is resolved for text. [ChatyText] and [ChatyAnnotatedText] both
+ * come through here; [ChatyTimestampLabel] gets the same rule by delegating to [ChatyText], so no
+ * primitive repeats the scale arithmetic.
+ */
+internal fun resolveChatyTextRole(
+    role: ChatyTypeRole?,
+    fontScale: Float,
+    size: TextUnit? = null,
+    weight: FontWeight? = null,
+    lineHeight: TextUnit? = null,
+    letterSpacing: TextUnit? = null,
+): ChatyResolvedText = ChatyResolvedText(
+    size = role?.size(fontScale) ?: size,
+    weight = role?.weight() ?: weight,
+    lineHeight = role?.lineHeight(fontScale) ?: lineHeight,
+    tracking = role?.tracking() ?: letterSpacing,
+)
 
 private fun chatyTextStyle(
     color: Color,

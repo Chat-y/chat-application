@@ -173,7 +173,7 @@ fun HomeTimeLabel(text: String, highlight: Boolean, color: Color, highlightColor
         highlighted = highlight,
         color = color,
         highlightColor = highlightColor,
-        // 11 sp to the 12 sp caption role, so the row timestamp is legible and shares one scale.
+        // 11 sp to the caption role, 13.5 sp, so the row timestamp is legible and shares one scale.
         role = com.example.chat.ui.kit.ChatyTypeRole.caption,
     )
 }

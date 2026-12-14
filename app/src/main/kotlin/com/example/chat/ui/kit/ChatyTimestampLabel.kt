@@ -23,6 +23,14 @@ fun ChatyTimestampLabel(
     highlightColor: Color,
     modifier: Modifier = Modifier,
     size: TextUnit = 12.sp,
+    /**
+     * The semantic role. Forwarded to [ChatyText], which is where the precedence lives: a role wins
+     * over [size], the highlighted weight and the line height, so this primitive carries no rule of
+     * its own.
+     */
+    role: ChatyTypeRole? = null,
+    /** Theme and user text scale, folded by [ChatyText] the same way it folds every role. */
+    fontScale: Float = 1f,
 ) {
     ChatyText(
         text = text,
@@ -33,5 +41,7 @@ fun ChatyTimestampLabel(
         lineHeight = size,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        role = role,
+        fontScale = fontScale,
     )
 }
