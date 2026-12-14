@@ -9,6 +9,11 @@ interface ChatyNotificationBridge {
     suspend fun dispatch(nonce: String?, action: String, replyText: CharSequence?)
     /** Nonce for an ongoing-call action bound to the CURRENT exact account scope and nonterminal callId, or null. */
     fun registerCallAction(action: String): Pair<String, CallActionView>?
+    /** Swipe of one message notification. [tag] is the lane's own m:<generation>:<conversationId> tag. */
+    fun dismissMessageTag(tag: String) {}
+    /** Swipe of the group summary: Android clears the whole group, so every message alert goes with it. */
+    fun dismissAllMessages() {}
+
     /** The user-selected notification look, resolved the same way as message/call notifications.
      *  Default keeps fakes/fixtures compiling; the live coordinator overrides with the real resolver. */
     fun currentStyle(): ChatyNotificationStyle = ChatyNotificationStyle()

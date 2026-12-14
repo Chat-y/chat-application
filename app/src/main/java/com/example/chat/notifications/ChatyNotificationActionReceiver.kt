@@ -13,6 +13,17 @@ import kotlinx.coroutines.launch
 class ChatyNotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        // 14 Dec 2026: swipe-dismissal is not an action on the notification, it is the deleteIntent, so it
+        // carries no nonce and needs no auth-scope revalidation beyond the lane's own tag map.
+        if (action == ChatyNotificationPolicy.ACTION_DISMISSED) {
+            val tag = intent.getStringExtra(ChatyNotificationPolicy.EXTRA_TAG) ?: return
+            ChatyNotificationBridgeHolder.bridge?.dismissMessageTag(tag)
+            return
+        }
+        if (action == ChatyNotificationPolicy.ACTION_DISMISS_ALL) {
+            ChatyNotificationBridgeHolder.bridge?.dismissAllMessages()
+            return
+        }
         if (action !in setOf(ChatyNotificationPolicy.ACTION_REPLY, ChatyNotificationPolicy.ACTION_DISMISS,
                 ChatyNotificationPolicy.ACTION_DECLINE, ChatyNotificationPolicy.ACTION_MUTE,
                 ChatyNotificationPolicy.ACTION_HANGUP, ChatyNotificationPolicy.ACTION_SPEAKER)) return

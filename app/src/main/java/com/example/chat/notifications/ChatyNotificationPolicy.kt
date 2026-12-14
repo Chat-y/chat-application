@@ -8,6 +8,11 @@ object ChatyNotificationPolicy {
     const val CH_ACTIVE_CALL = "chaty_active_call"
     const val ACTION_REPLY = "com.example.chat.notif.REPLY"
     const val ACTION_DISMISS = "com.example.chat.notif.DISMISS"
+    /** 14 Dec 2026: swipe-dismissal (deleteIntent). Carries the lane tag, never a nonce, so it still
+     *  works when the visible Dismiss action was not offered (locked chat) and after process death. */
+    const val ACTION_DISMISSED = "com.example.chat.notif.DISMISSED"
+    const val ACTION_DISMISS_ALL = "com.example.chat.notif.DISMISS_ALL"
+    const val EXTRA_TAG = "chaty.notif.tag"
     const val ACTION_HANGUP = "com.example.chat.notif.CALL_HANGUP"
     const val ACTION_MUTE = "com.example.chat.notif.CALL_MUTE"
     const val ACTION_SPEAKER = "com.example.chat.notif.CALL_SPEAKER"

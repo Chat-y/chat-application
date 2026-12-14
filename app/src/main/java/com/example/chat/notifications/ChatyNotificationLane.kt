@@ -194,6 +194,20 @@ class ChatyNotificationLane(
         }
     }
 
+    /** Swipe-dismissal by exact tag: only a tag THIS process posted is cancelled, and only once. */
+    fun dismissMessageTag(tag: String) {
+        submit {
+            if (records.containsKey(tag)) cancelTracked(tag)
+        }
+    }
+
+    /** Swipe of the group summary: retires every message alert this process posted. */
+    fun cancelAllMessages() {
+        submit {
+            records.filterValues { it.kind == Kind.MESSAGE }.keys.toList().forEach { cancelTracked(it) }
+        }
+    }
+
     /** A3 twin for calls; clears the stored incoming tag iff it matches and the cancel succeeds. */
     fun cancelCallFor(owner: ApiAccountScope, callId: String) {
         submit {

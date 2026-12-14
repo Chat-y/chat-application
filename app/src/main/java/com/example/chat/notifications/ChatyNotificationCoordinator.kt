@@ -150,6 +150,9 @@ class ChatyNotificationCoordinator(
     }
 
     override fun cancelMessage(tag: String) = ChatyNotificationPoster.cancelMessage(context, tag)
+    // 14 Dec 2026: swipe-dismissal arrives as a deleteIntent, not as a nonce-bound action.
+    override fun dismissMessageTag(tag: String) { if (::lane.isInitialized) lane.dismissMessageTag(tag) }
+    override fun dismissAllMessages() { if (::lane.isInitialized) lane.cancelAllMessages() }
 
     override fun postIncomingCall(tag: String, callerName: String, isVideo: Boolean, declineNonce: String?) {
         val admission = alertAdmission

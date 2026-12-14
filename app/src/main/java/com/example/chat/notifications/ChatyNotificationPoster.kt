@@ -95,6 +95,9 @@ object ChatyNotificationPoster {
         return PendingIntent.getActivity(context, req, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    /** Last style used for a message post; the summary is re-drawn on dismissal, where no style is passed. */
+    @Volatile private var lastStyle: ChatyNotificationStyle = ChatyNotificationStyle()
+
     private data class StoredMessage(val senderName: String, val body: String, val timestampMillis: Long)
     private val messagesByTag = java.util.concurrent.ConcurrentHashMap<String, MutableList<StoredMessage>>()
 
@@ -111,6 +114,7 @@ object ChatyNotificationPoster {
     ) {
         if (!canPost(context)) return
         ensureChannels(context)
+        lastStyle = style
         val nid = ChatyNotificationPolicy.messageNotificationId(tag)
         val history = synchronized(messagesByTag) {
             val list = messagesByTag.getOrPut(tag) { mutableListOf() }
@@ -133,6 +137,9 @@ object ChatyNotificationPoster {
             .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // 14 Dec 2026: a tap opens the conversation the message belongs to, not the app root.
             .setContentIntent(conversationIntent(context, tag, nid))
+            // 14 Dec 2026: swiping a child away told nobody, so the in-memory history and the group
+            // summary kept counting a conversation that was no longer in the shade.
+            .setDeleteIntent(dismissedIntent(context, tag))
         if (replyNonce != null) {
             b.addAction(
                 NotificationCompat.Action.Builder(R.drawable.ic_notif_reply, "Reply", broadcast(context, ChatyNotificationPolicy.ACTION_REPLY, replyNonce, mutable = true))
@@ -160,8 +167,26 @@ object ChatyNotificationPoster {
             .setContentTitle(if (conversations <= 1) "New message" else "$conversations conversations")
             .setContentIntent(openApp(context, MESSAGE_SUMMARY_ID))
             .setGroup(MESSAGE_GROUP).setGroupSummary(true).setAutoCancel(true).setSilent(true)
+            .setDeleteIntent(dismissAllIntent(context))
             .setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         try { NotificationManagerCompat.from(context).notify(MESSAGE_SUMMARY_TAG, MESSAGE_SUMMARY_ID, b.build()) } catch (_: SecurityException) {}
+    }
+
+    /** Swipe of one child: retires exactly the notification this tag posted. */
+    private fun dismissedIntent(context: Context, tag: String): PendingIntent {
+        val i = Intent(ChatyNotificationPolicy.ACTION_DISMISSED)
+            .setClass(context, ChatyNotificationActionReceiver::class.java)
+            .setData(android.net.Uri.Builder().scheme("chaty").authority("notification-dismissed").appendPath(tag).build())
+            .putExtra(ChatyNotificationPolicy.EXTRA_TAG, tag)
+        return PendingIntent.getBroadcast(context, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** Swipe of the summary: Android clears the whole group, so every message alert is retired with it. */
+    private fun dismissAllIntent(context: Context): PendingIntent {
+        val i = Intent(ChatyNotificationPolicy.ACTION_DISMISS_ALL)
+            .setClass(context, ChatyNotificationActionReceiver::class.java)
+            .setData(android.net.Uri.Builder().scheme("chaty").authority("notification-dismiss-all").build())
+        return PendingIntent.getBroadcast(context, MESSAGE_SUMMARY_ID, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     /** Conversation the lane tag names, m:<generation>:<conversationId>, else the app root. */
@@ -182,6 +207,9 @@ object ChatyNotificationPoster {
             messagesByTag.size
         }
         NotificationManagerCompat.from(context).cancel(tag, ChatyNotificationPolicy.messageNotificationId(tag))
+        // 14 Dec 2026: the count in the summary is redrawn here, because a swipe can retire a child
+        // without any post running.
+        if (remaining > 0) postMessageSummary(context, lastStyle, remaining)
         // The summary only exists while at least one conversation is still notified.
         if (remaining == 0) {
             try { NotificationManagerCompat.from(context).cancel(MESSAGE_SUMMARY_TAG, MESSAGE_SUMMARY_ID) } catch (_: SecurityException) {}
