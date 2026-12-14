@@ -192,7 +192,7 @@ object ChatyNotificationPoster {
     /** Builds the incoming-call notification. Split out of [postIncomingCall] on 13 Dec 2026 so the
      *  ring-scoped foreground service can own the same notification object instead of posting a second
      *  one beside it. Returns null when the app cannot post notifications at all. */
-    internal fun buildIncomingCall(context: Context, style: ChatyNotificationStyle, callerName: String, isVideo: Boolean, declineNonce: String?, tag: String? = null, quiet: Boolean = false, acceptNonce: String? = null): Notification? {
+    internal fun buildIncomingCall(context: Context, style: ChatyNotificationStyle, callerName: String, isVideo: Boolean, declineNonce: String?, tag: String? = null, quiet: Boolean = false, acceptNonce: String? = null, silentChannel: Boolean = false): Notification? {
         if (!canPost(context)) return null
         ensureChannels(context)
         val open = openApp(context, ChatyNotificationPolicy.INCOMING_CALL_ID)
@@ -206,7 +206,13 @@ object ChatyNotificationPoster {
             .setTimeoutAfter(com.example.chat.data.services.CallRingPolicy.TIMEOUT_MILLIS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(open)
-            .setSilent(quiet)
+            // quiet is the call quiet-hours window (no alert at all); silentChannel is a caller that plays
+            // its own ringtone (the ring service, 14 Dec 2026) and needs the channel's one-shot sound off.
+            .setSilent(quiet || silentChannel)
+            // 14 Dec 2026: a call notification must never wait behind Android 12's ten second
+            // foreground-service deferral. CATEGORY_CALL already exempts it, and this states the intent
+            // explicitly for the first post, which carries no action buttons until the offer arrives.
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         // The live Coordinator path must opt in too; legacy ChatyNotifications
         // is not this poster. Keep its existing normal launch/auth/lock route.
         if (!quiet && open != null && (Build.VERSION.SDK_INT < 34 ||

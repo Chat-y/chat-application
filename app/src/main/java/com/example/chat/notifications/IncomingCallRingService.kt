@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import com.example.chat.ServiceLocator
+import com.example.chat.core.audio.CallRingtonePlayer
+import com.example.chat.core.audio.ChatyRingtoneCatalog
 import com.example.chat.data.services.CallRingPolicy
 import com.example.chat.data.services.CallSessionState
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +46,25 @@ class IncomingCallRingService : Service() {
     @Volatile private var announcedActions = false
 
     /**
+     * 14 Dec 2026: the ring is played here, by the same engine the in-app ring uses.
+     *
+     * Before this the background ring was one notification chime. The call channel's sound played once
+     * when the notification was posted and the phone was silent for the rest of the 45 second window:
+     * no looping tone, no vibration pattern, and the call quiet-hours window was never consulted because
+     * only the in-app engine knew about it. The call notification is now silent and this player owns the
+     * ring, so a call sounds the same whether the app is open or closed.
+     */
+    private val ringer by lazy {
+        CallRingtonePlayer(
+            this,
+            toneId = { ChatyRingtoneCatalog.DEFAULT_ID },
+            quietHoursActive = {
+                runCatching { ServiceLocator.callPresentationPrefs.value.quietHours.activeNow() }.getOrDefault(false)
+            },
+        )
+    }
+
+    /**
      * 14 Dec 2026: the ring ends when the call does, not only when this service's own timer expires.
      * Before this, a caller cancel or a decline left the phone ringing for the whole window because
      * only the poll loop could stop it. The listener is ignored until the call has actually been seen
@@ -55,6 +76,26 @@ class IncomingCallRingService : Service() {
             val session = runCatching { ServiceLocator.callSignaling.currentSession }.getOrNull()
             val stillRinging = session != null && session.callId == id && session.state == CallSessionState.incoming
             if (!stillRinging) stopSelf()
+        }
+    }
+
+    /**
+     * 14 Dec 2026: now that the tone is owned here, the in-app ring and this one would both play the moment
+     * the app comes to the front. The app's own ringer owns the call while it is visible, so the tone pauses
+     * on ON_START and resumes on ON_STOP; the notification, the process and the answer path stay up
+     * throughout, which is what the background ring needs if the user leaves again without answering.
+     */
+    private val foregroundObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        when (event) {
+            androidx.lifecycle.Lifecycle.Event.ON_START -> runCatching { ringer.stop() }
+            androidx.lifecycle.Lifecycle.Event.ON_STOP -> runCatching { ringer.start() }
+            else -> Unit
+        }
+    }
+
+    private fun observeAppForeground() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(foregroundObserver) }
         }
     }
 
@@ -80,6 +121,10 @@ class IncomingCallRingService : Service() {
             return START_NOT_STICKY
         }
         startForegroundWithRing(startIntent, callId)
+        // Ring only once the call notification exists: a slow tone load must never delay the alert or the
+        // full-screen intent, and a tone that cannot start must never make the call unanswerable.
+        runCatching { ringer.start() }
+        observeAppForeground()
         activeCallId = callId
         running = true
         runCatching { ServiceLocator.callSignaling.addStateListener(callStateListener) }
@@ -106,6 +151,8 @@ class IncomingCallRingService : Service() {
             tag = null,
             quiet = false,
             acceptNonce = acceptNonce,
+            // This service plays the ring itself; the notification must not chime on top of it.
+            silentChannel = true,
         ) ?: minimalRingNotification(callerName)
         runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
@@ -172,6 +219,7 @@ class IncomingCallRingService : Service() {
                             tag = null,
                             quiet = false,
                             acceptNonce = nonces.second,
+                            silentChannel = true,
                         )?.let { notification ->
                             if (Build.VERSION.SDK_INT >= 34) {
                                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
@@ -190,6 +238,12 @@ class IncomingCallRingService : Service() {
     override fun onDestroy() {
         loop = null
         running = false
+        // The ring belongs to this service: answer, decline, caller cancel, timeout and a stopped
+        // service all end here, so the tone can never outlive the call it announced.
+        runCatching { ringer.stop() }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.removeObserver(foregroundObserver) }
+        }
         runCatching { ServiceLocator.callSignaling.removeStateListener(callStateListener) }
         scope.cancel()
         // 14 Dec 2026: the call notification goes with the ring. It is posted untagged, so an untagged

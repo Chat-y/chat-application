@@ -149,6 +149,9 @@ class CallRingtonePlayer(
             }
             // Loops on every API level; Ringtone.isLooping does not exist before API 28.
             mp.isLooping = true
+            // 14 Dec 2026: MediaPlayer holds no wake lock of its own, so a dozing device could stall the
+            // ring once the notification alert was over. The lock is released with the player.
+            mp.setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
             mp.prepare()
             mp
         }.getOrNull() ?: return
