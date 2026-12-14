@@ -149,6 +149,12 @@ internal fun MediaAttachmentPreview(
     // Install the detector only when the preview is actually actionable so
     // parents (album tile tap/long-press/drag) receive unconsumed events.
     val sticker = message?.let { com.example.chat.core.stickers.StickerMessagePolicy.isSticker(it.type.name, it.metadata) } == true && !video
+    // P-04 (performance audit): decoded chat media may be kept in the process memory cache,
+    // but view-once media must never be served from a cache after it was consumed, so it keeps
+    // both caches off. The disk cache stays off for every tile: chat media is encrypted at rest
+    // and a plaintext Coil disk cache would defeat that. Memory is not that leak.
+    val cacheableInMemory = message == null ||
+        !com.example.chat.core.messages.ViewOnceTextPolicy.restricted(message.metadata)
     val previewActionable = (onTap != null || onTapWithBounds != null || (failed && retryable)) && dlReq == null
     Box(
         Modifier.then(if (fillAllocatedBounds) Modifier.fillMaxSize()
@@ -206,7 +212,14 @@ internal fun MediaAttachmentPreview(
             !sticker && binding == null && remoteImage != null && remoteImage !== chatyRemoteImage && url != null -> url?.let { remoteImage(it, Modifier.fillMaxSize(), attachment.name) }
             else -> SubcomposeAsyncImage(
                 imageLoader = if (sticker && !motionDisabled) StickerImageLoader.get(context) else coil.Coil.imageLoader(context),
-                model = ImageRequest.Builder(context).data(ownedSource?.consumerModel() ?: url).memoryCachePolicy(coil.request.CachePolicy.DISABLED).diskCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(true).build(),
+                model = ImageRequest.Builder(context).data(ownedSource?.consumerModel() ?: url)
+                    // P-04: the memory cache used to be disabled here as well as the disk cache, so
+                    // every tile re-fetched and re-decoded each time it scrolled back into view.
+                    .memoryCachePolicy(
+                        if (cacheableInMemory) coil.request.CachePolicy.ENABLED else coil.request.CachePolicy.DISABLED
+                    )
+                    .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                    .crossfade(true).build(),
                 contentDescription = attachment.name,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = if (sticker) ContentScale.Fit else ContentScale.Crop,
