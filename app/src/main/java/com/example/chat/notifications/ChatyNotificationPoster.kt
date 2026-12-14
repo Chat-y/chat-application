@@ -219,8 +219,7 @@ object ChatyNotificationPoster {
                 (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent())) {
             b.setFullScreenIntent(open, true)
         }
-        if (declineNonce != null) b.addAction(R.drawable.ic_notif_hangup, "Decline", broadcast(context, ChatyNotificationPolicy.ACTION_DECLINE, declineNonce))
-// Prior source:         if (open != null) b.addAction(R.drawable.ic_notif_call, "Open to answer", open)
+        // Prior source:         if (open != null) b.addAction(R.drawable.ic_notif_call, "Open to answer", open)
         val accept = acceptNonce?.let { nonce ->
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
                 action = ChatyNotificationPolicy.ACTION_ACCEPT
@@ -230,22 +229,34 @@ object ChatyNotificationPoster {
             }?.let { intent -> PendingIntent.getActivity(context, nonce.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
         }
+        // 14 Dec 2026: a Decline that cannot decline is worse than no Decline, and two Answers on one
+        // notification is worse than one.
+        //  - The call style used to be handed the app-open intent as its decline action whenever the offer
+        //    had not arrived yet, so on Android 12+ the system's Decline button opened the app and the phone
+        //    kept ringing for the rest of the window. It now needs a real decline nonce.
+        //  - The call style supplies its own Answer and Decline actions, and the builder then added both
+        //    again, so the notification carried four. The explicit actions are now only for the case where
+        //    the style is not applied.
+        val declineAction = declineNonce?.let { broadcast(context, ChatyNotificationPolicy.ACTION_DECLINE, it) }
         // 13 Dec 2026: on API 31+ render this as a platform call (CallStyle), so the system treats the
         // ring as a call - lock-screen call UI, the standard answer/decline presentation, and call
         // audio focus - instead of a chat alert. Below 31 the plain CATEGORY_CALL notification stands.
-        if (Build.VERSION.SDK_INT >= 31) {
-            val decline = declineNonce?.let { broadcast(context, ChatyNotificationPolicy.ACTION_DECLINE, it) } ?: open
+        var callStyleApplied = false
+        if (Build.VERSION.SDK_INT >= 31 && declineAction != null) {
             val answer = accept ?: open
-            if (decline != null && answer != null) {
+            if (answer != null) {
                 runCatching {
                     val person = androidx.core.app.Person.Builder().setName(callerName).setImportant(true).build()
-                    b.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer))
+                    b.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, declineAction, answer))
+                    callStyleApplied = true
                 }
             }
         }
-        if (accept != null) b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notif_call, "Accept", accept)
-            .setShowsUserInterface(true).setAuthenticationRequired(true).build())
-        else if (open != null) b.addAction(R.drawable.ic_notif_call, "Open to answer", open)
+        if (!callStyleApplied) {
+            // No call style: either an older release, or the offer has not arrived yet so there is no
+            // nonce to decline with. One honest action that opens the app, where the call UI answers.
+            if (open != null) b.addAction(R.drawable.ic_notif_call, "Open to answer", open)
+        }
         return runCatching { b.build() }.getOrNull()
     }
 
