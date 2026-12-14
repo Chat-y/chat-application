@@ -168,10 +168,11 @@ object ChatyNotificationPoster {
     private fun conversationIntent(context: Context, tag: String, nid: Int): PendingIntent? {
         val conversationId = if (tag.startsWith("m:")) tag.substringAfter("m:").substringAfter(":") else ""
         if (conversationId.isBlank()) return openApp(context, nid)
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return openApp(context, nid)
-        launch.action = ChatyNotifications.ACTION_OPEN_CHAT
-        launch.putExtra(ChatyNotifications.EXTRA_ROOM_ID, conversationId)
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // 14 Dec 2026: this used to set only EXTRA_ROOM_ID on the launch intent, and
+        // ChatyNotifications.requestOpenRoom() returns unless a registered nonce names that room, so a
+        // tap opened the app shell and stopped there. Mint the scoped nonce through the same registry
+        // the legacy notification path uses; the owner check still runs at tap time.
+        val launch = ChatyNotifications.roomOpenIntent(context, conversationId)
         return PendingIntent.getActivity(context, nid, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 

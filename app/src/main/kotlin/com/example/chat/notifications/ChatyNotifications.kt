@@ -82,6 +82,26 @@ object ChatyNotifications {
         _pendingRoomOpen.value = request
         _pendingRoomId.value = request.roomId
     }
+    /** Mints a scoped room-open request for the CURRENT account and returns the Intent that consumes it.
+     *  14 Dec 2026: the live lane's content intent carried only EXTRA_ROOM_ID, and [requestOpenRoom]
+     *  returns unless a registered nonce names that room - so tapping a message notification opened the
+     *  app shell and never the conversation. This is the same registry and the same owner check the
+     *  legacy path already used; the nonce is what makes the tap survive the check. */
+    fun roomOpenIntent(context: android.content.Context, roomId: String): Intent {
+        val nonce = java.util.UUID.randomUUID().toString()
+        if (roomActions.size >= 500) roomActions.clear()
+        roomActions[nonce] = PendingRoomOpen(roomId, ServiceLocator.apiBackend.authSnapshot())
+        return Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_CHAT
+            putExtra(EXTRA_ROOM_NONCE, nonce)
+            putExtra(EXTRA_ROOM_ID, roomId)
+            // Distinct data per room keeps two conversations' PendingIntents distinct even when their
+            // notification ids collide (the id is a 30-bit hash of the conversation id).
+            data = android.net.Uri.Builder().scheme("chaty").authority("open-chat").appendPath(roomId).build()
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+    }
+
     fun consumeOpenRoom(expected: PendingRoomOpen? = null) {
         if (expected != null && _pendingRoomOpen.value !== expected) return
         _pendingRoomOpen.value = null
