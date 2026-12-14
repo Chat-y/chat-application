@@ -483,6 +483,14 @@ class ApiBackendService(
     }
 
     private val realtimeListener: ApiRealtimeClient.Listener = object : ApiRealtimeClient.Listener {
+        override fun onRoomReceiptsUnconfirmed(roomIds: List<String>) {
+            // The socket dropped with these reads unconfirmed. They are queued, not resent
+            // here: the reconnect (or the next launch) flushes them over REST.
+            var added = false
+            for (room in roomIds) if (pendingReadReceipts.add(room)) added = true
+            if (added) chatScope.launch { persistPendingReadReceipts() }
+        }
+
         override fun onConnected() {
             val connectedOwner = authSnapshot()
             chatScope.launch { usesDurableCallInbox(connectedOwner) }
@@ -1052,11 +1060,61 @@ class ApiBackendService(
         if (!allowed()) return
         // A queued WS frame is not server acceptance. Preserve the scoped REST fallback.
         if (!realtime.sendRoomReceipt(chatId, "read", expected, ::allowed)) {
+            // The badge is already cleared locally, so nothing else would ever retry this:
+            // a failed acknowledgement used to be dropped right here, and the sender never
+            // saw "read". Queue it durably, try now, and again on the next reconnect.
+            pendingReadReceipts.add(chatId)
             chatScope.launch {
-                // Re-evaluate at dispatch: privacy may change while the coroutine is queued.
-                if (allowed()) ownerChatClient(expected).markRoomRead(chatId, ::allowed)
+                try { flushPendingReadReceipts(expected) }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (error: Exception) { NetworkDiagnostics.failure("markConversationRead.receipt", error) }
             }
         }
+    }
+
+    /** Sends the read acknowledgements that failed earlier. The privacy decision is taken
+     *  again here, not at queue time: turning receipts off must not publish an old read,
+     *  and a preference source that fails closed drops the queued read rather than
+     *  guessing. */
+    private suspend fun flushPendingReadReceipts(expected: ApiAccountScope) {
+        if (pendingReadReceipts.size == 0) return
+        if (!pendingReadReceiptsMutex.tryLock()) return
+        try {
+            val reader = ownerChatClient(expected)
+            // Bounded per wake: a long offline session can leave many rooms queued, and one
+            // flush must not hold the message queue behind an unbounded number of calls.
+            // The first failure ends the pass, so an offline wake costs one timeout.
+            var budget = 8
+            for (roomId in pendingReadReceipts.snapshot()) {
+                if (budget-- <= 0) return
+                if (authSnapshot() !== expected) return
+                fun permitted(): Boolean = try { shouldSendReadReceipts(roomId, expected) } catch (_: Exception) { false }
+                if (!permitted()) {
+                    // The user turned receipts off (or the preference source failed closed):
+                    // the queued read is dropped, never published later.
+                    pendingReadReceipts.remove(roomId)
+                    continue
+                }
+                // REST only, never the socket: a queued frame is not server acceptance, and
+                // a queued frame that is lost is exactly how the receipt went missing.
+                val accepted = try {
+                    reader.markRoomRead(roomId) { permitted() && authSnapshot() === expected }
+                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (error: Exception) { NetworkDiagnostics.failure("flushPendingReadReceipts.markRoomRead", error); null }
+                if (accepted == null) return // Still offline: the rest waits for the next wake.
+                pendingReadReceipts.remove(roomId)
+            }
+        } finally {
+            persistPendingReadReceipts()
+            pendingReadReceiptsMutex.unlock()
+        }
+    }
+
+    /** Writes the queue beside the outbox. False when the store refused, in which case the
+     *  in-memory queue still holds it and the next write tries again. */
+    private fun persistPendingReadReceipts() {
+        if (!pendingReadReceipts.isDirty()) return
+        if (persistOutboxLocked()) pendingReadReceipts.markPersisted()
     }
 
     // ---- Push / background notification hooks (set by the locator) ----
@@ -3244,6 +3302,10 @@ class ApiBackendService(
     private fun isHeld(conversationId: String): Boolean =
         synchronized(outboxLock) { heldConversations.contains(conversationId) }
     @Volatile private var outboxLoadedFor: String? = null
+    /** Rooms whose read acknowledgement never reached the server. Persisted beside the
+     *  outbox, so a reconnect or the next launch still sends them. */
+    private val pendingReadReceipts = PendingReadReceipts()
+    private val pendingReadReceiptsMutex = kotlinx.coroutines.sync.Mutex()
     private val flushMutex = kotlinx.coroutines.sync.Mutex()
     private val conversationFlushLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     private val outboxSendPermits = kotlinx.coroutines.sync.Semaphore(4)
@@ -3278,6 +3340,7 @@ class ApiBackendService(
         if (outboxLoadedFor == accountHash) return
         val restored = mutableListOf<OutboxEntry>()
         var heldFromStore = listOf<String>()
+        var pendingReadsFromStore = emptyList<String>()
         // Strict read, BEFORE the lenient parse below: null means no outbox
         // was ever saved; a present-but-unreadable store throws, because
         // treating a corrupt store as empty would silently drop quarantined
@@ -3317,6 +3380,10 @@ class ApiBackendService(
                 heldFromStore = (0 until h.length()).map {
                     h.getString(it).takeIf(String::isNotEmpty) ?: throw corrupt
                 }
+                // Absent in a blob written before read receipts were queued: empty, not corrupt.
+                pendingReadsFromStore = rootObj.optJSONArray("pending_reads")?.let { a ->
+                    (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) }
+                } ?: emptyList()
                 rootObj.optJSONArray("entries") ?: throw corrupt
             }
             // Legacy layout: a bare array of entries (entry-level held flags).
@@ -3387,6 +3454,7 @@ class ApiBackendService(
                     heldConversations.clear()
                     heldConversations.addAll(heldFromStore)
                     heldConversations.addAll(restored.filter { it.held }.map { it.conversationId })
+                    pendingReadReceipts.restore(pendingReadsFromStore)
                     outboxLoadedFor = accountHash
                 }
             }
@@ -3437,12 +3505,15 @@ class ApiBackendService(
             }
             arr.put(o)
         }
+        val pendingReads = org.json.JSONArray(pendingReadReceipts.snapshot())
         val root = org.json.JSONObject()
             .put("entries", arr)
             .put("held_conversations", org.json.JSONArray(heldConversations.toList()))
+            .put("pending_reads", pendingReads)
         return try {
             multiAccountStore.saveEncryptedOutboxJsonStrict(accountHash,
-                if (arr.length() == 0 && heldConversations.isEmpty()) null else root.toString())
+                if (arr.length() == 0 && heldConversations.isEmpty() && pendingReads.length() == 0) null
+                else root.toString())
             true
         } catch (_: Exception) {
             false
@@ -3885,6 +3956,11 @@ class ApiBackendService(
             kotlinx.coroutines.coroutineScope {
                 rooms.forEach { room -> launch { flushConversationOutbox(expected, room) } }
             }
+            // Messages first, then the reads that never reached the server: a reconnect is
+            // the one wake where both are waiting, and the typed message matters more.
+            try { flushPendingReadReceipts(expected) }
+            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (error: Exception) { NetworkDiagnostics.failure("flushOutbox.receipts", error) }
         } finally { flushMutex.unlock() }
     }
 
@@ -4663,6 +4739,8 @@ class ApiBackendService(
         onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
         // Queued messages stay saved for this account and are sent after its next login.
         synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
+        // A queued read belongs to the account that made it; it must never go out as another.
+        pendingReadReceipts.clear()
         synchronized(localStateLock) { localStateCache.clear() }
         activeConversationId = null
         activeConversationIds.clear()
@@ -4814,6 +4892,7 @@ class ApiBackendService(
             lastAdoptEpochMs = System.currentTimeMillis()
             onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
             synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
+            pendingReadReceipts.clear()
             synchronized(localStateLock) { localStateCache.clear() }
             activeConversationId = null
             activeConversationIds.clear()
@@ -4942,6 +5021,7 @@ class ApiBackendService(
             lastAdoptEpochMs = System.currentTimeMillis()
             onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
             synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
+            pendingReadReceipts.clear()
             synchronized(localStateLock) { localStateCache.clear() }
             activeConversationId = null
             activeConversationIds.clear()
@@ -5019,6 +5099,7 @@ class ApiBackendService(
                     lastAdoptEpochMs = System.currentTimeMillis()
                     onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
                     synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
+                    pendingReadReceipts.clear()
                     synchronized(localStateLock) { localStateCache.clear() }
                     activeConversationId = null
                     activeConversationIds.clear()

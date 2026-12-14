@@ -81,6 +81,9 @@ class ApiRealtimeClient(
         fun onConnected() {}
         /** WebSocket connection dropped unexpectedly and will attempt reconnect. */
         fun onDisconnected() {}
+        /** Read receipts that were queued on a socket that dropped before the server
+         *  confirmed them. The owner must queue them durably: nothing else will retry. */
+        fun onRoomReceiptsUnconfirmed(roomIds: List<String>) {}
         /** new_message: payload['data'] ?? payload['message'] parsed with
          *  ChatMessage.fromApi. */
         fun onNewMessage(message: ChatMessage) {}
@@ -443,7 +446,16 @@ class ApiRealtimeClient(
     /** Dart _cleanupWebSocket. */
     private fun cleanupLocked() {
         failPendingMessageReceipts()
+        // A queued frame is not server acceptance. Reads still waiting for their
+        // receipt_updated when the socket dropped may never have been applied, so they go
+        // to the owner, which keeps them until a REST call is accepted.
+        val unconfirmedReads = pendingRoomReceipts.values
+            .filter { it.kind == "read" }.map { it.roomId }.distinct()
         pendingRoomReceipts.clear()
+        if (unconfirmedReads.isNotEmpty()) {
+            try { listener?.onRoomReceiptsUnconfirmed(unconfirmedReads) }
+            catch (_: Exception) { /* the owner's queue is best-effort; the socket is already gone */ }
+        }
         pingCancel?.cancel()
         pingCancel = null
         lastInboundAt = 0L
