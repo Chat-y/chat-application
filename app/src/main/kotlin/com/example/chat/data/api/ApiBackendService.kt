@@ -655,7 +655,15 @@ class ApiBackendService(
             }
             // Tell the sender it reached this phone (their second grey tick).
             if (normalized.senderId.isNotEmpty() && normalized.senderId != session.currentUser?.id) {
-                realtime.sendDelivered(normalized.conversationId)
+                val deliveredRoom = normalized.conversationId
+                if (!realtime.sendDelivered(deliveredRoom)) {
+                    // A dropped socket frame must not leave the sender on one tick.
+                    val ackOwner = expected
+                    chatScope.launch {
+                        if (authSnapshot() !== ackOwner) return@launch
+                        runCatching { withContext(Dispatchers.IO) { historyReader(ackOwner).markRoomDelivered(deliveredRoom) } }
+                    }
+                }
             }
             typingUntil.remove("${normalized.conversationId}|${normalized.senderId}")
             if ((normalized.conversationId == activeConversationId || normalized.conversationId in activeConversationIds) &&
@@ -1217,6 +1225,12 @@ class ApiBackendService(
                     messageFetchFailed = true
                     continue
                 }
+                // This wake may be the only chance this process gets. Acknowledge
+                // delivery inside the wake budget instead of leaving it to the
+                // fire-and-forget coroutine in applyLoadedMessages, which the OS can
+                // kill first - and the sender then never sees the second tick.
+                withContext(Dispatchers.IO) { runCatching { incoming.markRoomDelivered(conv.id) } }
+                if (authSnapshot() !== owner) return@withLock
                 if (com.example.chat.ReleaseFeatures.SCOPED_DELIVERY_RECEIPTS && conv.isDirect) {
                     val incomingIds = fetched.filter {
                         it.senderId != myUserId && !it.isDeletedForEveryone && !it.isDeletedForMe && !it.isRevokedBySender
