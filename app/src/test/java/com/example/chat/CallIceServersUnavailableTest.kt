@@ -20,9 +20,12 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
- * 13 Dec 2026: the app no longer substitutes its own Google/Cloudflare STUN list. A call
- * uses exactly what the authenticated /chat/call/ice-servers endpoint returns, and when
- * that is empty the call fails with a plain reason instead of a silent third-party fallback.
+ * 14 Dec 2026: the owner reversed the "own servers only" rule, so the app carries a built-in ICE floor
+ * again. The authenticated /chat/call/ice-servers route still wins whenever it returns anything; when it
+ * is empty, missing or fails, the call proceeds on the built-in list instead of dying before it starts.
+ *
+ * History: 13 Dec 2026 to 14 Dec 2026 the built-in list was empty on purpose and a call with no servers
+ * failed with a plain reason. The two tests that pinned that behaviour now pin the floor instead.
  */
 class CallIceServersUnavailableTest {
 
@@ -69,39 +72,40 @@ class CallIceServersUnavailableTest {
     )
 
     @Test
-    fun `no ICE servers fails the call with a plain reason and never opens media`() = runBlocking {
+    fun `an empty ICE endpoint falls back to the built-in floor and still opens media`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val media = SilentMedia()
             val calls = service(scope, media) { emptyList() }
 
-            val error = assertThrows(CallIceServersUnavailable::class.java) {
-                runBlocking { calls.initiateCall("peer", "Peer", isVideo = false) }
-            }
+            calls.initiateCall("peer", "Peer", isVideo = false)
 
-            assertEquals(CallSignalingService.CALL_SERVERS_MISSING_MESSAGE, error.message)
-            assertFalse("media must never be prepared without ICE servers", media.prepared)
-            val session = calls.currentSession
-            assertNotNull(session)
-            assertEquals(CallSessionState.failed, session!!.state)
-            assertEquals(CallFailureStage.ICE_CONFIG, session.failureStage)
+            assertTrue("media is prepared on the built-in floor", media.prepared)
+            val urls = media.iceServersSeen.flatMap { entry ->
+                when (val value = entry["urls"]) {
+                    is List<*> -> value.mapNotNull { it?.toString() }
+                    is String -> listOf(value)
+                    else -> emptyList()
+                }
+            }
+            assertTrue("a STUN server is present", urls.any { it.startsWith("stun:") })
+            assertTrue("a TURN relay is present", urls.any { it.startsWith("turn") })
         } finally {
             scope.cancel()
         }
     }
 
     @Test
-    fun `a failing ICE endpoint fails the call the same way, with no fallback list`() = runBlocking {
+    fun `a failing ICE endpoint falls back to the built-in floor`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val media = SilentMedia()
             val calls = service(scope, media) { throw java.io.IOException("ice endpoint offline") }
 
-            assertThrows(CallIceServersUnavailable::class.java) {
-                runBlocking { calls.initiateCall("peer", "Peer", isVideo = false) }
-            }
-            assertFalse(media.prepared)
-            assertEquals(CallFailureStage.ICE_CONFIG, calls.currentSession!!.failureStage)
+            calls.initiateCall("peer", "Peer", isVideo = false)
+
+            assertTrue(media.prepared)
+            assertTrue(media.iceServersSeen.isNotEmpty())
         } finally {
             scope.cancel()
         }
@@ -127,7 +131,21 @@ class CallIceServersUnavailableTest {
     }
 
     @Test
-    fun `the built-in list is empty and is never a substitute`() {
-        assertTrue(CallSignalingService.defaultIceServers().isEmpty())
+    fun `the built-in floor carries STUN and a relay with credentials`() {
+        val servers = CallSignalingService.defaultIceServers()
+        val urls = servers.flatMap { entry ->
+            when (val value = entry["urls"]) {
+                is List<*> -> value.mapNotNull { it?.toString() }
+                is String -> listOf(value)
+                else -> emptyList()
+            }
+        }
+        assertTrue("the floor is never empty", servers.isNotEmpty())
+        assertTrue(urls.any { it.startsWith("stun:") })
+        assertTrue(urls.any { it.startsWith("turn:") })
+        assertTrue("TLS variant present", urls.any { it.startsWith("turns:") })
+        val relay = servers.first { it["urls"].toString().contains("turn") }
+        assertNotNull(relay["username"])
+        assertNotNull(relay["credential"])
     }
 }

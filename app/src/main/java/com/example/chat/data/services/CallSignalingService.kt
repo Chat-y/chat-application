@@ -321,7 +321,9 @@ class CallSignalingService(
                     emptyList()
                 }
                 requireCallIdentity(owner, callId)
-                Result.success(servers)
+                // 14 Dec 2026: an empty or failed lookup falls back to the built-in floor instead of
+                // leaving the call with nothing to gather from.
+                Result.success(servers.ifEmpty { CallIceDefaults.servers() })
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) { Result.failure(error) }
         })
@@ -339,14 +341,14 @@ class CallSignalingService(
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { requireCallIdentity(owner, callId) }
         } else cached?.result?.cancel()
-        // 13 Dec 2026: no STUN substitution here either; empty means "no call servers".
-        // Previous: iceServersProvider().ifEmpty { defaultIceServers() } / catch { defaultIceServers() }
+        // 14 Dec 2026: the built-in floor is what a call uses when the endpoint is missing or empty, so
+        // an empty list can no longer fail a call. The authenticated route still wins when it answers.
         return try {
-            iceServersProvider()
+            iceServersProvider().ifEmpty { CallIceDefaults.servers() }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            emptyList()
+            CallIceDefaults.servers()
         }
     }
     private fun requireCallScope(expected: Any?) {
@@ -591,7 +593,8 @@ class CallSignalingService(
     /** Reuse the same authenticated TURN/STUN credential provider for file DataChannels. */
     suspend fun iceServersForTransfer(): List<Map<String, Any?>> =
         try {
-            iceServersProvider()
+            // 14 Dec 2026: the built-in floor, same as calls. An empty endpoint no longer means "no path".
+            iceServersProvider().ifEmpty { CallIceDefaults.servers() }
         } catch (error: Exception) {
             // 13 Dec 2026: no STUN substitution for file transfers either. Empty means the
             // transfer fails plainly rather than quietly relying on Google's servers.
@@ -601,8 +604,8 @@ class CallSignalingService(
                 // Previous implementation retained: error,
                 // Network/provider exceptions can include credential-bearing URLs or response text.
             )
-            // Previous: defaultIceServers()
-            emptyList()
+            // 14 Dec 2026: a failed lookup is not a reason to have no servers at all.
+            CallIceDefaults.servers()
         }
 
     fun initialize() {
@@ -1657,6 +1660,8 @@ guardCall(expectedAccount, session.callId) {
 val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
             callOperationDeadline(CallOperationDeadline.SDP_MILLIS) { iceForCall(expectedAccount, callId) }
         }
+        // 14 Dec 2026: the built-in floor means this list is never empty in practice; the guard stays as
+        // the last line of defence instead of being the normal path it was between 13 and 14 Dec.
         // 13 Dec 2026: with nothing from the authenticated ICE endpoint there is no
         // candidate path at all, so the call fails with a reason the UI can show, instead
         // of silently substituting Google STUN and failing later as an ICE timeout.
@@ -2066,17 +2071,15 @@ val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
         const val CALL_SERVERS_MISSING_MESSAGE: String =
             "Chaty did not provide any call servers. Check your connection and try again."
 
-        /** 13 Dec 2026: the built-in Google/Cloudflare STUN list is retired. The app uses
-         *  only what the authenticated /chat/call/ice-servers endpoint returns, so a server
-         *  with no relay configured surfaces as a plain "no call servers" failure instead of
-         *  a silent fallback to a third party. Kept as a function so existing callers compile.
+        /** 14 Dec 2026: the floor is back, at the owner's word. The authenticated
+         *  /chat/call/ice-servers route still wins when it returns anything; this is what a call uses
+         *  when that route is missing, empty or fails, so a missing backend route can no longer kill a
+         *  call before it starts. See [CallIceDefaults] for how each entry was verified.
          *
-         *  Previous body, kept for review:
-         *  return listOf(mapOf("urls" to listOf(
-         *      "stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
-         *      "stun:stun2.l.google.com:19302", "stun:stun3.l.google.com:19302",
-         *      "stun:stun4.l.google.com:19302", "stun:stun.cloudflare.com:3478")))
+         *  Previous body (13 Dec 2026 to 14 Dec 2026), kept for review: emptyList(), which made
+         *  createMediaTransport throw CallIceServersUnavailable on every call against a backend with
+         *  no ice-servers route.
          */
-        fun defaultIceServers(): List<Map<String, Any?>> = emptyList()
+        fun defaultIceServers(): List<Map<String, Any?>> = CallIceDefaults.servers()
     }
 }

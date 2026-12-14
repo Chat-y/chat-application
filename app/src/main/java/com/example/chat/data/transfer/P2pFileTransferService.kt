@@ -1531,8 +1531,10 @@ class P2pFileTransferService(
             }
         }
 
-        /** 13 Dec 2026: retired, same rule as calls. Kept so existing callers compile.
-         *  Previous: stun.l.google.com:19302 and stun1.l.google.com:19302. */
-        fun defaultIceServers(): List<PeerConnection.IceServer> = emptyList()
+        /** 14 Dec 2026: same floor as calls. The endpoint still wins when it returns anything; an empty
+         *  or failed lookup no longer leaves the transfer with nothing to gather from.
+         *  Previous: emptyList(), which made startTransfer's isNotEmpty check fail every time. */
+        fun defaultIceServers(): List<PeerConnection.IceServer> =
+            parseIceServers(com.example.chat.data.services.CallIceDefaults.servers())
     }
 }
