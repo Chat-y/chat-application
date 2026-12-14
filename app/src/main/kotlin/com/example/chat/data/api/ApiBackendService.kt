@@ -3181,7 +3181,10 @@ class ApiBackendService(
                         }.getOrElse { if (viewOnceMarked) mapOf<String, Any?>("view_once" to true) else emptyMap() }
                     }.getOrDefault(emptyMap()),
                     createdAt = runCatching { Instant.parse(o.optString("created_at")) }.getOrDefault(Instant.now()),
-                    deliveryState = if (o.optBoolean("requires_reconciliation", false) || o.optBoolean("failed", false)) DeliveryState.failed else DeliveryState.sending,
+                    // A held (quarantined) row will never send on its own: restore it in
+                    // the same "needs you" state as a rejected send, not as an endless clock.
+                    deliveryState = if (o.optBoolean("requires_reconciliation", false) || o.optBoolean("failed", false) ||
+                        o.optBoolean("held", false)) DeliveryState.failed else DeliveryState.sending,
                 )
                 OutboxEntry(msg.id, msg.conversationId, o.getString("content"), msg,
                     held = o.optBoolean("held", false), requiresReconciliation = o.optBoolean("requires_reconciliation", false), failed = o.optBoolean("failed", false),
@@ -3270,9 +3273,9 @@ class ApiBackendService(
      *  [flushOutbox] skips them while held. Used when the conversation moves
      *  to the end-to-end encrypted plane: a message typed while it was a
      *  plaintext chat must not flush to the server afterwards, and it must not
-     *  be silently deleted either. The optimistic rows stay visible (clock
-     *  icon); the user can resend the text over the encrypted plane or delete
-     *  it themselves. The held flag persists via the STRICT outbox write
+     *  be silently deleted either. The optimistic rows stay visible in the
+     *  failure state (a held row will never send on its own); the user can
+     *  resend the text over the encrypted plane or delete it themselves. The held flag persists via the STRICT outbox write
      *  (checked commit), so a restart cannot fail open. Returns how many
      *  queued entries the conversation currently has; callers should surface
      *  that count so the user knows those messages were not sent.
@@ -3337,6 +3340,13 @@ class ApiBackendService(
         if (!guarded) {
             throw IllegalStateException("Account changed; the quarantine hold was not applied.")
         }
+        // A held row is not waiting for the network: it will never send on its own.
+        // Show the app's existing failure state (red mark + retry) so it cannot be
+        // mistaken for a send that is still being retried.
+        val heldIds = synchronized(outboxLock) {
+            outbox.filter { it.conversationId == conversationId && it.held }.map { it.tempId }
+        }
+        for (id in heldIds) setLocalDeliveryState(conversationId, id, DeliveryState.failed)
         return count
     }
 
@@ -3380,6 +3390,13 @@ class ApiBackendService(
         if (!guarded) {
             throw IllegalStateException("Account changed; the quarantine release was not applied (the queue stays held).")
         }
+        // Released rows are flushable again, so they go back to the in-flight clock
+        // instead of the failure mark the hold put on them.
+        val releasedIds = synchronized(outboxLock) {
+            outbox.filter { it.conversationId == conversationId && !it.held && !it.failed && !it.requiresReconciliation }
+                .map { it.tempId }
+        }
+        for (id in releasedIds) setLocalDeliveryState(conversationId, id, DeliveryState.sending)
     }
 
     /** True while the conversation has REST sends pending or in flight: every
