@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * The nine type roles, on a 4 dp rhythm, with the two scaling tiers the font-scale complaint needs.
+ * The ten type roles, on a 4 dp rhythm, with the two scaling tiers the font-scale complaint needs.
  *
  * Each role maps to a Compose typography slot, so Material interop survives while no screen reads a
  * Material type style directly. Sizes are Gemini's authoritative set, reconciled before it arrived.
@@ -14,8 +14,10 @@ import androidx.compose.ui.unit.sp
  *  - [Tier.Content] scales raw to whatever the OS asks, up to [MAX_CONTENT_SCALE] (200%), because a
  *    bubble wraps and the composer grows. Message body, input, thread title, sender name, caption.
  *  - [Tier.Chrome] caps at [MAX_CHROME_SCALE] (1.35): anything with a fixed container or a trailing
- *    toggle. That is the case that spilled in the owner's screenshot, and a row with a switch stacks
- *    vertically above 1.35 or below 340 dp width.
+ *    toggle, or anything pinned to a viewport edge that overlays active content and gates navigation.
+ *    That is the case that spilled in the owner's screenshot, and a row with a switch stacks
+ *    vertically above 1.35 or below 340 dp width. The chat header's name ([headerTitle]) is here
+ *    rather than in Content for exactly that reason.
  *
  * Two roles sit below the audit's 12 sp floor and are documented exceptions rather than oversights:
  * [timestamp] at 11 sp and [badge] at 10.5 sp are chrome, never content, and both are capped at 1.35.
@@ -30,6 +32,21 @@ enum class ChatyTypeRole(
 ) {
     /** Screen titles. Maps to headlineSmall. */
     screenTitle(20f, 26f, 600, Tier.Chrome, "headlineSmall", -0.2f),
+
+    /**
+     * The open thread's name in the chat header. Maps to titleMedium.
+     *
+     * Chrome, not content, and the distinction is load-bearing rather than tidy. The header is
+     * pinned to the viewport edge, overlays the message list and gates navigation, so it is bounded,
+     * single-line and capped at [MAX_CHROME_SCALE]: 16 sp becomes about 21.6 sp at the ceiling,
+     * which fits a 56 to 64 dp bar beside a single-line presence subtitle without changing the bar
+     * height. Truncating the name here is allowed because the same name is reachable uncapped one
+     * tap away: the header opens the contact info screen, which renders the full name with no line
+     * limit and no clamp inside a scrolling column. If that screen is ever removed or stops showing
+     * the whole name, this role stops being an acceptable truncation and the header has to grow
+     * instead.
+     */
+    headerTitle(16f, 21f, 600, Tier.Chrome, "titleMedium"),
 
     /** The open thread's title. Maps to titleMedium. */
     threadTitle(16f, 22f, 600, Tier.Content, "titleMedium"),
@@ -57,12 +74,12 @@ enum class ChatyTypeRole(
 
     enum class Tier { Content, Chrome }
 
+    /** The ceiling this role's tier allows, as a multiplier of the user's text size. */
+    val maxScale: Float get() = if (tier == Tier.Content) MAX_CONTENT_SCALE else MAX_CHROME_SCALE
+
     /** The scale this role actually uses for a given system and theme font scale. */
-    fun scaleFactor(systemScale: Float, themeScale: Float = 1f): Float {
-        val requested = systemScale * themeScale
-        val max = if (tier == Tier.Content) MAX_CONTENT_SCALE else MAX_CHROME_SCALE
-        return requested.coerceIn(MIN_SCALE, max)
-    }
+    fun scaleFactor(systemScale: Float, themeScale: Float = 1f): Float =
+        (systemScale * themeScale).coerceIn(MIN_SCALE, maxScale)
 
     fun size(systemScale: Float, themeScale: Float = 1f): TextUnit =
         (sizeSp * scaleFactor(systemScale, themeScale)).sp

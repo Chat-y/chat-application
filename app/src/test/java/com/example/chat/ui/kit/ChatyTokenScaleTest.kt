@@ -12,8 +12,8 @@ import org.junit.Test
 class ChatyTokenScaleTest {
 
     @Test
-    fun theTypeScaleHasNineRoles() {
-        assertEquals(9, ChatyTypeRole.entries.size)
+    fun theTypeScaleHasTenRoles() {
+        assertEquals(10, ChatyTypeRole.entries.size)
         for (role in ChatyTypeRole.entries) {
             assertTrue("${role.name} needs a line height", role.lineHeightSp > role.sizeSp)
             assertTrue("${role.name} needs a Compose slot", role.composeSlot.isNotBlank())
@@ -28,6 +28,19 @@ class ChatyTokenScaleTest {
         assertEquals(1.35f, chrome.scaleFactor(2.5f), 0.001f)
         assertEquals(0.85f, content.scaleFactor(0.2f), 0.001f)
         assertEquals(content.sizeSp, content.scaleFactor(1f) * content.sizeSp, 0.001f)
+    }
+
+    @Test
+    fun theHeaderNameIsChromeSoItCannotGrowTheBar() {
+        val role = ChatyTypeRole.headerTitle
+        assertEquals(ChatyTypeRole.Tier.Chrome, role.tier)
+        assertEquals(16f, role.sizeSp, 0.001f)
+        assertEquals(21f, role.lineHeightSp, 0.001f)
+        assertEquals(0f, role.trackingSp, 0.001f)
+        assertEquals(1.35f, role.maxScale, 0.001f)
+        // The uncapped reading surface for the same string is the contact info screen; the header
+        // truncates only because that screen exists and wraps the whole name.
+        assertEquals(1.35f, role.scaleFactor(3f), 0.001f)
     }
 
     @Test
