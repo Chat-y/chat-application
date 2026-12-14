@@ -2786,12 +2786,12 @@ internal fun ConversationHeader(
                 color = Color(theme.onAccentColor),fontSize = (11 * theme.fontScale).sp,maxLines = 1,
                 modifier = Modifier.testTag("conversation-header-unread-chats").semantics {
                     contentDescription = headerStrings.getString(com.example.chat.R.string.conv_proposal_unread_chat_count,unreadChatCount)
-                }.background(Color(theme.accentColor),RoundedCornerShape(12.dp)).padding(horizontal = 6.dp,vertical = 3.dp))
+                }.background(Color(theme.accentColor),com.example.chat.ui.kit.ChatyRadius.media).padding(horizontal = 6.dp,vertical = 3.dp))
         }
         Row(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(com.example.chat.ui.kit.ChatyRadius.media)
                 .heightIn(min = 48.dp)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open conversation info", onClick = onOpenInfo),
             verticalAlignment = Alignment.CenterVertically,
@@ -2879,7 +2879,7 @@ internal fun ConversationHeader(
                         } else {
                             Modifier
                                 .padding(top = 2.dp)
-                                .background(Color(readablePresenceBackground), RoundedCornerShape(999.dp))
+                                .background(Color(readablePresenceBackground), com.example.chat.ui.kit.ChatyRadius.full)
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         }),
                     )
