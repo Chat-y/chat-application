@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -76,7 +76,7 @@ fun UniversalEmojiPackScreen(
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val packStore = com.example.chat.ui.chats.detail.rememberPackStore()
-    val revision = packStore?.revision?.collectAsState()?.value ?: 0
+    val revision = packStore?.revision?.collectAsStateWithLifecycle()?.value ?: 0
     val remoteCounts by produceState<Map<String, Int>>(emptyMap(), packStore, revision) {
         val store = packStore
         value = if (store == null) emptyMap() else store.manifest.associate { pack ->

@@ -9,12 +9,13 @@ import androidx.compose.ui.unit.dp
 import com.example.chat.core.audio.CallAudioRecovery
 import com.example.chat.ui.theme.LocalAppColors
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Explicit retained-reservation recovery. Never retries a call, restarts recording or autoplays. */
 @Composable
 internal fun CallAudioRecoverySection() {
     val recovery = CallAudioRecovery.store
-    val status by recovery.status.collectAsState()
+    val status by recovery.status.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }

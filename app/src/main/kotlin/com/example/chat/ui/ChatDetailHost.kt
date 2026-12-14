@@ -30,7 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -141,9 +141,9 @@ private fun ChatDetailHostContent(
     com.example.chat.ui.kit.ProtectSensitiveWindow(vaultProtection.isConversationLocked(conversation.id))
     val api = ServiceLocator.apiBackend
     val p2pTransfers = ServiceLocator.p2pFileTransfers
-    val liveNetworkStatus by ServiceLocator.networkMonitor.state.collectAsState()
-    val liveP2pTransfers by p2pTransfers.transfers.collectAsState()
-    val liveTransferItems by ServiceLocator.transferMonitor.items.collectAsState()
+    val liveNetworkStatus by ServiceLocator.networkMonitor.state.collectAsStateWithLifecycle()
+    val liveP2pTransfers by p2pTransfers.transfers.collectAsStateWithLifecycle()
+    val liveTransferItems by ServiceLocator.transferMonitor.items.collectAsStateWithLifecycle()
     // Do not keep the subscriber-gated 1s traffic sampler awake off-screen.
     val trafficOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val trafficState = ServiceLocator.appTrafficMonitor.state
@@ -205,8 +205,8 @@ private fun ChatDetailHostContent(
         check(secureChannelResolved) { "Encryption preference could not be checked. Sending is blocked; reopen this chat to retry." }
         check(!secureChannel || secureRoutingAvailable) { "Secure routing is not available in this build. Nothing was sent." }
     }
-    val deviceKeyReviews by ServiceLocator.mls.deviceKeyReviews.collectAsState()
-    val deviceKeyFingerprints by ServiceLocator.mls.deviceKeyFingerprints.collectAsState()
+    val deviceKeyReviews by ServiceLocator.mls.deviceKeyReviews.collectAsStateWithLifecycle()
+    val deviceKeyFingerprints by ServiceLocator.mls.deviceKeyFingerprints.collectAsStateWithLifecycle()
     var keySafetyOpen by remember(secureRoutingAccount) { mutableStateOf(false) }
     if (keySafetyOpen) com.example.chat.ui.chats.detail.DeviceKeySafetyDialog(
         deviceKeyFingerprints.filter { it.namespace == api.currentAccountHash() },
@@ -2180,7 +2180,7 @@ private fun ChatDetailHostContent(
 // import androidx.compose.material3.Text
 // import androidx.compose.material3.TextButton
 // import androidx.compose.runtime.Composable
-// import androidx.compose.runtime.collectAsState
+// import androidx.lifecycle.compose.collectAsStateWithLifecycle
 // import androidx.compose.runtime.DisposableEffect
 // import androidx.compose.runtime.LaunchedEffect
 // import androidx.compose.runtime.getValue

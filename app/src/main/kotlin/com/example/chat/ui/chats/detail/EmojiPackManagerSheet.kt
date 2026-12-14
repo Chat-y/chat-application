@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.example.chat.data.packs.ContentPackStore
 import com.example.chat.core.theme.ThemeConfig
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Pack manager (WhatsApp/Telegram parity): every server-listed emoji pack with
@@ -62,8 +63,8 @@ fun EmojiPackManagerSheet(
             return@Column
         }
 
-        val revision by store.revision.collectAsState()
-        val downloads by store.downloads.collectAsState()
+        val revision by store.revision.collectAsStateWithLifecycle()
+        val downloads by store.downloads.collectAsStateWithLifecycle()
         var checked by remember(store) { mutableStateOf(false) }
         var failure by remember(store) { mutableStateOf<String?>(null) }
         LaunchedEffect(store) {

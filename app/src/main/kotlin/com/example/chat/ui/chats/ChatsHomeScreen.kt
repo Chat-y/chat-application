@@ -49,7 +49,7 @@ import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
@@ -441,7 +441,7 @@ fun ChatsHomeScreen(
     val chatFolderStore = remember(accountSessionIdentity, folderAccountKey) {
         com.example.chat.data.local.ChatFolderStore(folderStoreContext, folderAccountKey.ifBlank { "unavailable" })
     }
-    val chatFolderRevision by chatFolderStore.revision.collectAsState()
+    val chatFolderRevision by chatFolderStore.revision.collectAsStateWithLifecycle()
     var selectedFolderId by headerEntry::selectedFolderId
     LaunchedEffect(chatFolderRevision, selectedFolderId) {
         if (selectedFolderId != null && chatFolderStore.folders().none { it.id == selectedFolderId }) {
@@ -2572,7 +2572,7 @@ private fun rawIsTelegram(homeStyle: String): Boolean =
 // import androidx.compose.material3.OutlinedTextField
 // import androidx.compose.material3.Scaffold
 // import androidx.compose.material3.Text
-// import androidx.compose.runtime.collectAsState
+// import androidx.lifecycle.compose.collectAsStateWithLifecycle
 // import androidx.compose.runtime.Composable
 // import androidx.compose.runtime.LaunchedEffect
 // import androidx.compose.runtime.derivedStateOf

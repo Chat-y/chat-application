@@ -1,6 +1,6 @@
 package com.example.chat.ui.calls
 
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import kotlinx.coroutines.flow.collect
 import android.media.AudioManager
@@ -151,9 +151,9 @@ fun CallContactPickerScreen(
     val context = LocalContext.current
     val soundScope = androidx.compose.runtime.rememberCoroutineScope()
     val soundPreferences = remember(context, soundScope) { KeypadSoundPreferences.onDevice(context, soundScope) }
-    val appKeypadSounds by soundPreferences.enabled.collectAsState()
-    val soundPreferenceReady by soundPreferences.ready.collectAsState()
-    val soundPreferenceFailed by soundPreferences.saveFailed.collectAsState()
+    val appKeypadSounds by soundPreferences.enabled.collectAsStateWithLifecycle()
+    val soundPreferenceReady by soundPreferences.ready.collectAsStateWithLifecycle()
+    val soundPreferenceFailed by soundPreferences.saveFailed.collectAsStateWithLifecycle()
 
     // Respect silent/vibrate and the device's dial-pad tone preference.
     val tones = remember(context) { runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 70) }.getOrNull() }

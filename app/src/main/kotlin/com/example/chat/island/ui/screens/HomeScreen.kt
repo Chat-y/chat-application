@@ -36,7 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -112,7 +112,7 @@ fun HomeScreen(tick: Int) {
 
 @Composable
 private fun StatusCard(context: Context) {
-    val running by IslandService.active.collectAsState(initial = IslandService.isActive())
+    val running by IslandService.active.collectAsStateWithLifecycle(initialValue = IslandService.isActive())
     var disclosure by remember { mutableStateOf<com.example.chat.island.core.IslandPermissionAccess?>(null) }
     disclosure?.let { access -> com.example.chat.island.core.IslandPermissionDisclosure(access,
         onContinue = { disclosure = null; access.open(context) }, onDismiss = { disclosure = null }) }
@@ -156,13 +156,13 @@ private fun StatusCard(context: Context) {
 /** Live island preview reflecting the current shape/animation settings. */
 @Composable
 private fun PreviewCard() {
-    val scale by IslandSettings.scale.collectAsState()
-    val widthScale by IslandSettings.widthScale.collectAsState()
-    val heightScale by IslandSettings.heightScale.collectAsState()
-    val corner by IslandSettings.corner.collectAsState()
-    val animSpeed by IslandSettings.animSpeed.collectAsState()
-    val glow by IslandSettings.glow.collectAsState()
-    val haptics by IslandSettings.haptics.collectAsState()
+    val scale by IslandSettings.scale.collectAsStateWithLifecycle()
+    val widthScale by IslandSettings.widthScale.collectAsStateWithLifecycle()
+    val heightScale by IslandSettings.heightScale.collectAsStateWithLifecycle()
+    val corner by IslandSettings.corner.collectAsStateWithLifecycle()
+    val animSpeed by IslandSettings.animSpeed.collectAsStateWithLifecycle()
+    val glow by IslandSettings.glow.collectAsStateWithLifecycle()
+    val haptics by IslandSettings.haptics.collectAsStateWithLifecycle()
 
     Card(Modifier.fillMaxWidth()) {
         Column(

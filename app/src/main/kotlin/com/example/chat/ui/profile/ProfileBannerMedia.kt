@@ -21,6 +21,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import com.example.chat.data.services.ProfileBannerVideoLimits as Limits
 import com.example.chat.core.audio.CommunicationPlaybackGuard
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** False unless the route/pager host explicitly owns the visible selected page. */
 internal val LocalBannerPlaybackSelected = staticCompositionLocalOf { false }
@@ -104,7 +105,7 @@ internal fun ProfileBannerMedia(url: String?, contentDescription: String?, modif
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val cm = remember(context) { context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager }
     val power = remember(context) { context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
-    val network by com.example.chat.ServiceLocator.networkMonitor.state.collectAsState()
+    val network by com.example.chat.ServiceLocator.networkMonitor.state.collectAsStateWithLifecycle()
     var resumed by remember(lifecycleOwner) { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     var windowFocused by remember(view) { mutableStateOf(view.hasWindowFocus()) }
     var saver by remember { mutableStateOf(true) }

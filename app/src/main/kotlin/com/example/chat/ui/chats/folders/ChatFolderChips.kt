@@ -55,6 +55,7 @@ import com.example.chat.data.local.ChatFolder
 import com.example.chat.data.local.ChatFolderStore
 import com.example.chat.core.theme.ThemeConfig
 import com.example.chat.domain.models.Conversation
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Local chat folders as a second chip row under the stock filter chips
  *  (Telegram parity, client-side only). "All" restores the stock list; a
@@ -79,7 +80,7 @@ fun ChatFolderChips(
     resolvedConversationIds: Set<String>? = null,
     onOpenConversation: ((String) -> Unit)? = null,
 ) {
-    val revision by store.revision.collectAsState()
+    val revision by store.revision.collectAsStateWithLifecycle()
     // Legacy getters stay readable; checked snapshots are required only for writes.
     val folders = remember(store, revision) { store.folders() }
     val selectedFolderIndex = folders.indexOfFirst { it.id == selectedFolderId } + 1

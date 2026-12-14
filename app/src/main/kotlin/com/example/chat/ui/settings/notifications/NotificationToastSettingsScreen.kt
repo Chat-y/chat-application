@@ -74,7 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -701,7 +701,7 @@ fun NotificationToastSettingsScreen(preferences: ChatyPreferencesController, onB
     }
 // Previous implementation retained:     val p = preferences.toasts
     val p = toastPrefs
-    val saveState by preferences.saveState.collectAsState()
+    val saveState by preferences.saveState.collectAsStateWithLifecycle()
     val onlineCard = remember(toastPrefs) { toastCardSlice(ToastCardType.online, toastPrefs) }
     val storyCard = remember(toastPrefs) { toastCardSlice(ToastCardType.story, toastPrefs) }
     val profileCard = remember(toastPrefs) { toastCardSlice(ToastCardType.profile, toastPrefs) }

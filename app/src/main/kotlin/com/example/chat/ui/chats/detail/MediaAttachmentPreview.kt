@@ -33,6 +33,7 @@ import com.example.chat.domain.models.MessageAttachment
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Resolve storage paths through the same port as the viewer. Never leave a silent blank tile. */
 @Composable
@@ -61,7 +62,7 @@ internal fun MediaAttachmentPreview(
     // Tap-to-download: set when the media is a plain miss on this device (not view-once/restricted).
     var dlReq by remember(attachment.url, binding?.session) { mutableStateOf<com.example.chat.data.media.MediaDownloadManager.Request?>(null) }
     val dlFlow = remember(dlReq) { dlReq?.let { com.example.chat.ServiceLocator.mediaDownloads.stateFlow(it) } }
-    val dlState = dlFlow?.collectAsState()?.value
+    val dlState = dlFlow?.collectAsStateWithLifecycle()?.value
     val reduceMotionForTick = com.example.chat.ui.kit.rememberChatyReduceMotion()
     LaunchedEffect(dlState, dlReq, reduceMotionForTick) {
         if (dlState == com.example.chat.data.media.MediaDownloadState.Done) {

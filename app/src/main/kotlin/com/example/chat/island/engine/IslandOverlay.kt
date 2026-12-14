@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
@@ -155,10 +155,10 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
 
 @Composable
 private fun OverlayContent() {
-    val privateScreen by IslandController.privacySuppressed.collectAsState()
-    val enabled by IslandSettings.enabled.collectAsState()
-    val mode by IslandController.mode.collectAsState()
-    val idle by IslandSettings.idlePill.collectAsState()
+    val privateScreen by IslandController.privacySuppressed.collectAsStateWithLifecycle()
+    val enabled by IslandSettings.enabled.collectAsStateWithLifecycle()
+    val mode by IslandController.mode.collectAsStateWithLifecycle()
+    val idle by IslandSettings.idlePill.collectAsStateWithLifecycle()
     // Privacy removes the content immediately; it is never left in an exit animation.
     // Previous implementation retained:
     // if (privateScreen || !enabled || (mode == IslandMode.Idle && !idle)) return
@@ -170,23 +170,23 @@ private fun OverlayContent() {
     androidx.compose.runtime.SideEffect { if (mode != IslandMode.Idle) lastLive.value = mode }
     // Reduce-motion is honored here as well: no fade, no scale, instant swap.
     val reduceMotionIsland = com.example.chat.ui.kit.rememberChatyReduceMotion()
-    val notificationFrame by IslandController.displayedNotificationFrame.collectAsState()
+    val notificationFrame by IslandController.displayedNotificationFrame.collectAsStateWithLifecycle()
     val view = LocalView.current
     val acknowledged = androidx.compose.runtime.remember(view) { arrayOfNulls<IslandController.NotificationFrame>(1) }
     val pending = androidx.compose.runtime.remember(view) { arrayOfNulls<IslandController.NotificationFrame>(1) }
-    val level by IslandController.level.collectAsState()
-    val scale by IslandSettings.scale.collectAsState()
-    val width by IslandSettings.widthScale.collectAsState()
-    val height by IslandSettings.heightScale.collectAsState()
-    val corner by IslandSettings.corner.collectAsState()
-    val speed by IslandSettings.animSpeed.collectAsState()
-    val glow by IslandSettings.glow.collectAsState()
-    val haptics by IslandSettings.haptics.collectAsState()
-    val appAccent by IslandSettings.islandAppAccent.collectAsState()
-    val seed by IslandSettings.accentSeed.collectAsState()
-    val editor by IslandController.replying.collectAsState()
-    val waiting by IslandController.queued.collectAsState()
-    val music by IslandController.secondary.collectAsState()
+    val level by IslandController.level.collectAsStateWithLifecycle()
+    val scale by IslandSettings.scale.collectAsStateWithLifecycle()
+    val width by IslandSettings.widthScale.collectAsStateWithLifecycle()
+    val height by IslandSettings.heightScale.collectAsStateWithLifecycle()
+    val corner by IslandSettings.corner.collectAsStateWithLifecycle()
+    val speed by IslandSettings.animSpeed.collectAsStateWithLifecycle()
+    val glow by IslandSettings.glow.collectAsStateWithLifecycle()
+    val haptics by IslandSettings.haptics.collectAsStateWithLifecycle()
+    val appAccent by IslandSettings.islandAppAccent.collectAsStateWithLifecycle()
+    val seed by IslandSettings.accentSeed.collectAsStateWithLifecycle()
+    val editor by IslandController.replying.collectAsStateWithLifecycle()
+    val waiting by IslandController.queued.collectAsStateWithLifecycle()
+    val music by IslandController.secondary.collectAsStateWithLifecycle()
     androidx.compose.animation.AnimatedVisibility(
         visible = islandVisible,
         enter = if (reduceMotionIsland) androidx.compose.animation.EnterTransition.None

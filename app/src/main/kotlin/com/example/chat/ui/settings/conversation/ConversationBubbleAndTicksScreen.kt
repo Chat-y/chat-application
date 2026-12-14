@@ -46,7 +46,7 @@ import com.example.chat.ui.kit.GbSettingRow
 import com.example.chat.ui.kit.GbSwitchTile
 import com.example.chat.ui.kit.rememberGbPickers
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -324,7 +324,7 @@ private fun ScopedConversationBubbleAndTicksScreen(
         },
     )
     // Lifecycle-aware collection is separately blocked by the excluded dependency/controller work.
-    val state by model.uiState.collectAsState()
+    val state by model.uiState.collectAsStateWithLifecycle()
     val bubbleRollout = rememberConversationStyleRollout(preferences,CONVERSATION_BUBBLE_ROLLOUT,generation)
     val p = state.preferences
     val messageGap = rememberConversationMessageGap(preferences,generation)

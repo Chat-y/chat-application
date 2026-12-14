@@ -29,7 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,9 +90,9 @@ private fun IslandSettingsContent(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val onboarded by IslandSettings.onboarded.collectAsState()
-    val enabled by IslandSettings.enabled.collectAsState()
-    val running by IslandService.running.collectAsState()
+    val onboarded by IslandSettings.onboarded.collectAsStateWithLifecycle()
+    val enabled by IslandSettings.enabled.collectAsStateWithLifecycle()
+    val running by IslandService.running.collectAsStateWithLifecycle()
 
     val coreOk = remember(tick) { Perms.coreOk(context) }
     val ready = onboarded && coreOk

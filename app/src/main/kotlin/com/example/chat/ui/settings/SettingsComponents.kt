@@ -28,7 +28,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,7 +102,7 @@ val LocalSettingsSaveFailure = androidx.compose.runtime.staticCompositionLocalOf
 @Composable
 private fun SettingsSaveFailedRow() {
     val provided = LocalSettingsSaveFailure.current ?: return
-    val state by provided.state.collectAsState()
+    val state by provided.state.collectAsStateWithLifecycle()
     if (state !is com.example.chat.core.preferences.SaveState.Failed) return
     val colors = LocalAppColors.current
     Row(

@@ -9,7 +9,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +60,7 @@ internal fun rememberPackStore(): ContentPackStore? {
 internal fun rememberDownloadedEmojiArt(style: String, unicode: String): String? {
     if (ChatyEmojiPack.normalize(style) == ChatyEmojiPack.SYSTEM) return null // Custom emoji display disabled.
     val store = rememberPackStore() ?: return null
-    val revision by store.revision.collectAsState()
+    val revision by store.revision.collectAsStateWithLifecycle()
     val path = remember(style, unicode) {
         val assetPath = (if (style == ChatyEmojiPack.TELEGRAM_LOTTIE) ChatyEmojiPack.lottieAssetPath(unicode) else ChatyEmojiPack.assetPathFor(style, unicode)) ?: return@remember null
         // assets/emoji/<packId>/<file> -> pack store id + file name. The server

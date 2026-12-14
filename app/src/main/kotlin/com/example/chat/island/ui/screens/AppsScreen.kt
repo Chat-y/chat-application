@@ -33,7 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,7 +118,7 @@ fun AppsScreen() {
         value = withContext(Dispatchers.IO) { loadApps(context, ownPackage) }
     }
 
-    val blocked by IslandSettings.blockedApps.collectAsState()
+    val blocked by IslandSettings.blockedApps.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
     var filterName by rememberSaveable { mutableStateOf(AppFilter.All.name) }

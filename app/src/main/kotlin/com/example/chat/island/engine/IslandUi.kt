@@ -66,6 +66,7 @@ import java.util.Date
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sin
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val panelInk = Color(0xFF090B10)
 private val panelText = Color(0xFFF7F8FA)
@@ -107,7 +108,7 @@ fun DynamicIslandUi(
     onSwipe: ((SwipeDir) -> Unit)? = null, modifier: Modifier = Modifier, styleOverride: KindStyle? = null
 ) {
     val reducedMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
-    val customizations by IslandSettings.kindStyles.collectAsState()
+    val customizations by IslandSettings.kindStyles.collectAsStateWithLifecycle()
     val style = styleOverride ?: customizations[kindOf(mode)?.key] ?: KindStyle()
     val expanded = level == IslandLevel.Expanded || level == IslandLevel.Large
     val effectiveRoundness = (if (style.corner < 0) cornerFactor else style.corner).coerceIn(.2f, 1f)

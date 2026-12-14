@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -89,7 +89,7 @@ fun ConversationMoreOptionsScreen(preferences: ChatyPreferencesController, onBac
         },
     )
     // Lifecycle-aware collection is separately blocked by the excluded dependency/controller work.
-    val p by model.uiState.collectAsState()
+    val p by model.uiState.collectAsStateWithLifecycle()
     val multiColourNames = rememberConversationMultiColourNames(preferences)
     val dateChip = rememberConversationDateChip(preferences)
     val extraOptions = rememberConversationExtraOptions(preferences)

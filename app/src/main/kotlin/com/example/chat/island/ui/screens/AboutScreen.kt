@@ -34,7 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,10 +100,10 @@ private fun HeroCard(context: Context) {
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val scale by IslandSettings.scale.collectAsState()
-            val corner by IslandSettings.corner.collectAsState()
-            val animSpeed by IslandSettings.animSpeed.collectAsState()
-            val glow by IslandSettings.glow.collectAsState()
+            val scale by IslandSettings.scale.collectAsStateWithLifecycle()
+            val corner by IslandSettings.corner.collectAsStateWithLifecycle()
+            val animSpeed by IslandSettings.animSpeed.collectAsStateWithLifecycle()
+            val glow by IslandSettings.glow.collectAsStateWithLifecycle()
             DynamicIslandUi(
                 mode = IslandMode.Media("Chaty", "Preview", true),
                 level = IslandLevel.Compact,
@@ -161,7 +161,7 @@ private fun DeviceInfoCard() {
 
 @Composable
 private fun StatusCard() {
-    val running by IslandService.running.collectAsState()
+    val running by IslandService.running.collectAsStateWithLifecycle()
     Card(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),

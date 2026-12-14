@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,7 +98,7 @@ fun AppRoot() {
     var deletionRecoveryNotice by remember { mutableStateOf<String?>(null) }
     var deletionReceiptBusy by remember { mutableStateOf(false) }
     val deletionRecoveryScope = androidx.compose.runtime.rememberCoroutineScope()
-    val deletionRecoveryWarning by ServiceLocator.deletionRecoveryState.collectAsState()
+    val deletionRecoveryWarning by ServiceLocator.deletionRecoveryState.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(deletionRecoveryWarning) {
         deletionRecoveryWarning?.let { deletionRecoveryNotice = it }
     }
@@ -269,7 +269,7 @@ fun AppRoot() {
         var pendingSettingsDestination by androidx.compose.runtime.saveable.rememberSaveable {
             mutableStateOf<com.example.chat.ui.settings.SettingsDestination?>(null)
         }
-        val lockRequired by ServiceLocator.appLock.lockRequired.collectAsState()
+        val lockRequired by ServiceLocator.appLock.lockRequired.collectAsStateWithLifecycle()
         com.example.chat.ui.profile.BannerPlaybackRecovery()
         androidx.compose.runtime.LaunchedEffect(route, passwordResetNeedsLogin) {
             val api=ServiceLocator.apiBackend
@@ -306,7 +306,7 @@ fun AppRoot() {
             (ServiceLocator.apiBackend.isAuthenticated && lockEnabled && !initialLockChecked)
         val concealProtectedRoute = protectedRoute && ServiceLocator.apiBackend.isAuthenticated &&
             (initialAccessPending || (lockEnabled && lockRequired))
-    val heldSendRevision by ServiceLocator.heldSendRevision.collectAsState()
+    val heldSendRevision by ServiceLocator.heldSendRevision.collectAsStateWithLifecycle()
     var heldSendIds by remember(rootAccount) { mutableStateOf<List<String>>(emptyList()) }
     var heldSendBusy by remember(rootAccount) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(heldSendRevision, rootAccount, initialAccessPending, lockRequired, protectedRoute) {
@@ -390,7 +390,7 @@ fun AppRoot() {
         androidx.compose.runtime.LaunchedEffect(Unit) { try { ServiceLocator.startBadgeSync() } catch (_: Exception) {} }
         // Message notification tapped: open that chat once signed in and unlocked.
         // Prior room-id-only state did not carry the originating account.
-        val notificationRoomOpen by com.example.chat.notifications.ChatyNotifications.pendingRoomOpen.collectAsState()
+        val notificationRoomOpen by com.example.chat.notifications.ChatyNotifications.pendingRoomOpen.collectAsStateWithLifecycle()
         // androidx.compose.runtime.LaunchedEffect(notificationRoomId, ServiceLocator.apiBackend.isAuthenticated, lockRequired) {
         //     val roomId = notificationRoomId ?: return@LaunchedEffect
         //     val api = ServiceLocator.apiBackend
@@ -458,7 +458,7 @@ fun AppRoot() {
         // Launcher shortcut tap (static res/xml/shortcuts.xml via MainActivity). Consumed
         // only once the authenticated shell is visible and the app lock is satisfied; the
         // session/TTL/lock matrix lives in LauncherShortcutPolicy (JVM-tested).
-        val pendingShortcut by com.example.chat.LauncherShortcutRouter.pending.collectAsState()
+        val pendingShortcut by com.example.chat.LauncherShortcutRouter.pending.collectAsStateWithLifecycle()
         androidx.compose.runtime.LaunchedEffect(pendingShortcut, rootAccount, initialAccessPending, lockRequired, route) {
             val p = pendingShortcut ?: return@LaunchedEffect
             if (initialAccessPending) return@LaunchedEffect
@@ -642,7 +642,7 @@ fun AppRoot() {
         val v2Owner=ServiceLocator.apiBackend.authSnapshot()
         var useLegacyAuth by remember(v2Workspace) { mutableStateOf(false) }
         val v2Flow = remember(v2Owner,v2Workspace,useLegacyAuth) { if(com.example.chat.ReleaseFeatures.AUTH_V2_CONTRACTS && !useLegacyAuth) ServiceLocator.apiBackend.authV2Flow(v2Owner,v2Workspace) else null }
-        val authV2Link by com.example.chat.ui.auth.v2.AuthV2LinkRouter.links.collectAsState()
+        val authV2Link by com.example.chat.ui.auth.v2.AuthV2LinkRouter.links.collectAsStateWithLifecycle()
         var authLinkNotice by remember { mutableStateOf<String?>(null) }
         androidx.compose.runtime.LaunchedEffect(authV2Link, v2Flow, initialAccessPending, lockRequired) {
             val link = authV2Link ?: return@LaunchedEffect
@@ -1129,7 +1129,7 @@ fun AppRoot() {
                 var pushedDataUsage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 var accountSwitcherOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 var accountRecentsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                val inactiveAccountAlert by com.example.chat.notifications.ChatyNotifications.pendingAccountAlert.collectAsState()
+                val inactiveAccountAlert by com.example.chat.notifications.ChatyNotifications.pendingAccountAlert.collectAsStateWithLifecycle()
                 androidx.compose.runtime.LaunchedEffect(inactiveAccountAlert, lockRequired) {
                     val hash = inactiveAccountAlert ?: return@LaunchedEffect
                     if (lockRequired) return@LaunchedEffect
@@ -1139,7 +1139,7 @@ fun AppRoot() {
                     }
                     com.example.chat.notifications.ChatyNotifications.pendingAccountAlert.value = null
                 }
-                val accountCallRoute by com.example.chat.notifications.ChatyNotifications.pendingAccountCall.collectAsState()
+                val accountCallRoute by com.example.chat.notifications.ChatyNotifications.pendingAccountCall.collectAsStateWithLifecycle()
                 var waitingCallChoice by remember { mutableStateOf<com.example.chat.notifications.ChatyNotifications.AccountCallRoute?>(null) }
                 var accountCallBusy by remember { mutableStateOf(false) }
                 suspend fun answerAccountCall(route: com.example.chat.notifications.ChatyNotifications.AccountCallRoute, endCurrent: Boolean) {

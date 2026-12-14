@@ -48,7 +48,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,7 +106,7 @@ fun AppLockOverlay(
         }
     }
     DisposableEffect(controller) { onDispose { controller.dispose() } }
-    val ui by controller.state.collectAsState()
+    val ui by controller.state.collectAsStateWithLifecycle()
     var password by remember(controller) { mutableStateOf("") }
     val cs = MaterialTheme.colorScheme
     val locked = !ui.capabilitiesReady || ui.busy || ui.cooldownSeconds > 0

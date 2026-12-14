@@ -49,7 +49,7 @@ import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -154,7 +154,7 @@ fun ConversationEntryStyleScreen(preferences: ChatyPreferencesController, onBack
         },
     )
     // Lifecycle-aware collection is separately blocked by the excluded dependency/controller work.
-    val p by model.uiState.collectAsState()
+    val p by model.uiState.collectAsStateWithLifecycle()
     val composerAppearance = rememberConversationComposerAppearance(preferences)
 
     var previewOtherMode by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -163,7 +163,7 @@ fun ConversationEntryStyleScreen(preferences: ChatyPreferencesController, onBack
     val pickers = rememberGbPickers()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val notice by model.uiEvent.collectAsState()
+    val notice by model.uiEvent.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(model, notice?.id) {
         val event = notice ?: return@LaunchedEffect
         val result = snackbar.showSnackbar("${event.label} applied",

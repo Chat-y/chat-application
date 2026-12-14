@@ -19,7 +19,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,7 +34,7 @@ import com.example.chat.island.ui.components.icon
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivitiesScreen() {
-    val selected by IslandSettings.triggers.collectAsState()
+    val selected by IslandSettings.triggers.collectAsStateWithLifecycle()
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.tab_activities)) }) }) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),

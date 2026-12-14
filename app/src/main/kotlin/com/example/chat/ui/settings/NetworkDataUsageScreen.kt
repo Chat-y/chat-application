@@ -33,7 +33,7 @@ import androidx.compose.material3.Text
 import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,8 +139,8 @@ fun NetworkStatusScreen(onBack: () -> Unit) {
 fun DataUsageScreen(onBack: () -> Unit) {
     val monitor = ServiceLocator.transferMonitor
     // Avoid transfer updates recomposing a stopped settings destination.
-    val transfers by monitor.items.collectSettingsState() // prior collectAsState()
-    val totals by monitor.totals.collectSettingsState() // prior collectAsState()
+    val transfers by monitor.items.collectSettingsState() // prior collectAsStateWithLifecycle()
+    val totals by monitor.totals.collectSettingsState() // prior collectAsStateWithLifecycle()
     // Do not keep the subscriber-gated 1s traffic sampler awake off-screen.
     val trafficOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val trafficState = ServiceLocator.appTrafficMonitor.state

@@ -19,7 +19,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +73,7 @@ private fun groupOf(kind: IslandKind): KindGroup = when (kind) {
 
 @Composable
 fun KindCustomizeCard() {
-    val styles by IslandSettings.kindStyles.collectAsState()
+    val styles by IslandSettings.kindStyles.collectAsStateWithLifecycle()
     var editingKind by remember { mutableStateOf<IslandKind?>(null) }
     var editingAll by remember { mutableStateOf(false) }
 
@@ -198,7 +198,7 @@ private fun KindRow(
 
 @Composable
 private fun KindPreview(kind: IslandKind, style: KindStyle, expanded: Boolean, caption: String) {
-    val globalCorner by IslandSettings.corner.collectAsState()
+    val globalCorner by IslandSettings.corner.collectAsStateWithLifecycle()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 DynamicIslandUi(
             mode = previewMode(kind),

@@ -57,7 +57,7 @@ fun HomeTagFilters(
 ) {
     // The key disposes the sheet and its coroutine scope across account/store changes.
     key(accountIdentity, store) {
-        val revision by store.revision.collectAsState()
+        val revision by store.revision.collectAsStateWithLifecycle()
         val tags = remember(store, revision) { store.folders() }
         var create by remember { mutableStateOf(false) }
         var editing by remember { mutableStateOf<ChatFolder?>(null) }
@@ -328,6 +328,7 @@ import com.example.chat.domain.models.Conversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Tags are the existing local folder IDs, not server groups or new conversations. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -348,7 +349,7 @@ fun HomeTagFilters(
 ) {
     // The key disposes the sheet and its coroutine scope across account/store changes.
     key(accountIdentity, store) {
-        val revision by store.revision.collectAsState()
+        val revision by store.revision.collectAsStateWithLifecycle()
         val tags = remember(store, revision) { store.folders() }
         var create by remember { mutableStateOf(false) }
         var editing by remember { mutableStateOf<ChatFolder?>(null) }

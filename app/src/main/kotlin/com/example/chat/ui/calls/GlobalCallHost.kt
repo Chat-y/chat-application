@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,7 +40,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
     if (!isAuthenticated) return
     val service = remember { ServiceLocator.callSignaling }
     val feedback = remember { ServiceLocator.callQualityFeedback }
-    val qualityPrompt by feedback.prompt.collectAsState()
+    val qualityPrompt by feedback.prompt.collectAsStateWithLifecycle()
     var qualitySaveBusy by remember { mutableStateOf(false) }
 
     val presentation = remember { ServiceLocator.callPresentationController }
@@ -76,9 +76,9 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         }
     }
     val feedbackRequest = qualityPrompt
-    val feedbackLocked by ServiceLocator.appLock.lockRequired.collectAsState()
+    val feedbackLocked by ServiceLocator.appLock.lockRequired.collectAsStateWithLifecycle()
     val feedbackLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val feedbackLifecycleState by feedbackLifecycle.lifecycle.currentStateFlow.collectAsState()
+    val feedbackLifecycleState by feedbackLifecycle.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     if (feedbackRequest != null && !feedbackLocked &&
         feedbackRequest.owner === ServiceLocator.apiBackend.authSnapshot() &&
         feedbackLifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
@@ -139,7 +139,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
     // "Answer" tapped on the incoming-call notification: accept as soon as the offer is here
     // (when the app was closed it arrives a moment after the socket reconnects).
     val pendingCallAction by com.example.chat.notifications.ChatyNotifications.pendingCallAction
-        .collectAsState()
+        .collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(pendingCallAction, revision) {
         val act = pendingCallAction ?: return@LaunchedEffect
         if (act.owner == null || ServiceLocator.apiBackend.authSnapshot() !== act.owner) {

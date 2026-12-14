@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -288,8 +288,8 @@ fun SettingsSubHost(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) { serverCallAudience = null }
                 }
-                val audioMode by ServiceLocator.audioSettingsController.preferenceModeState.collectAsState()
-                val audioSaveFailed by ServiceLocator.audioSettingsController.saveError.collectAsState()
+                val audioMode by ServiceLocator.audioSettingsController.preferenceModeState.collectAsStateWithLifecycle()
+                val audioSaveFailed by ServiceLocator.audioSettingsController.saveError.collectAsStateWithLifecycle()
                 CallSettingsScreen(
                     preferences = prefs,
                     audioPreferenceSummary = callAudioPreferenceSummary(audioMode, audioSaveFailed),

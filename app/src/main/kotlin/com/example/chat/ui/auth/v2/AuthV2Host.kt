@@ -13,6 +13,7 @@ import com.example.chat.ui.auth.*
 import com.example.chat.ui.core.components.auth.*
 import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Flag-gated destination. Legacy entry points stay unchanged while the server is undeployed. */
 @Composable
@@ -25,7 +26,7 @@ fun AuthV2Host(flow: AuthV2FlowController, register: Boolean, initialWorkspace: 
     val credentialSupport=rememberAuthCredentials()
     val scope = com.example.chat.ui.core.components.auth.rememberAuthRequestScope(active)
     var step by remember { mutableStateOf(if(register) "register" else "login") }
-    val invitation by AuthV2LinkRouter.verifiedInvitation.collectAsState()
+    val invitation by AuthV2LinkRouter.verifiedInvitation.collectAsStateWithLifecycle()
     var email by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var username by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

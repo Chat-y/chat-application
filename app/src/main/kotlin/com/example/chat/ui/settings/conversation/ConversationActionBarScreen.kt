@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 // Unused legacy import: import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -104,8 +104,8 @@ fun ConversationActionBarScreen(preferences: ChatyPreferencesController, onBack:
         },
     )
     // Lifecycle-aware collection is separately blocked by the excluded dependency/controller work.
-    val p by model.uiState.collectAsState()
-    val debugUsage by model.debugUsage.collectAsState()
+    val p by model.uiState.collectAsStateWithLifecycle()
+    val debugUsage by model.debugUsage.collectAsStateWithLifecycle()
     val headerAppearance = rememberConversationHeaderAppearance(preferences)
     var openColourTarget by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val headerCallbacks = androidx.compose.runtime.remember(preferences,model) {

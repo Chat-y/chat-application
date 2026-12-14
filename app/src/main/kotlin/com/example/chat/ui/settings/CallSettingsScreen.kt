@@ -59,7 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -477,7 +477,7 @@ fun CallSettingsScreen(
             }
         }
         val feedbackController = remember { com.example.chat.ServiceLocator.callQualityFeedback }
-        val feedbackState by feedbackController.state.collectAsState()
+        val feedbackState by feedbackController.state.collectAsStateWithLifecycle()
         val feedbackOwner = remember { com.example.chat.ServiceLocator.apiBackend.authSnapshot() }
         ChatySettingsSection("Call quality feedback", "Optional prompt after every 20 completed calls while enabled. Only shared device totals and Good/Poor counts are saved across accounts, with no caller details or uploads.") {
             ChatySwitchTile(title = "Ask about call quality", value = feedbackState.enabled,

@@ -9,7 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -27,11 +27,11 @@ enum class ThemeMode(@StringRes val label: Int) {
 fun AppTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
-    val selection by IslandSettings.theme.collectAsState()
-    val wallpaper by IslandSettings.accentSource.collectAsState()
-    val accent by IslandSettings.accentSeed.collectAsState()
-    val backgroundType by IslandSettings.bgStyle.collectAsState()
-    val backgroundColor by IslandSettings.bgColor.collectAsState()
+    val selection by IslandSettings.theme.collectAsStateWithLifecycle()
+    val wallpaper by IslandSettings.accentSource.collectAsStateWithLifecycle()
+    val accent by IslandSettings.accentSeed.collectAsStateWithLifecycle()
+    val backgroundType by IslandSettings.bgStyle.collectAsStateWithLifecycle()
+    val backgroundColor by IslandSettings.bgColor.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val dark = selection == 2 || selection == 3 || (selection == 0 && systemDark)
     val base = if (wallpaper == 0 && Build.VERSION.SDK_INT >= 31) {

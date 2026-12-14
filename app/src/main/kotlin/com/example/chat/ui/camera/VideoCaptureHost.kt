@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Enter only after the photo session has unbound. No implicit recording or send. */
 @Composable
@@ -33,7 +34,7 @@ fun VideoCaptureHost(
     var surface by remember { mutableStateOf<PreviewView?>(null) }
     var session by remember { mutableStateOf<CameraVideoSession?>(null) }
     var state by remember { mutableStateOf<VideoSessionState>(VideoSessionState.Preparing) }
-    val holdPhase = holdRequest?.phase?.collectAsState()?.value
+    val holdPhase = holdRequest?.phase?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(holdRequest, holdPhase, state, session) {
         val video=session ?: return@LaunchedEffect
         val ready=state as? VideoSessionState.Ready

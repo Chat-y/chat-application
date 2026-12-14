@@ -41,7 +41,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -158,10 +158,10 @@ private fun ToggleRow(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ShapeSection() {
-    val scale by IslandSettings.scale.collectAsState()
-    val widthScale by IslandSettings.widthScale.collectAsState()
-    val heightScale by IslandSettings.heightScale.collectAsState()
-    val corner by IslandSettings.corner.collectAsState()
+    val scale by IslandSettings.scale.collectAsStateWithLifecycle()
+    val widthScale by IslandSettings.widthScale.collectAsStateWithLifecycle()
+    val heightScale by IslandSettings.heightScale.collectAsStateWithLifecycle()
+    val corner by IslandSettings.corner.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_shape_title)) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,9 +226,9 @@ private fun PresetButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun AnimationSection() {
-    val animSpeed by IslandSettings.animSpeed.collectAsState()
-    val glow by IslandSettings.glow.collectAsState()
-    val haptics by IslandSettings.haptics.collectAsState()
+    val animSpeed by IslandSettings.animSpeed.collectAsStateWithLifecycle()
+    val glow by IslandSettings.glow.collectAsStateWithLifecycle()
+    val haptics by IslandSettings.haptics.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_animation_title)) {
         FlowSlider(
@@ -251,8 +251,8 @@ private fun AnimationSection() {
 
 @Composable
 private fun PositionSection() {
-    val offsetX by IslandSettings.offsetX.collectAsState()
-    val offsetY by IslandSettings.offsetY.collectAsState()
+    val offsetX by IslandSettings.offsetX.collectAsStateWithLifecycle()
+    val offsetY by IslandSettings.offsetY.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_position_title)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -297,11 +297,11 @@ private fun PositionSection() {
 
 @Composable
 private fun BehaviorSection() {
-    val autoCollapseSec by IslandSettings.autoCollapseSec.collectAsState()
-    val idlePill by IslandSettings.idlePill.collectAsState()
-    val stickyNotif by IslandSettings.stickyNotif.collectAsState()
-    val islandAppAccent by IslandSettings.islandAppAccent.collectAsState()
-    val swipeSkip by IslandSettings.swipeSkip.collectAsState()
+    val autoCollapseSec by IslandSettings.autoCollapseSec.collectAsStateWithLifecycle()
+    val idlePill by IslandSettings.idlePill.collectAsStateWithLifecycle()
+    val stickyNotif by IslandSettings.stickyNotif.collectAsStateWithLifecycle()
+    val islandAppAccent by IslandSettings.islandAppAccent.collectAsStateWithLifecycle()
+    val swipeSkip by IslandSettings.swipeSkip.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_behavior_title)) {
         FlowSlider(
@@ -372,10 +372,10 @@ private fun SwipeActionChooser(
 
 @Composable
 private fun SwipeSection() {
-    val swipeUp by IslandSettings.swipeUp.collectAsState()
-    val swipeDown by IslandSettings.swipeDown.collectAsState()
-    val swipeLeft by IslandSettings.swipeLeft.collectAsState()
-    val swipeRight by IslandSettings.swipeRight.collectAsState()
+    val swipeUp by IslandSettings.swipeUp.collectAsStateWithLifecycle()
+    val swipeDown by IslandSettings.swipeDown.collectAsStateWithLifecycle()
+    val swipeLeft by IslandSettings.swipeLeft.collectAsStateWithLifecycle()
+    val swipeRight by IslandSettings.swipeRight.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_swipe_title)) {
         SwipeActionChooser(stringResource(R.string.customize_swipe_up), swipeUp) {
@@ -406,8 +406,8 @@ private val ACCENT_PRESETS: List<Long> = listOf(
 
 @Composable
 private fun AccentSection() {
-    val accentSource by IslandSettings.accentSource.collectAsState()
-    val accentSeed by IslandSettings.accentSeed.collectAsState()
+    val accentSource by IslandSettings.accentSource.collectAsStateWithLifecycle()
+    val accentSeed by IslandSettings.accentSeed.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_accent_title)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -481,8 +481,8 @@ private fun ColorSwatch(argb: Long, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun BackgroundSection() {
-    val bgStyle by IslandSettings.bgStyle.collectAsState()
-    val bgColor by IslandSettings.bgColor.collectAsState()
+    val bgStyle by IslandSettings.bgStyle.collectAsStateWithLifecycle()
+    val bgColor by IslandSettings.bgColor.collectAsStateWithLifecycle()
 
     SectionCard(stringResource(R.string.customize_background_title)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -556,7 +556,7 @@ private fun CustomBackgroundControls(bgColor: Int) {
 
 @Composable
 private fun ThemeSection() {
-    val theme by IslandSettings.theme.collectAsState()
+    val theme by IslandSettings.theme.collectAsStateWithLifecycle()
     val labels = listOf(
         R.string.theme_system,
         R.string.theme_light,
@@ -584,7 +584,7 @@ private fun ThemeSection() {
 @Composable
 private fun LanguageSection() {
     val context = LocalContext.current
-    val current by AppLanguage.language.collectAsState()
+    val current by AppLanguage.language.collectAsStateWithLifecycle()
     val options = listOf(
         AppLanguage.SYSTEM to R.string.lang_system,
         AppLanguage.ENGLISH to R.string.lang_english,
