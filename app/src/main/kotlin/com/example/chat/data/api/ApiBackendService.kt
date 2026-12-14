@@ -1769,6 +1769,9 @@ class ApiBackendService(
     @Volatile private var activeConversationId: String? = null
     private val activeConversationIds = java.util.concurrent.CopyOnWriteArraySet<String>()
     val activeConversation: String? get() = activeConversationId
+    /** True when the chat is on screen in any pane (single or split). */
+    fun isConversationActive(roomId: String): Boolean =
+        roomId == activeConversationId || roomId in activeConversationIds
     fun setSplitActiveConversations(ids: Set<String>) {
         val cleaned = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         activeConversationIds.clear()

@@ -285,7 +285,7 @@ class ChatyNotificationCoordinator(
         val gate = ChatyNotificationPolicy.MessageGate(
             globalEnabled = prefs.notification.enableGlobalNotifications, signedIn = signedIn,
             fromMe = message.senderId == me, conversationMuted = convoMuted, appForeground = foreground(),
-            conversationOpen = api.activeConversation == message.conversationId,
+            conversationOpen = api.isConversationActive(message.conversationId),
             systemOrDeleted = message.type == MessageType.system || message.isDeletedForEveryone ||
                 message.isDeletedForMe || message.isRevokedBySender,
         )
