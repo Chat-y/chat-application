@@ -2,6 +2,8 @@ package com.example.chat.data.services
 
 import com.example.chat.core.util.parseIsoToInstant
 import com.example.chat.data.remote.PostgrestQueryClient
+import com.example.chat.data.remote.RETIRED_SUPABASE_MESSAGE
+import com.example.chat.data.remote.RetiredSupabaseTransport
 import com.example.chat.domain.models.CallDirection
 import com.example.chat.domain.models.CallRecord
 import com.example.chat.domain.models.CallType
@@ -16,7 +18,8 @@ import java.time.Instant
  * trigger) plus [start]/[retry] refreshes - same visible behavior, same
  * mapping.
  */
-class CallHistoryService(
+@Deprecated(RETIRED_SUPABASE_MESSAGE)
+class CallHistoryService @RetiredSupabaseTransport constructor(
     private val queryClient: PostgrestQueryClient,
     private val currentUserId: () -> String?,
     private val notifyChanged: () -> Unit = {},

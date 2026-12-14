@@ -16,7 +16,8 @@ import org.json.JSONObject
  *  performs: `_client.from(t).select(cols).eq(..).inFilter(..).order(..).limit(..)`
  *  -> GET {url}/rest/v1/{table} with PostgREST query params; rows returned as
  *  plain Kotlin maps in PostgREST order. */
-class PostgrestQueryClient(
+@Deprecated(RETIRED_SUPABASE_MESSAGE)
+class PostgrestQueryClient @RetiredSupabaseTransport constructor(
     private val supabaseUrl: String,
     private val publishableKey: String,
     private val accessToken: suspend () -> String?,

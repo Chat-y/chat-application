@@ -2,6 +2,7 @@ package com.example.chat
 
 import com.example.chat.data.api.*
 import com.example.chat.data.remote.SupabaseStorageClient
+import com.example.chat.data.remote.RetiredSupabaseTransport
 import com.example.chat.data.services.ChatMediaService
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -10,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** Service-level: a real ChatMediaService with a real SupabaseStorageClient whose OkHttp interceptor counts requests. */
+@OptIn(RetiredSupabaseTransport::class)
 class ChatMediaServiceScopeTest {
     private class MemStore : ApiSessionStore {
         override fun loadToken(): String? = null; override fun loadUserJson(): String? = null

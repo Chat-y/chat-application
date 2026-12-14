@@ -14,7 +14,8 @@ import org.json.JSONObject
 /** PostgREST RPC client over OkHttp. Mirrors supabase_dart's .rpc(): POST
  *  {url}/rest/v1/rpc/{fn} with apikey + bearer token, params as JSON object;
  *  scalars/rows/maps returned as plain Kotlin values (null on void). */
-class PostgrestRpcClient(
+@Deprecated(RETIRED_SUPABASE_MESSAGE)
+class PostgrestRpcClient @RetiredSupabaseTransport constructor(
     private val supabaseUrl: String,
     private val publishableKey: String,
     private val accessToken: suspend () -> String?,

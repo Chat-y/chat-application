@@ -52,7 +52,8 @@ interface RealtimeChannel {
  * routing by payload table is equivalent to supabase_dart's per-callback
  * dispatch.
  */
-class SupabaseRealtimeChannel(
+@Deprecated(RETIRED_SUPABASE_MESSAGE)
+class SupabaseRealtimeChannel @RetiredSupabaseTransport constructor(
     private val supabaseUrl: String,
     private val publishableKey: String,
     private val accessToken: suspend () -> String?,

@@ -19,7 +19,8 @@ import okio.buffer
  * the status-media bucket: upload (POST object, cacheControl 3600, no
  * upsert), remove (bulk delete by prefixes), and createSignedUrl.
  */
-class SupabaseStorageClient(
+@Deprecated(RETIRED_SUPABASE_MESSAGE)
+class SupabaseStorageClient @RetiredSupabaseTransport constructor(
     private val supabaseUrl: String,
     private val publishableKey: String,
     private val accessToken: suspend () -> String?,

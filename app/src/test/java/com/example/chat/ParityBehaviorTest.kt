@@ -1,5 +1,6 @@
 package com.example.chat
 
+import com.example.chat.data.remote.RetiredSupabaseTransport
 import com.example.chat.core.validators.ChatyValidators
 import com.example.chat.data.local.SnapshotCodec
 import com.example.chat.data.messaging.PendingSecureSend
@@ -38,6 +39,7 @@ import org.junit.Test
  * Kotlin source): each test names the Dart function whose observable
  * behavior it pins.
  */
+@OptIn(RetiredSupabaseTransport::class)
 class ParityBehaviorTest {
 
     // ── input_validators.dart ────────────────────────────────────────────

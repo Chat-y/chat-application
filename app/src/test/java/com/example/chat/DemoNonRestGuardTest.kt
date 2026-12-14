@@ -7,6 +7,7 @@ import com.example.chat.data.remote.PostgrestQueryClient
 import com.example.chat.data.remote.PostgrestRpcClient
 import com.example.chat.data.remote.SupabaseRealtimeChannel
 import com.example.chat.data.remote.RealtimeSubscribeStatus
+import com.example.chat.data.remote.RetiredSupabaseTransport
 import com.example.chat.data.remote.SupabaseStorageClient
 import kotlinx.coroutines.runBlocking
 import okhttp3.WebSocket
@@ -22,6 +23,7 @@ import org.junit.Test
  *  socket factory, and FCM registration owns its own OkHttp transport - none
  *  of them pass through the guarded REST transport, so each must fail closed
  *  on DemoMode.active / the synthetic demo token on its own. */
+@OptIn(RetiredSupabaseTransport::class)
 class DemoNonRestGuardTest {
 
     @After fun reset() { DemoMode.active = false }
