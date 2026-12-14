@@ -1413,6 +1413,8 @@ class ApiBackendService(
     @Volatile private var lastConversationsSyncMs = 0L
     @Volatile private var socketWasDisconnected = false
     private val syncedRooms = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Last bounded fallback poll per room, so the 4 s loop cannot re-fetch a room it just fetched. */
+    private val fallbackFetchAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val dirtyRooms = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // ── 13 Dec 2026: paged history, older pages and after_cursor catch-up ──────────
@@ -2757,7 +2759,11 @@ class ApiBackendService(
                                 syncActiveRoomMessages(target)
                             }
                         }
-                        if (!conversationsSyncedFromServer || conversationsDirty || (!realtime.isConnected && ticks % 3 == 0)) {
+                        // While the socket is down the room list was re-fetched every 12 s. A push
+                        // or a reconnect still refreshes it immediately; the idle poll is a minute.
+                        if (!conversationsSyncedFromServer || conversationsDirty ||
+                            (!realtime.isConnected && ticks % DISCONNECTED_ROOM_LIST_TICKS == 0)
+                        ) {
                             loadConversationsIfNeeded(force = conversationsDirty)
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -2879,7 +2885,32 @@ class ApiBackendService(
 
     private suspend fun syncActiveRoomMessages(chatId: String) {
         val expected = authSnapshot()
-        val remote = withContext(Dispatchers.IO) { chat.listMessages(chatId) } ?: return
+        if (authSnapshot() !== expected) return
+        // Bounded fallback poll. The 4 s loop used to call the unpaged endpoint here, so a
+        // 5,000 message room was re-sent in full 900 times an hour while the socket was down.
+        val polledAt = android.os.SystemClock.elapsedRealtime()
+        if (!FallbackFetchPolicy.shouldFetch(
+                isDirty = chatId in dirtyRooms,
+                isOpenConversation = chatId == activeConversationId,
+                nowMs = polledAt,
+                lastFetchMs = fallbackFetchAtMs[chatId],
+            )
+        ) return
+        fallbackFetchAtMs[chatId] = polledAt
+        val page = withContext(Dispatchers.IO) { historyReader(expected).listMessagesPage(chatId) } ?: return
+        if (authSnapshot() !== expected) return
+        val remote = page.messages
+        // Keep the paging cursors current so an older page and the cursor catch-up stay
+        // usable from a room that was only ever polled.
+        page.latestCursor?.let { latestCursorByRoom[chatId] = it }
+        val older = page.nextCursor
+        if (older != null) {
+            olderCursorByRoom[chatId] = older
+            olderExhaustedRooms.remove(chatId)
+        } else {
+            olderCursorByRoom.remove(chatId)
+            olderExhaustedRooms.add(chatId)
+        }
         var changed = false
         var gone: List<com.example.chat.data.local.AttachmentRef> = emptyList()
         val applied = withAuthScope(expected) {
@@ -2891,11 +2922,19 @@ class ApiBackendService(
                         // Prior: (isQueued(it.id) || remote.none { r -> r.text == it.text })
                         (isQueued(it.id) || remote.none { r -> ApiMessageDeliveryMerge.acknowledgesPending(it, r) })
                 }.toMutableList()
-                val hasChanges = merged != current
+                // The poll carries the newest page, not the whole room, so keep every row this
+                // process already holds that is older than the page. Without this the paged poll
+                // would collapse a scrolled-back conversation to its newest page every tick.
+                val oldestRemote = remote.minOfOrNull { it.createdAt }
+                val olderTail = if (oldestRemote == null) emptyList() else current.filter { m ->
+                    m.id.isNotBlank() && m.createdAt.isBefore(oldestRemote) && merged.none { it.id == m.id }
+                }
+                val combined = (merged + olderTail).sortedBy { it.createdAt }.toMutableList()
+                val hasChanges = combined != current
                 if (hasChanges) {
                     // Same invalidation as applyLoadedMessages.
-                    gone = com.example.chat.data.media.AttachmentRefs.refsGone(chatId, current.toList(), merged)
-                    _messages[chatId] = merged
+                    gone = com.example.chat.data.media.AttachmentRefs.refsGone(chatId, current.toList(), combined)
+                    _messages[chatId] = combined
                     remote.lastOrNull()?.let { lastMsg ->
                         val idx = _conversations.indexOfFirst { it.id == chatId }
                         if (idx != -1) {
@@ -5084,6 +5123,8 @@ class ApiBackendService(
         // 5-minute margin against the 15-minute access-token lifetime; the
         // refresh is skipped while a call is active (unless already expired).
         const val REFRESH_MARGIN_SECONDS = 5 * 60L
+        /** 4 s ticks: the disconnected room-list poll runs once a minute, not every 12 s. */
+        const val DISCONNECTED_ROOM_LIST_TICKS = 15
         const val TYPING_TTL_MS = 6_000L
         const val RESUME_STALE_MS = 60_000L
         const val INITIAL_LOGIN_SYNC_TIMEOUT_MS = 2_500L
