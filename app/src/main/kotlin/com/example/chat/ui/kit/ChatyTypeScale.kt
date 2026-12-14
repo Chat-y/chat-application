@@ -5,58 +5,70 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * The seven type roles the app actually draws, replacing 37 hand-set font sizes.
+ * The nine type roles, on a 4 dp rhythm, with the two scaling tiers the font-scale complaint needs.
  *
- * Each role reuses a size the app already uses most at that rank (15 sp body, 13.5 sp body small,
- * 12 sp label), so the first migration commit moves as little text as possible. The scale is
- * deliberately not Material's: the app must not inherit Material's type language, and Material has
- * no role for what Chaty draws (conversation title, message preview, presence, unread count).
+ * Each role maps to a Compose typography slot, so Material interop survives while no screen reads a
+ * Material type style directly. Sizes are Gemini's authoritative set, reconciled before it arrived.
  *
- * Rules that come with it:
- *  - line height is always set by the role, never inherited, because 1,374 font sizes had only 64
- *    line heights between them;
- *  - 12 sp is the floor for any text that carries information. [caption] is 12 sp for that reason;
- *  - a screen passes a role, not a size. [ChatyText] takes the role; `ChatyText.raw` remains for the
- *    handful of genuinely bespoke cases (the call timer, the QR caption).
+ * The two tiers are the point:
+ *  - [Tier.Content] scales raw to whatever the OS asks, up to [MAX_CONTENT_SCALE] (200%), because a
+ *    bubble wraps and the composer grows. Message body, input, thread title, sender name, caption.
+ *  - [Tier.Chrome] caps at [MAX_CHROME_SCALE] (1.35): anything with a fixed container or a trailing
+ *    toggle. That is the case that spilled in the owner's screenshot, and a row with a switch stacks
+ *    vertically above 1.35 or below 340 dp width.
  *
- * Sizes are scaled by the theme's font scale at read time ([scaledSize]), so a user theme that sets
- * fontScale still works, and the clamp matches [ChatyDimens] so geometry and type cannot disagree.
+ * Two roles sit below the audit's 12 sp floor and are documented exceptions rather than oversights:
+ * [timestamp] at 11 sp and [badge] at 10.5 sp are chrome, never content, and both are capped at 1.35.
  */
 enum class ChatyTypeRole(
     val sizeSp: Float,
     val lineHeightSp: Float,
     val weight: Int,
+    val tier: Tier,
+    val composeSlot: String,
     val trackingSp: Float = 0f,
 ) {
-    /** Home identity wordmark, empty-state headline. */
-    display(28f, 34f, 700, -0.5f),
+    /** Screen titles. Maps to headlineSmall. */
+    screenTitle(20f, 26f, 600, Tier.Chrome, "headlineSmall", -0.2f),
 
-    /** Screen titles, dialog titles. */
-    title(22f, 28f, 600, -0.3f),
+    /** The open thread's title. Maps to titleMedium. */
+    threadTitle(16f, 22f, 600, Tier.Content, "titleMedium"),
 
-    /** Section headers, settings group titles. */
-    heading(18f, 24f, 600, 0f),
+    /** Sender name in a group thread. Maps to labelLarge. */
+    senderName(13f, 18f, 600, Tier.Content, "labelLarge"),
 
-    /** Message text, row subtitle, paragraph copy. */
-    body(15f, 22f, 400, 0.15f),
+    /** Message body. Maps to bodyLarge. */
+    messageBody(15.5f, 21f, 400, Tier.Content, "bodyLarge", 0.1f),
 
-    /** Secondary rows, settings subtitles. */
-    bodySmall(13.5f, 20f, 400, 0.1f),
+    /** Composer input. Same metrics as the body, separate role so it can diverge. */
+    input(15.5f, 21f, 400, Tier.Content, "bodyLarge", 0.1f),
 
-    /** Buttons, chips, dock labels, tab labels. */
-    label(12f, 16f, 500, 0.4f),
+    /** Secondary copy: previews, subtitles, captions. Maps to bodyMedium. */
+    caption(13.5f, 18f, 400, Tier.Content, "bodyMedium", 0.1f),
 
-    /** Timestamps, presence, badges. 12 sp, not 11: this is the information floor. */
-    caption(12f, 16f, 500, 0.4f);
+    /** Button and action labels. Maps to labelLarge. */
+    buttonLabel(14f, 18f, 600, Tier.Chrome, "labelLarge", 0.1f),
 
-    /** Size after the theme and system font scale, clamped the same way geometry is. */
-    fun scaledSize(fontScale: Float): Float = sizeSp * fontScale.coerceIn(MIN_SCALE, MAX_SCALE)
+    /** Timestamps. Maps to labelSmall. Exception to the 12 sp floor: chrome, never content. */
+    timestamp(11f, 14f, 500, Tier.Chrome, "labelSmall", 0.4f),
 
-    fun scaledLineHeight(fontScale: Float): Float = lineHeightSp * fontScale.coerceIn(MIN_SCALE, MAX_SCALE)
+    /** Unread and count badges. Exception to the 12 sp floor: numerals in a 16 dp badge. */
+    badge(10.5f, 13f, 600, Tier.Chrome, "labelSmall", 0.3f);
 
-    fun size(fontScale: Float): TextUnit = scaledSize(fontScale).sp
+    enum class Tier { Content, Chrome }
 
-    fun lineHeight(fontScale: Float): TextUnit = scaledLineHeight(fontScale).sp
+    /** The scale this role actually uses for a given system and theme font scale. */
+    fun scaleFactor(systemScale: Float, themeScale: Float = 1f): Float {
+        val requested = systemScale * themeScale
+        val max = if (tier == Tier.Content) MAX_CONTENT_SCALE else MAX_CHROME_SCALE
+        return requested.coerceIn(MIN_SCALE, max)
+    }
+
+    fun size(systemScale: Float, themeScale: Float = 1f): TextUnit =
+        (sizeSp * scaleFactor(systemScale, themeScale)).sp
+
+    fun lineHeight(systemScale: Float, themeScale: Float = 1f): TextUnit =
+        (lineHeightSp * scaleFactor(systemScale, themeScale)).sp
 
     fun weight(): FontWeight = FontWeight(weight)
 
@@ -64,9 +76,18 @@ enum class ChatyTypeRole(
 
     companion object {
         const val MIN_SCALE = 0.85f
-        const val MAX_SCALE = 1.6f
 
-        /** The floor for informational text, in sp before scaling. */
+        /** Content may grow to 200%: bubbles wrap, the composer grows. */
+        const val MAX_CONTENT_SCALE = 2.0f
+
+        /** Chrome caps here: fixed containers and trailing toggles do not grow. */
+        const val MAX_CHROME_SCALE = 1.35f
+
+        /** A row with a trailing switch stacks vertically above this scale or below 340 dp. */
+        const val STACKING_SCALE = 1.35f
+        const val STACKING_MIN_WIDTH_DP = 340
+
+        /** The floor for informational text. Timestamp and badge are the two documented exceptions. */
         const val INFORMATION_FLOOR_SP = 12f
     }
 }

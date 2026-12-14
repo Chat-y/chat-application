@@ -358,8 +358,8 @@ fun SettingsRootScreen(
                 item {
                 Column(
                     Modifier.fillMaxWidth()
-                        .background(colors.surfaceSecondary, RoundedCornerShape(topStart = com.example.chat.ui.kit.ChatyRadius.containerDp.dp, topEnd = com.example.chat.ui.kit.ChatyRadius.containerDp.dp))
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(topStart = com.example.chat.ui.kit.ChatyRadius.containerDp.dp, topEnd = com.example.chat.ui.kit.ChatyRadius.containerDp.dp))
+                        .background(colors.surfaceSecondary, RoundedCornerShape(topStart = com.example.chat.ui.kit.ChatyRadius.sheetDp.dp, topEnd = com.example.chat.ui.kit.ChatyRadius.sheetDp.dp))
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(topStart = com.example.chat.ui.kit.ChatyRadius.sheetDp.dp, topEnd = com.example.chat.ui.kit.ChatyRadius.sheetDp.dp))
                         .navigationBarsPadding().padding(top = ChatySpacing.md, bottom = ChatySpacing.base),
                 ) {
                     var settingsRowOrdinal = -1

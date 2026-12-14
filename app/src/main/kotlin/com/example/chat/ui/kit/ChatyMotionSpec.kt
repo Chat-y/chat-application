@@ -54,6 +54,30 @@ object ChatyMotionSpec {
     /** Micro press, for controls under 48dp. */
     val microPress: Easing = CubicBezierEasing(0.25f, 0.46f, 0.45f, 0.94f)
 
+    // --- Named transitions ----------------------------------------------------------------
+    /** Send: a spring, not a tween. Damping and stiffness are the approved pair. */
+    val sendSpring: SpringSpec<Float> = spring(dampingRatio = 0.80f, stiffness = 620f)
+
+    /** Receive: slightly softer than send, so an arriving message does not read as a send. */
+    val receiveSpring: SpringSpec<Float> = spring(dampingRatio = 0.84f, stiffness = 520f)
+
+    /** Screen push and pop. Asymmetric on purpose: arriving is slower than leaving. */
+    const val PUSH_MS = 260
+    const val POP_MS = 220
+
+    /** Sheet open and close. Closing is quicker so dismissal feels immediate. */
+    const val SHEET_OPEN_MS = 240
+    const val SHEET_CLOSE_MS = 180
+
+    /**
+     * The damping range these springs live in, and the reason it is narrow.
+     *
+     * Below 0.74 a spring rings visibly on a 144 Hz OLED; above 0.88 it stops reading as physical.
+     * Refresh rate changes no token, only how the tokens are implemented.
+     */
+    const val MIN_DAMPING = 0.74f
+    const val MAX_DAMPING = 0.88f
+
     // --- Springs --------------------------------------------------------------------------
     /** Follows a finger or a settle with no visible bounce. */
     val settleSpring: SpringSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 700f)
@@ -62,8 +86,13 @@ object ChatyMotionSpec {
 }
 
 /**
- * A duration that is zero when the platform asks for reduced motion. Pass the token you would
- * use, get back what to actually animate with.
+ * A duration that is zero when the platform asks for reduced motion. Pass the token you would use, get
+ * back what to actually animate with.
+ *
+ * Two behaviours are not durations and have to be handled at the call site, both from the owner's own
+ * past complaints: with reduced motion on, the typing indicator draws a static glyph rather than an
+ * endless pulse, and a newly arrived message never shifts the viewport while someone is reading
+ * history (insert without scrolling to it when the list is not at the bottom).
  */
 @Composable
 fun motionDurationMs(preferredMs: Int): Int =

@@ -364,7 +364,7 @@ fun ConversationRow(
                                 // Type role, not a size: 16 sp with the density folded in was a number
                                 // nobody could reason about. body is 15 sp, which is the scale's reading
                                 // size, and the user's own text size still applies through fontScale.
-                                role = com.example.chat.ui.kit.ChatyTypeRole.body,
+                                role = com.example.chat.ui.kit.ChatyTypeRole.messageBody,
                                 fontScale = (textSizeScale * theme.fontScale).toFloat(),
                                 weight = if (conversation.unreadCount > 0) FontWeight.W800 else FontWeight.W600,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -433,7 +433,7 @@ fun ConversationRow(
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                role = com.example.chat.ui.kit.ChatyTypeRole.bodySmall,
+                                role = com.example.chat.ui.kit.ChatyTypeRole.caption,
                                 fontScale = subtitleScale,
                                 modifier = Modifier.weight(1f),
                             )
@@ -447,7 +447,7 @@ fun ConversationRow(
                                     conversation.unreadCount > 0 -> contactNameColor
                                     else -> messageTextColor
                                 },
-                                role = com.example.chat.ui.kit.ChatyTypeRole.bodySmall,
+                                role = com.example.chat.ui.kit.ChatyTypeRole.caption,
                                 fontScale = subtitleScale,
                                 weight = if (subtitleActive) FontWeight.W700 else FontWeight.W400,
                                 modifier = Modifier.weight(1f),
