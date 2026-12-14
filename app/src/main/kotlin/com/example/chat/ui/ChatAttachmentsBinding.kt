@@ -288,6 +288,12 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                         }
                         val scopeNow = attachmentAccount
                         var endUpload: (() -> Unit)? = null
+                        // A failed upload must not delete its source: for an edited, trimmed or
+                        // stripped capture the staged file is the only copy of that work, and the
+                        // old unconditional delete in `finally` destroyed it on a network drop.
+                        // Delete only once a usable attachment exists. Kept files are bounded by
+                        // the 24 h stale sweep over `chaty-outgoing-*` in MediaReviewScreen.
+                        var attachmentReady = false
                         try {
                         endUpload = com.example.chat.data.messaging.AttachmentUploadTracker.begin(
                             com.example.chat.data.messaging.ConversationDispatchLocks.accountKey(
@@ -309,7 +315,7 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                             } else {
                                 file.name
                             }
-                            return MessageAttachment(
+                            val attachment = MessageAttachment(
                                 id = java.util.UUID.randomUUID().toString(),
                                 type = type,
                                 name = effectiveName,
@@ -317,10 +323,19 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                                 url = uploaded["url"]?.toString() ?: throw IllegalStateException("Upload response did not contain a media URL."),
                                 durationSeconds = durationSeconds,
                             )
+                            attachmentReady = true
+                            return attachment
                         } finally {
                             endUpload?.invoke()
+                            // The compressed derivative is always a throwaway copy of uploadTarget,
+                            // never the user's only file, so it is deleted either way.
                             compressedTemp?.delete()
-                            if (stagedFile.parentFile == context.cacheDir && stagedFile.name.startsWith("chaty-outgoing-")) {
+                            if (StagedUploadCleanup.deleteOnFinish(
+                                    succeeded = attachmentReady,
+                                    inCacheDir = stagedFile.parentFile == context.cacheDir,
+                                    outgoingPrefix = stagedFile.name.startsWith("chaty-outgoing-"),
+                                )
+                            ) {
                                 stagedFile.delete()
                             }
                         }
