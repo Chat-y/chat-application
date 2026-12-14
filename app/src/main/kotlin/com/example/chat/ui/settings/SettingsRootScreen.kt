@@ -358,8 +358,8 @@ fun SettingsRootScreen(
                 item {
                 Column(
                     Modifier.fillMaxWidth()
-                        .background(colors.surfaceSecondary, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .background(colors.surfaceSecondary, RoundedCornerShape(topStart = com.example.chat.ui.kit.ChatyRadius.containerDp.dp, topEnd = com.example.chat.ui.kit.ChatyRadius.containerDp.dp))
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(topStart = com.example.chat.ui.kit.ChatyRadius.containerDp.dp, topEnd = com.example.chat.ui.kit.ChatyRadius.containerDp.dp))
                         .navigationBarsPadding().padding(top = ChatySpacing.md, bottom = ChatySpacing.base),
                 ) {
                     var settingsRowOrdinal = -1
@@ -367,8 +367,8 @@ fun SettingsRootScreen(
                         Column(Modifier.fillMaxWidth().padding(start = ChatySpacing.md, top = ChatySpacing.sm, end = ChatySpacing.md, bottom = ChatySpacing.sm)) {
                             Text(group.title, Modifier.padding(start = ChatySpacing.md, top = ChatySpacing.sm, end = ChatySpacing.md, bottom = ChatySpacing.sm).semantics { heading() }, color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Column(
-                                Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(24.dp))
-                                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
+                                Modifier.fillMaxWidth().background(colors.surface, com.example.chat.ui.kit.ChatyRadius.card)
+                                    .border(1.dp, colors.borderSubtle, com.example.chat.ui.kit.ChatyRadius.card).clip(com.example.chat.ui.kit.ChatyRadius.card),
                             ) {
                                 group.rows.forEachIndexed { i, row ->
                                     settingsRowOrdinal += 1
