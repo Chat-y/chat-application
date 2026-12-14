@@ -72,10 +72,10 @@ class AuthV2FlowControllerTest {
         val harness = Harness()
         harness.transport.status = 202
         harness.transport.response = """{"data":{"status":"registration_received","expires_in_minutes":10}}"""
-        val start = harness.controller.startRegister("maya@example.com", "maya", "password9", "+12025550123")
+        val start = harness.controller.startRegister("maya@example.com", "maya", "Password9abc", "+12025550123")
         assertEquals(10, start.expiresInMinutes)
         harness.controller.retryRegisterStart()
-        harness.controller.startRegister("maya@example.com", "maya", "password9", "+12025550123")
+        harness.controller.startRegister("maya@example.com", "maya", "Password9abc", "+12025550123")
         harness.transport.status = 200
         harness.transport.response = sessionResponse()
         val completion = harness.controller.completeRegister("123 456")
@@ -94,7 +94,7 @@ class AuthV2FlowControllerTest {
         val harness = Harness()
         harness.transport.status = 202
         harness.transport.response = """{"data":{"status":"registration_received"}}"""
-        harness.controller.startRegister("maya@example.com", "maya", "password9", "+12025550123")
+        harness.controller.startRegister("maya@example.com", "maya", "Password9abc", "+12025550123")
         assertEquals("maya@example.com", harness.controller.pendingRegisterEmail)
         harness.transport.response =
             """{"data":{"status":"pending_approval","approval_id":"a-1","email":"maya@example.com"}}"""
@@ -217,7 +217,7 @@ class AuthV2FlowControllerTest {
     @Test fun invitationTokenRemainsInExactRegistrationRetryPayload() = runBlocking {
         val h=Harness()
         h.transport.response="""{"data":{"status":"registration_received","username_alternatives":[]}}"""
-        h.controller.startRegister("fixture@example.com","fixture","password9","+12025550123",inviteToken="test-token-abcdefghijkl")
+        h.controller.startRegister("fixture@example.com","fixture","Password9abc","+12025550123",inviteToken="test-token-abcdefghijkl")
         h.controller.retryRegisterStart()
         val first=org.json.JSONObject(h.transport.calls[h.transport.calls.size-2].body!!)
         val retry=org.json.JSONObject(h.transport.calls.last().body!!)
@@ -245,7 +245,7 @@ class AuthV2FlowControllerTest {
 
     @Test fun invalidInviteTokenNeverReachesRegistrationTransport() = runBlocking {
         val h=Harness()
-        try {h.controller.startRegister("fixture@example.com","fixture","password9","+12025550123",inviteToken="bad/token");fail("Invalid invite token accepted")}
+        try {h.controller.startRegister("fixture@example.com","fixture","Password9abc","+12025550123",inviteToken="bad/token");fail("Invalid invite token accepted")}
         catch(_:IllegalArgumentException) { }
         assertTrue(h.transport.calls.isEmpty())
     }

@@ -41,10 +41,25 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
         prefs.all.keys.filter { binding -> prefs.getString(binding, null) !in retained.map { it.accountKey } }.forEach { prefs.edit().remove(it).commit() }
         retained.filter { !it.sessionExpired }.forEach { meta ->
             if (!mayContinue()) { complete = false; return@forEach }
-            val credentials = api.multiAccount.credentialsFor(meta.accountKey) ?: run { complete = false; return@forEach }
-            val bearer = credentials.accessToken
+            var credentials = api.multiAccount.credentialsFor(meta.accountKey) ?: run { complete = false; return@forEach }
             val base = safeBase(meta.baseUrl) ?: run { complete = false; return@forEach }
-            if (!current(meta, bearer) || credentials.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) { complete = false; return@forEach }
+            // FCM token audit (14 Dec 2026): an inactive account whose access token had expired was skipped
+            // right here, so it never got a binding and its pushes stopped. Renew that account's own token
+            // and register with the renewed one instead of skipping it.
+            // Previous source: if (!current(meta, bearer) || credentials.expiresAtEpochMs?.let { it <=
+            // System.currentTimeMillis() } == true) { complete = false; return@forEach }
+            if (!current(meta, credentials.accessToken) ||
+                credentials.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) {
+                if (!mayContinue()) { complete = false; return@forEach }
+                val renewed = try {
+                    api.refreshRegisteredAccountToken(meta.accountKey)
+                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { false }
+                credentials = api.multiAccount.credentialsFor(meta.accountKey) ?: run { complete = false; return@forEach }
+                if (!renewed && !current(meta, credentials.accessToken)) { complete = false; return@forEach }
+            }
+            val bearer = credentials.accessToken
+            if (!current(meta, bearer)) { complete = false; return@forEach }
             try {
                 val body = JSONObject().put("fcm_token", fcmToken).put("device_type", "android").toString()
                 var response = transport.execute("POST", "$base/me/devices", headers(meta, bearer), body)

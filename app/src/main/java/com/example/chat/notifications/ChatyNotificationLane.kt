@@ -32,7 +32,7 @@ interface ChatyNotificationSink {
     fun cancelMessage(tag: String)
     fun postIncomingCall(tag: String, callerName: String, isVideo: Boolean, declineNonce: String?)
     fun cancelIncomingCall(tag: String)
-    fun postMissedCall(tag: String, summaryTag: String, group: String) { throw UnsupportedOperationException("Missed-call sink unavailable") }
+    fun postMissedCall(tag: String, summaryTag: String, group: String, callerName: String? = null) { throw UnsupportedOperationException("Missed-call sink unavailable") }
     fun cancelMissedCall(tag: String) { throw UnsupportedOperationException("Missed-call sink unavailable") }
     fun postCallbackReminder(tag: String) { throw UnsupportedOperationException("Call-reminder sink unavailable") }
     fun cancelCallbackReminder(tag: String) { throw UnsupportedOperationException("Call-reminder sink unavailable") }
@@ -127,7 +127,7 @@ class ChatyNotificationLane(
     }
 
     /** Terminal receipts retain owner admission but do not require a still-live call ID. */
-    fun postMissedCall(owner: ApiAccountScope, callId: String) {
+    fun postMissedCall(owner: ApiAccountScope, callId: String, callerName: String? = null) {
         submit {
             if (!admitted(owner)) return@submit
             val tag = "mc:${owner.generation}:call:$callId"
@@ -136,7 +136,7 @@ class ChatyNotificationLane(
             records[summary] = Record(Kind.MISSED, owner.generation)
             pendingCancel.remove(tag)
             pendingCancel.remove(summary)
-            runCatching { sink.postMissedCall(tag, summary, "chaty.missed:${owner.generation}") }
+            runCatching { sink.postMissedCall(tag, summary, "chaty.missed:${owner.generation}", callerName) }
         }
     }
 

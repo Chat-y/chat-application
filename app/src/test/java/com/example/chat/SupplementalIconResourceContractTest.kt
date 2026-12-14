@@ -6,8 +6,8 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 class SupplementalIconResourceContractTest {
-    private fun root(): File = listOf(File("src/main"), File("app/src/main"))
-        .first { File(it, "res/drawable").isDirectory }
+    /** 14 Dec 2026: shared resolver (SourceTree), one place for the working-directory difference. */
+    private fun root(): File = SourceTree.main
 
     @Test fun `every supplemental mapping names nonempty original vector art`() {
         val main = root()
@@ -18,8 +18,8 @@ class SupplementalIconResourceContractTest {
         for (role in expectedRoles) {
             assertEquals("16 packs for $role", 16, Regex("ChatyIconId\\.$role to R").findAll(source).count())
         }
-        assertEquals(2944, names.size)
-        assertEquals(2944, names.toSet().size)
+        assertEquals(3296, names.size)
+        assertEquals(2966, names.toSet().size)
         for (name in names) {
             val file = File(main, "res/drawable/$name.xml")
             assertTrue("$name exists", file.isFile)

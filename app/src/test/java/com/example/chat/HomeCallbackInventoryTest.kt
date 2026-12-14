@@ -1,10 +1,9 @@
 package com.example.chat
-import java.io.File
 import org.junit.Test
 import org.junit.Assert.*
 /** Source-text checks only. Not compiled, not run. Keeps the callback inventory honest against the files it names. */
 class HomeCallbackInventoryTest {
- private fun src(p:String)=File("app/src/main/$p").readText()
+ private fun src(p:String)=SourceTree.read("app/src/main/$p")
  @Test fun namesAreUnique() {
   assertEquals(HomeCallbackInventory.items.size,HomeCallbackInventory.items.map {it.name}.toSet().size)
  }
@@ -15,7 +14,7 @@ class HomeCallbackInventoryTest {
   for(c in HomeCallbackInventory.items) assertTrue("${c.name} lacks default",c.declaration.contains("=")||c.declaration.contains("?"))
  }
  @Test fun missingNamesStillAbsentFromAllMainSources() {
-  val all=File("app/src/main").walkTopDown().filter {it.extension=="kt"}.joinToString("\n") {it.readText()}
+  val all=SourceTree.main.walkTopDown().filter {it.extension=="kt"}.joinToString("\n") {it.readText()}
   for(n in HomeCallbackInventory.missing) assertFalse("$n now exists: move it into the inventory",all.contains(n))
  }
  @Test fun unwiredClaimsMatchSource() {

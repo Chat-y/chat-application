@@ -4,6 +4,8 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.example.chat.core.audio.CallRingerPlayer
+import com.example.chat.core.audio.CallRingtonePlayer
 import com.example.chat.core.preferences.ChatyPreferencesController
 import com.example.chat.data.api.ApiAccountScope
 import com.example.chat.data.api.ApiBackendService
@@ -54,7 +56,18 @@ class ChatyNotificationCoordinator(
     /** Foreground incoming-call ring (Bandi's ChatyNotifications.startRinging intent, coordinator-owned):
      *  audible/vibrating ring ONLY while a live incoming call is present and the app is foreground;
      *  backgrounded calls ring through the system notification instead (never both). */
-    private val foregroundRinger = ForegroundCallRinger(AndroidRingtonePlayer(context))
+    // 14 Dec 2026 (audio integration): one ring engine for the whole app. CallRingtonePlayer honours the
+    // ringer mode, Do Not Disturb, the vibrate-for-calls setting, the chosen tone and the call quiet-hours
+    // window the owner settled on. AndroidRingtonePlayer below is kept for review, no longer constructed.
+    private val foregroundRinger = ForegroundCallRinger(
+        CallRingerPlayer(
+            CallRingtonePlayer(
+                context,
+                toneId = { "default" },
+                quietHoursActive = { callPresentation?.value?.quietHours?.activeNow() == true },
+            ),
+        ),
+    )
     private data class AlertAdmission(val owner: ApiAccountScope, val callId: String, val quiet: Boolean)
     @Volatile private var alertAdmission: AlertAdmission? = null
     private val alertAdmissionLock = Any()
@@ -105,7 +118,7 @@ class ChatyNotificationCoordinator(
             // Enqueue terminal receipt now, before a later Calls-screen clear can overtake it.
             if (receipt?.missed == true && receipt.account === api.authSnapshot()) {
                 val key = "${receipt.account.generation}:${receipt.callId}"
-                if (markMissedReported(key)) lane.postMissedCall(receipt.account, receipt.callId)
+                if (markMissedReported(key)) lane.postMissedCall(receipt.account, receipt.callId, receipt.name)
             }
             scope.launch { onCallState() }
             // Prior deferred receipt: scope.launch { onCallState(receipt) }
@@ -155,8 +168,9 @@ class ChatyNotificationCoordinator(
     }
 
     override fun cancelIncomingCall(tag: String) = ChatyNotificationPoster.cancelIncomingCall(context, tag)
-    override fun postMissedCall(tag: String, summaryTag: String, group: String) =
+    override fun postMissedCall(tag: String, summaryTag: String, group: String, callerName: String?) =
         ChatyNotificationPoster.postMissedCall(context, style, tag, summaryTag, group,
+            callerName = callerName,
             // Failed/cold restore cannot expose history on the lock screen.
             hideOnLockScreen = callPresentation?.let { !it.isInitialized || it.value.hideCallHistoryOnLockScreen } ?: true)
     fun postCallbackReminder(owner: ApiAccountScope, requestId: String) = lane.postCallbackReminder(owner, requestId)
@@ -180,6 +194,22 @@ class ChatyNotificationCoordinator(
     fun cancelFor(conversationId: String) {
         // Fresh snapshot per the lane contract: only that owner's tag for this conversation can be cancelled.
         lane.cancelMessageFor(api.authSnapshot(), conversationId)
+    }
+
+    /**
+     * 14 Dec 2026: the ring-scoped foreground service owns the call notification, but it is started by
+     * the push before any account scope exists. Once the offer has authenticated it asks for the two
+     * action nonces here, so its Decline actually declines and its Answer opens the authenticated
+     * accept path, instead of both buttons opening the app.
+     */
+    fun incomingCallActionNonces(owner: ApiAccountScope, callId: String): Pair<String?, String?> {
+        if (api.authSnapshot() !== owner || callId.isBlank()) return null to null
+        if (calls.currentSession?.callId != callId || calls.currentSession?.state != com.example.chat.data.services.CallSessionState.incoming) {
+            return null to null
+        }
+        val decline = registry.register(owner, ChatyNotificationPolicy.ACTION_DECLINE, callId = callId)
+        val accept = registry.register(owner, ChatyNotificationPolicy.ACTION_ACCEPT, callId = callId)
+        return decline to accept
     }
 
     /** Content-free watched-read alert; the existing lane revalidates scope at OS dispatch. */
@@ -241,6 +271,13 @@ class ChatyNotificationCoordinator(
     }
 
     private suspend fun onCallState() {
+        // 14 Dec 2026 (audio integration): stop first, restore second. The 3 s restore wait below used to
+        // sit in front of the stop decision, so a ring could keep playing for up to three seconds after the
+        // call was answered, declined or cancelled.
+        val beforeRestore = snapshotCall()
+        if (beforeRestore == null || !beforeRestore.live || !beforeRestore.incoming || beforeRestore.outgoing) {
+            foregroundRinger.stop()
+        }
         val restored = try {
             // A stalled disk restore must not indefinitely hide Open to answer.
             // Initialize runs in the store's own scope; timeout only abandons this wait.
@@ -265,9 +302,12 @@ class ChatyNotificationCoordinator(
             quiet = quiet,
         )
         if (snap == null || !snap.live || !snap.incoming || snap.outgoing) {
-            snap?.callId?.let { ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:$it") }
+            // 14 Dec 2026: these cancels addressed the "c:fcm:" tag, which nothing has posted since the
+            // ring service took over the call notification. Cancel the untagged notification the ring
+            // service posts, and the lane's own tag for the call that was last announced.
+            ChatyNotificationPoster.cancelIncomingCall(context)
             lastIncomingCallId?.let {
-                ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:$it")
+                ChatyNotificationPoster.cancelIncomingCall(context)
                 lane.cancelCallFor(api.authSnapshot(), it)
             }
             lastIncomingCallId = null
@@ -275,7 +315,15 @@ class ChatyNotificationCoordinator(
             return
         }
         if (!foreground()) {
-            ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:${snap.callId}")
+            // 14 Dec 2026: one owner per call notification. While the ring service is running it holds
+            // the call notification (it started before this state existed), so a second post here is the
+            // duplicate the user sees. It still registers the nonces, which is what the ring service asks
+            // for once the offer has authenticated.
+            if (com.example.chat.notifications.IncomingCallRingService.running) {
+                lastIncomingCallId = snap.callId
+                return
+            }
+            ChatyNotificationPoster.cancelIncomingCall(context)
             val decline = registry.register(snap.account, ChatyNotificationPolicy.ACTION_DECLINE, callId = snap.callId)
             // Admission (scope + live call) is re-checked on the lane thread at execution time.
             lastIncomingCallId = snap.callId
@@ -283,9 +331,9 @@ class ChatyNotificationCoordinator(
         } else {
             // App came to the foreground while the full-screen alert was up: the in-app call
             // UI owns the incoming call now, so the system notification is withdrawn.
-            ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:${snap.callId}")
+            ChatyNotificationPoster.cancelIncomingCall(context)
             lastIncomingCallId?.let {
-                ChatyNotificationPoster.cancelIncomingCall(context, "c:fcm:$it")
+                ChatyNotificationPoster.cancelIncomingCall(context)
                 lane.cancelCallFor(snap.account, it)
             }
             lastIncomingCallId = null
@@ -367,6 +415,12 @@ class ChatyNotificationCoordinator(
                     if (replySender(account, id, text, replyNonce)) {
                         registry.dropNonce(replyNonce)
                         lane.cancelMessageFor(account, id)
+                    } else {
+                        // 14 Dec 2026: a failed reply used to vanish with no trace. Replace the notification
+                        // with the same conversation plus a plain failure line, so the user is not left
+                        // believing the message was sent.
+                        lane.postMessage(account, id, "Chaty", "Message not sent. Open Chaty to retry.",
+                            System.currentTimeMillis(), null, null)
                     }
                 } finally { repliesInFlight.remove(replyNonce) }
             }
@@ -439,50 +493,52 @@ class ForegroundCallRinger(private val player: RingerPlayer) {
 /** Bandi's startRinging/stopRinging semantics: default ringtone, looping, on the ringtone usage
  *  stream (system ringer mode and DND stay under the user's control); vibrates unless the ringer
  *  is fully silent; every failure is contained and logged, never thrown into the call flow. */
-class AndroidRingtonePlayer(private val context: Context) : RingerPlayer {
-    private var ringtone: android.media.Ringtone? = null
-    private var vibrator: android.os.Vibrator? = null
-
-    override val isPlaying: Boolean get() = ringtone?.isPlaying == true
-
-    @Synchronized
-    override fun start() {
-        if (ringtone?.isPlaying == true) return
-        try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-            if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) {
-                ringtone = android.media.RingtoneManager.getRingtone(
-                    context, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
-                )?.apply {
-                    audioAttributes = android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) isLooping = true
-                    play()
-                }
-            }
-            if (am.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT) {
-                @Suppress("DEPRECATION")
-                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                val pattern = longArrayOf(0, 1000, 800)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    v?.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
-                } else {
-                    @Suppress("DEPRECATION") v?.vibrate(pattern, 0)
-                }
-                vibrator = v
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("ChatyNotifCoordinator", "foreground ring failed: $e")
-        }
-    }
-
-    @Synchronized
-    override fun stop() {
-        try { ringtone?.stop() } catch (_: Exception) {}
-        try { vibrator?.cancel() } catch (_: Exception) {}
-        ringtone = null
-        vibrator = null
-    }
-}
+// 14 Dec 2026 (audio integration): no longer constructed. CallRingerPlayer over CallRingtonePlayer is
+// the ring engine now, because this one only consulted the ringer mode. Kept for review, not deleted.
+// class AndroidRingtonePlayer(private val context: Context) : RingerPlayer {
+//     private var ringtone: android.media.Ringtone? = null
+//     private var vibrator: android.os.Vibrator? = null
+//
+//     override val isPlaying: Boolean get() = ringtone?.isPlaying == true
+//
+//     @Synchronized
+//     override fun start() {
+//         if (ringtone?.isPlaying == true) return
+//         try {
+//             val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+//             if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) {
+//                 ringtone = android.media.RingtoneManager.getRingtone(
+//                     context, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+//                 )?.apply {
+//                     audioAttributes = android.media.AudioAttributes.Builder()
+//                         .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+//                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+//                         .build()
+//                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) isLooping = true
+//                     play()
+//                 }
+//             }
+//             if (am.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT) {
+//                 @Suppress("DEPRECATION")
+//                 val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+//                 val pattern = longArrayOf(0, 1000, 800)
+//                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+//                     v?.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
+//                 } else {
+//                     @Suppress("DEPRECATION") v?.vibrate(pattern, 0)
+//                 }
+//                 vibrator = v
+//             }
+//         } catch (e: Exception) {
+//             android.util.Log.w("ChatyNotifCoordinator", "foreground ring failed: $e")
+//         }
+//     }
+//
+//     @Synchronized
+//     override fun stop() {
+//         try { ringtone?.stop() } catch (_: Exception) {}
+//         try { vibrator?.cancel() } catch (_: Exception) {}
+//         ringtone = null
+//         vibrator = null
+//     }
+// }

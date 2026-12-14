@@ -521,7 +521,9 @@ fun ChatsHomeScreen(
         val previewEntries = buildHomeEntries(previewRows, homeStyle, spec, false,
             homePrefs.hideArchivedChats, gbBool("key_mas_hide_archive_home", false), homePrefs.archiveChatsOnTop)
         val previewMode = when (config.groupingKey) {
-            "date" -> HomeGroupMode.Date(lockedConversationIds::contains, homeNow, homeDateContext.zoneId)
+            // 14 Dec 2026: clock and zone passed by name, so a stale default can never be mistaken
+            // for the fresh tick from rememberHomeDateContext.
+            "date" -> HomeGroupMode.Date(lockedConversationIds::contains, now = homeNow, zone = homeDateContext.zoneId)
             "name" -> if (config.order == com.example.chat.ui.chats.home.HomeLocalOrder.Name)
                 HomeGroupMode.Alphabetical({ homeDisplayTitles[it.id] ?: it.title }, homeSortLocale) else HomeGroupMode.None
             "direct-group" -> if (config.folderId != null) HomeGroupMode.DirectGroup else HomeGroupMode.None

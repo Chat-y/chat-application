@@ -1,12 +1,11 @@
 package com.example.chat
-import java.io.File
 import java.time.Instant
 import org.junit.Test
 import org.junit.Assert.*
 import com.example.chat.domain.models.*
 import com.example.chat.ui.chats.home.filterPrivateHomeConversations
 class HomeRound1SafetyTest {
- private fun source(path:String)=File("app/src/main/$path").readText()
+ private fun source(path:String)=SourceTree.read("app/src/main/$path")
  @Test fun ordinarySearchDoesNotConsumeLockAttempts() {
   val s=source("kotlin/com/example/chat/ui/chats/ChatsHomeScreen.kt")
   assertFalse(s.contains("verifySecretPhrase(value)"))
@@ -28,7 +27,7 @@ class HomeRound1SafetyTest {
   val s=source("kotlin/com/example/chat/ui/chats/home/ConversationRow.kt")
   assertTrue(s.contains("locked -> \"Locked conversation\""))
   assertTrue(s.contains("if (!locked && conversation.draftText.isNotEmpty())"))
-  assertTrue(s.contains("customActions=listOf("))
+  assertTrue(s.contains("customActions=listOfNotNull("))
  }
  @Test fun hostGuardsAccountResendUnlockAndCall() {
   val s=source("kotlin/com/example/chat/ui/ChatsHomeHost.kt")
@@ -43,7 +42,7 @@ class HomeRound1SafetyTest {
   val s=source("kotlin/com/example/chat/ui/chats/folders/ChatFolderChips.kt")
   assertTrue(s.contains("LazyRow("));assertTrue(s.contains("onLongClickLabel=\"Manage folder\""))
   assertTrue(s.contains("heightIn(min=48.dp)"));assertTrue(s.contains("All folders"))
-  assertTrue(s.contains("if(created!=null)"));assertTrue(s.contains("Delete folder?"))
+  assertTrue(s.contains("onSaved = { id -> onSelect(id); createOpen = false }"));assertTrue(s.contains("Delete folder?"))
  }
  @Test fun speedDialUsesOneLabeledWholeRowTarget() {
   val s=source("kotlin/com/example/chat/ui/navigation/NavigationFab.kt")

@@ -21,13 +21,18 @@ class PendingStoreStrictDurabilityTest {
             lenientWrites++
             this.value = value
         }
+        // 14 Dec 2026: a real SnapshotCacheStore keys by (userId, scope). This fake returned the queue
+        // for every scope, so the store's deletion-tombstone read (scope "queue_tombstone") saw the
+        // queue itself and every read died on "This account queue was retired after deletion." The
+        // queue scope still maps to `value` so the existing assertions stay exactly as they were.
+        private val scoped = HashMap<String, Any?>()
         override suspend fun readJsonStrict(userId: String, scope: String): Any? {
             check(!failRead) { "decrypt failed" }
-            return value
+            return if (scope == PendingSecureSendStore.SCOPE) value else scoped["$userId/$scope"]
         }
         override suspend fun writeJsonStrict(userId: String, scope: String, value: Any?) {
             check(!failWrite) { "disk full" }
-            this.value = value
+            if (scope == PendingSecureSendStore.SCOPE) this.value = value else scoped["$userId/$scope"] = value
         }
     }
     private fun message(id: String) = PendingSecureSend(

@@ -8,6 +8,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.example.chat.data.auth.SupabaseAuthClient
+import com.example.chat.notifications.AccountPushRecoveryWorker
+import com.example.chat.notifications.PushEnvelope
+import com.example.chat.notifications.PushRegistrationNetworkMonitor
+import com.example.chat.notifications.PushRegistrationRecoveryWorker
 import com.example.chat.ui.AppRoot
 
 
@@ -53,6 +57,16 @@ class MainActivity : FragmentActivity() {
         }
         handleNotificationIntent(intent)
         handleDeepLink(intent)
+        // Registered once per process (FCM token audit, 14 Dec 2026): a push registration that is still
+        // owed gets another attempt as soon as the device has a network again.
+        PushRegistrationNetworkMonitor.start(applicationContext)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A registration that ran out of retries while the app was closed gets a fresh window on resume
+        // (14 Dec 2026). It only enqueues while a registration is actually still owed.
+        PushRegistrationRecoveryWorker.enqueuePendingAsync(this)
     }
 
     // launchMode=singleTop: a shortcut tap or notification action while the task is running arrives here, not onCreate.
@@ -110,8 +124,52 @@ class MainActivity : FragmentActivity() {
                     N.requestCallAction(com.example.chat.notifications.ChatyNotifications.PendingCallAction(callId, answer = true, owner = owner))
                 }
             }
-            else -> intent?.getStringExtra(N.EXTRA_ROOM_ID)?.let { N.requestOpenRoom(it, intent.getStringExtra(N.EXTRA_ROOM_NONCE)) }
+            else -> {
+                // FCM token audit (14 Dec 2026): a launch intent can carry the push payload's own data keys
+                // (the system, or a notification built from the data map, starts the app this way) and those
+                // never reached the routing above. Route them through the same PushEnvelope rules the
+                // messaging service uses, so a push-woken start catches up instead of dropping the nudge.
+                if (routePushDataExtras(intent)) return
+                intent?.getStringExtra(N.EXTRA_ROOM_ID)?.let { N.requestOpenRoom(it, intent.getStringExtra(N.EXTRA_ROOM_NONCE)) }
+            }
         }
+    }
+
+    /** Routes the FCM data keys carried on a launch intent (see PushEnvelope). Hints only: the recovery
+     *  workers re-validate the binding against the owning account's own token before anything happens.
+     *
+     *  TRANSITIONAL (14 Dec 2026): this only fires while the server still attaches a `notification` block
+     *  to a push, because that is what makes Android start the activity from the tray with these extras.
+     *  A data-only push never reaches here. Delete this function and its call in handleNotificationIntent's
+     *  else branch together with the server's notification block, not before. */
+    private fun routePushDataExtras(intent: android.content.Intent?): Boolean {
+        if (intent == null || !intent.hasExtra(PushEnvelope.KEY_BINDING)) return false
+        val data = mutableMapOf<String, String>()
+        listOf(PushEnvelope.KEY_TYPE, PushEnvelope.KEY_BINDING, PushEnvelope.KEY_CALL_ID, PushEnvelope.KEY_IS_VIDEO)
+            .forEach { key -> intent.getStringExtra(key)?.let { data[key] = it } }
+        return when (val route = PushEnvelope.route(data)) {
+            is PushEnvelope.Route.Sync -> {
+                enqueuePushRecovery(route.binding, null)
+                true
+            }
+            is PushEnvelope.Route.IncomingCall -> {
+                // Never resurrect a call screen from an unverified extra: the durable worker re-validates
+                // the binding, and only a live session brings the call UI forward.
+                enqueuePushRecovery(route.binding, route.callId)
+                if (ServiceLocator.callSignaling.hasActiveSession) ServiceLocator.callPresentationController.showFullScreen()
+                true
+            }
+            PushEnvelope.Route.Ignore -> false
+        }
+    }
+
+    /** WorkManager's enqueue blocks, so the durable push continuation is queued off the main thread. */
+    private fun enqueuePushRecovery(binding: String, callId: String?) {
+        val app = applicationContext
+        Thread(
+            { runCatching { AccountPushRecoveryWorker.enqueue(app, binding, callId, urgent = false) } },
+            "push-launch-route",
+        ).start()
     }
 
     private var lockScreenListener: (() -> Unit)? = null

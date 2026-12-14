@@ -31,7 +31,10 @@ class NewChatContactParityTest {
     )
 
     private fun msg(text: String, attachmentType: String? = null) = ChatMessage(
-        id = "m$text",
+        // 14 Dec 2026: the id must be unique per message. Keying it on [text] alone
+        // gave every attachment row the id "m" (their texts are all empty), and
+        // sharedMedia/sharedDocuments dedupe by id, so two real items collapsed to one.
+        id = "m$text-${attachmentType ?: "text"}",
         conversationId = "c",
         senderId = "s",
         type = MessageType.text,
@@ -51,7 +54,12 @@ class NewChatContactParityTest {
     fun broadcastTitleGetsPrefixUnlessAlreadyBroadcast() {
         assertEquals("Broadcast: Team", NewChatRules.effectiveGroupTitle("Team", true, 2))
         assertEquals("broadcast news", NewChatRules.effectiveGroupTitle("broadcast news", true, 2))
-        assertEquals("Broadcasting", NewChatRules.effectiveGroupTitle("Broadcasting", true, 2))
+        // 14 Dec 2026: "already a broadcast" is a word boundary in NewChatRules
+        // (^broadcast($|[\s:(])), not Dart's startsWith("broadcast"), so a title that
+        // only begins with those letters is an ordinary title and gets the prefix.
+        assertEquals("Broadcast: Broadcasting", NewChatRules.effectiveGroupTitle("Broadcasting", true, 2))
+        // A generated title is still recognised, so it is never prefixed twice.
+        assertEquals("Broadcast (3)", NewChatRules.effectiveGroupTitle("Broadcast (3)", true, 3))
     }
 
     @Test

@@ -14,15 +14,22 @@ class IncomingSpecificationUiContractTest {
    assertEquals(id,1,Regex("CallBundleId\\.$id ->").findAll(s).count())
   assertTrue(s.contains("CallBundleId.CHATY_DEFAULT -> ChatyDefaultIncomingCall"))
   assertTrue(s.contains("CallBundleId.APPLE_IOS -> AppleIosIncomingCall"))
-  val iosBody=s.substringAfter("private fun ChatyDefaultIncomingCall(")
-   .substringBefore("private fun IosSecondaryAction")
-  assertTrue(iosBody.contains("AppleIosIncomingCall(tokens, session, onAccept, onDecline)"))
-  assertTrue(iosBody.contains("IosSlideToAnswerPill(tokens.acceptColor, onAccept)"))
+  // 14 Dec 2026: CHATY_DEFAULT renders the approved named capsules; the real slider belongs to
+  // APPLE_IOS, whose route still resolves to AppleIosIncomingCall. Both must stay keyguard-free.
+  val defaultBody=s.substringAfter("private fun ChatyDefaultIncomingCall(")
+   .substringBefore("private fun AppleIosIncomingCall(")
+  assertTrue(defaultBody.contains("Text(\"Answer\""))
+  assertTrue(defaultBody.contains("Text(\"Decline\""))
+  assertFalse(defaultBody.contains("IosSlideToAnswerPill("))
+  assertFalse(defaultBody.contains("isKeyguardLocked"))
+  assertFalse(defaultBody.contains("if (isLocked)"))
+  val iosBody=s.substringAfter("private fun AppleIosIncomingCall(")
+   .substringBefore("private fun IosSlideToAnswerPill(")
+  assertTrue(iosBody.contains("IosSlideToAnswerPill(tokens.acceptColor, onAccept, onDecline)"))
   assertFalse(iosBody.contains("isKeyguardLocked"))
-  assertFalse(iosBody.contains("if (isLocked)"))
  }
  @Test fun tokensBoundedSurfaceAndExplicitDirectionalAccessibility() {
-  val s=source()
+  val s=SourceTree.liveCode(source())
   assertFalse(s.contains("Color(0x"));assertFalse(s.contains("Color.White"));assertFalse(s.contains("Color.Black"))
   assertTrue(s.contains("widthIn(max = 480.dp)"))
   assertTrue(s.contains("thresholdDp = 112f"));assertTrue(s.contains("thresholdDp = 96f"))

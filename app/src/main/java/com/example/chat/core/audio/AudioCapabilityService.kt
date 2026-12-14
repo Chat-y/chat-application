@@ -168,6 +168,13 @@ class AudioCapabilityService(
         cachedCapabilities.remove(useCase)
         notifyListeners()
     }
+
+    /**
+     * Push-style platform route observation for call audio (14 Dec 2026). Needs no collector
+     * scope, so a call can follow the route for exactly its own lifetime.
+     */
+    fun observeCommunicationRoute(listener: (AudioOutputRoute) -> Unit): AutoCloseable =
+        platform.observeCallRoute(listener)
 }
 
 

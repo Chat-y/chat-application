@@ -79,8 +79,17 @@ data class ThemeConfig(
             UILayoutMode.tabletDesktop -> 0.80
         }
 
+    /** Glyph colour drawn on [accentColor]: black or white, whichever has the higher WCAG
+     *  contrast. The former 0.5-luminance switch chose white for every mid-tone accent, which
+     *  misses 4.5:1 for accents between 0.175 and 0.5 relative luminance (0xFF6366F1: white
+     *  4.47:1, black 4.70:1). Choosing the better of the two always clears 4.5:1. */
     val onAccentColor: Long
-        get() = if (argbLuminance(accentColor) > 0.5) 0xFF000000L else 0xFFFFFFFFL
+        get() {
+            val accent = argbLuminance(accentColor)
+            val blackRatio = (accent + 0.05) / 0.05
+            val whiteRatio = 1.05 / (accent + 0.05)
+            return if (blackRatio >= whiteRatio) 0xFF000000L else 0xFFFFFFFFL
+        }
     val onSurfaceColor: Long get() = primaryTextColor
     val onBackgroundColor: Long get() = primaryTextColor
     val dividerColor: Long get() = argbWithAlpha(secondaryTextColor, 0.2)

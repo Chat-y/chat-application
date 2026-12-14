@@ -98,7 +98,12 @@ class ContactRelationshipService(
         if (outgoing.any { it.from.userId == otherUserId }) {
             return@withContext ContactConnectionStatus(myAccepted = true, otherAccepted = false)
         }
-        ContactConnectionStatus() } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Exception) { ContactConnectionStatus() }
+        ContactConnectionStatus() } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+        // 14 Dec 2026: the blanket catch that returned a default status here was removed. It made a failed
+        // lookup indistinguishable from "we checked and you are not connected", which is exactly what
+        // ContactRelationshipScopeTest.lookupFailureDoesNotBecomeAcceptance forbids. The pre-plane server
+        // case is still handled above by the PlaneUnavailable catch, which is a real "no relationship data
+        // on this server", not an error.
     }
 
     /** Accept their pending incoming request. Throws when none exists -

@@ -282,6 +282,20 @@ class AudioPolicyCoordinator(
         }
     }
 
+    /**
+     * Adopt a route the platform selected during a call (14 Dec 2026, audio audit item 3): a
+     * headset plugged in or pulled out. Only headset events move the route; an explicit
+     * speaker/earpiece request is never overridden here.
+     */
+    override fun onPlatformRouteChanged(route: AudioOutputRoute) {
+        if (_activeOwner != AudioUseCase.communication) return
+        val adopted = CallAudioRouteSelection.adopt(route, _activeRoute) ?: return
+        _activeRoute = adopted
+        _state = stateForRoute(adopted)
+        recordEvent("Followed platform call route: $adopted")
+        notifyListeners()
+    }
+
     companion object {
         fun stateForRoute(route: AudioOutputRoute): AudioSessionState = when (route) {
             AudioOutputRoute.receiver -> AudioSessionState.receiverCall

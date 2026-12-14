@@ -10,16 +10,25 @@ class IosSupportedCallSourceContractTest {
         val p = "app/src/main/kotlin/com/example/chat/ui/calls/$name"
         return listOf(File(p), File("../$p")).first { it.exists() }.readText()
     }
-    @Test fun bothStableIncomingRoutesUseTheRealSliderWithoutKeyguardBranch() {
+    /** 14 Dec 2026: the two stable incoming routes no longer share one control shape. CHATY_DEFAULT
+     *  renders the approved named Answer/Decline capsules (his 14 Nov rule: named controls are
+     *  capsules), and APPLE_IOS keeps the real slide-to-answer pill. Neither route may grow a
+     *  keyguard branch or the retired iOS extras. */
+    @Test fun defaultBundleUsesNamedCapsulesAndAppleIosKeepsTheSlider() {
         val s = source("bundles/BundleIncomingCallView.kt")
-        val body = s.substringAfter("private fun ChatyDefaultIncomingCall(")
-            .substringBefore("private fun IosSecondaryAction")
-        assertTrue(body.contains("AppleIosIncomingCall(tokens, session, onAccept, onDecline)"))
-        assertTrue(body.contains("IosSlideToAnswerPill(tokens.acceptColor, onAccept)"))
-        assertFalse(body.contains("isKeyguardLocked"))
-        assertFalse(body.contains("BundleActionButton("))
+        val default = s.substringAfter("private fun ChatyDefaultIncomingCall(")
+            .substringBefore("private fun AppleIosIncomingCall(")
+        assertTrue(default.contains("Text(\"Answer\""))
+        assertTrue(default.contains("Text(\"Decline\""))
+        assertFalse(default.contains("IosSlideToAnswerPill("))
+        assertFalse(default.contains("isKeyguardLocked"))
+        assertFalse(default.contains("BundleActionButton("))
         for (label in listOf("Message", "Voicemail", "FaceTime", "Keypad"))
-            assertFalse(label, body.contains("\"$label\""))
+            assertFalse(label, default.contains("\"$label\""))
+        val apple = s.substringAfter("private fun AppleIosIncomingCall(")
+            .substringBefore("private fun IosSlideToAnswerPill(")
+        assertTrue(apple.contains("IosSlideToAnswerPill(tokens.acceptColor, onAccept, onDecline)"))
+        assertFalse(apple.contains("isKeyguardLocked"))
     }
     @Test fun productionAudioSelectsSupportedControlsWithoutFakeVideo() {
         val s = source("OngoingCallScreen.kt")
@@ -34,7 +43,7 @@ class IosSupportedCallSourceContractTest {
     }
     @Test fun changedSurfacesRemainTokenized() {
         for (name in listOf("OngoingCallScreen.kt", "bundles/BundleIncomingCallView.kt")) {
-            val s = source(name)
+            val s = SourceTree.liveCode(source(name))
             assertFalse(name, s.contains("Color(0x"))
             assertFalse(name, s.contains("Color.White"))
             assertFalse(name, s.contains("Color.Black"))

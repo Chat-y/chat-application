@@ -158,10 +158,13 @@ class EncryptedOutboxStoreStrictTest {
         com.example.chat.data.api.OutboxStoreStrict.writeStrict(prefs, "outbox_v1_abc", null)
         assertNull(com.example.chat.data.api.OutboxStoreStrict.readStrict(prefs, "outbox_v1_abc"))
         prefs.commitResult = false
-        com.example.chat.data.api.OutboxStoreStrict.writeStrict(prefs, "outbox_v1_abc", "[]")
+        // 14 Dec 2026: this used to write "[]" here, unguarded, with commit already set to fail - so the
+        // test threw on that line before reaching the assertion it is about. A failed commit on the
+        // removal must throw, and the key must stay absent.
         assertThrows(IllegalStateException::class.java) {
             com.example.chat.data.api.OutboxStoreStrict.writeStrict(prefs, "outbox_v1_abc", null)
         }
+        assertNull(com.example.chat.data.api.OutboxStoreStrict.readStrict(prefs, "outbox_v1_abc"))
     }
 
     @Test

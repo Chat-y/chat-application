@@ -129,9 +129,10 @@ object ChatyNotificationPoster {
             .setStyle(msgStyle).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(history.size.coerceAtLeast(messageCount).coerceAtLeast(1))
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
-            .setPriority(NotificationCompat.PRIORITY_HIGH).setGroup("chaty_messages")
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setGroup(MESSAGE_GROUP)
             .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(openApp(context, nid))
+            // 14 Dec 2026: a tap opens the conversation the message belongs to, not the app root.
+            .setContentIntent(conversationIntent(context, tag, nid))
         if (replyNonce != null) {
             b.addAction(
                 NotificationCompat.Action.Builder(R.drawable.ic_notif_reply, "Reply", broadcast(context, ChatyNotificationPolicy.ACTION_REPLY, replyNonce, mutable = true))
@@ -147,11 +148,43 @@ object ChatyNotificationPoster {
             )
         }
         try { NotificationManagerCompat.from(context).notify(tag, nid, b.build()) } catch (_: SecurityException) {}
+        // 14 Dec 2026: children were grouped but no summary was ever posted, which Android requires for
+        // a group. One silent summary stands in for the pile.
+        postMessageSummary(context, style, synchronized(messagesByTag) { messagesByTag.size })
+    }
+
+    /** Silent group summary for the message group. No content of its own: the children carry it. */
+    private fun postMessageSummary(context: Context, style: ChatyNotificationStyle, conversations: Int) {
+        val b = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_MESSAGES)
+            .setSmallIcon(smallIcon(style)).setColor(style.accentArgb)
+            .setContentTitle(if (conversations <= 1) "New message" else "$conversations conversations")
+            .setContentIntent(openApp(context, MESSAGE_SUMMARY_ID))
+            .setGroup(MESSAGE_GROUP).setGroupSummary(true).setAutoCancel(true).setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        try { NotificationManagerCompat.from(context).notify(MESSAGE_SUMMARY_TAG, MESSAGE_SUMMARY_ID, b.build()) } catch (_: SecurityException) {}
+    }
+
+    /** Conversation the lane tag names, m:<generation>:<conversationId>, else the app root. */
+    private fun conversationIntent(context: Context, tag: String, nid: Int): PendingIntent? {
+        val conversationId = if (tag.startsWith("m:")) tag.substringAfter("m:").substringAfter(":") else ""
+        if (conversationId.isBlank()) return openApp(context, nid)
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return openApp(context, nid)
+        launch.action = ChatyNotifications.ACTION_OPEN_CHAT
+        launch.putExtra(ChatyNotifications.EXTRA_ROOM_ID, conversationId)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(context, nid, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     internal fun cancelMessage(context: Context, tag: String) {
-        messagesByTag.remove(tag)
+        val remaining = synchronized(messagesByTag) {
+            messagesByTag.remove(tag)
+            messagesByTag.size
+        }
         NotificationManagerCompat.from(context).cancel(tag, ChatyNotificationPolicy.messageNotificationId(tag))
+        // The summary only exists while at least one conversation is still notified.
+        if (remaining == 0) {
+            try { NotificationManagerCompat.from(context).cancel(MESSAGE_SUMMARY_TAG, MESSAGE_SUMMARY_ID) } catch (_: SecurityException) {}
+        }
     }
 
     /** Incoming call. The only action OPENS the app (accept happens in-app after auth/lock/permissions).
@@ -215,24 +248,37 @@ object ChatyNotificationPoster {
         try { NotificationManagerCompat.from(context).notify(tag, ChatyNotificationPolicy.INCOMING_CALL_ID, notification) } catch (_: SecurityException) {}
     }
 
-    /** Generic copy never exposes a caller identity on locked/shared devices. */
-    internal fun postMissedCall(context: Context, style: ChatyNotificationStyle, tag: String, summaryTag: String, group: String, hideOnLockScreen: Boolean = true) {
+    /**
+     * Missed call. 14 Dec 2026 (owner's decision): name the caller and offer a Call back action.
+     * The name stays off the lock screen because VISIBILITY_SECRET hides the whole content there; the
+     * action only opens the app, where the lock, auth and permission gates run before anything dials.
+     */
+    internal fun postMissedCall(context: Context, style: ChatyNotificationStyle, tag: String, summaryTag: String, group: String, hideOnLockScreen: Boolean = true, callerName: String? = null) {
         if (!canPost(context)) return
         ensureChannels(context)
         val open = openApp(context, MISSED_ID)
+        val name = callerName?.trim()?.takeIf { it.isNotEmpty() }
         fun builder() = NotificationCompat.Builder(context, CH_MISSED)
             .setSmallIcon(smallIcon(style, call = true)).setColor(style.accentArgb)
-            .setContentTitle("Missed Chaty call").setContentText("Open Chaty to review your calls")
+            .setContentTitle(if (name != null) "Missed call from $name" else "Missed Chaty call")
+            .setContentText(if (name != null) "Tap to call back" else "Open Chaty to review your calls")
             // Previous implementation retained: .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setVisibility(if (hideOnLockScreen) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setContentIntent(open).setAutoCancel(true).setGroup(group).setOnlyAlertOnce(true)
         val manager = NotificationManagerCompat.from(context)
-        manager.notify(tag, MISSED_ID, builder().build())
+        val child = builder()
+        // Call back is the same authenticated app-open the call notification uses; nothing dials here.
+        if (name != null && open != null) child.addAction(R.drawable.ic_notif_call, "Call back", open)
+        manager.notify(tag, MISSED_ID, child.build())
         manager.notify(summaryTag, MISSED_ID, builder().setContentTitle("Missed Chaty calls")
             .setGroupSummary(true).setSilent(true).build())
     }
 
+    // 14 Dec 2026: the message group had children but no summary. Android requires one per group.
+    private const val MESSAGE_GROUP = "chaty_messages"
+    private const val MESSAGE_SUMMARY_TAG = "chaty_messages_summary"
+    private const val MESSAGE_SUMMARY_ID = 7399
     private const val REMINDER_CHANNEL = "chaty_call_callback_reminders_v1"
     private const val REMINDER_ID = 7423
     internal fun postCallbackReminder(context: Context, style: ChatyNotificationStyle, tag: String) {

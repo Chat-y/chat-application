@@ -108,10 +108,18 @@ class ApiChatClient(
                 401 -> MessagesReadResult.AuthenticationRequired
                 403 -> MessagesReadResult.Forbidden
                 200 -> {
-                    val data = extractJsonArray(response.second, "messages")
-                    val messages = ArrayList<ChatMessage>(data.length())
-                    for (i in 0 until data.length()) messages.add(ChatMessage.fromApi(deepMap(data.getJSONObject(i))))
-                    MessagesReadResult.Success(messages)
+                    // 14 Dec 2026: a 200 whose body carries no message array is a malformed
+                    // success, not an empty room. Only a present-but-empty array means "this
+                    // room has no messages"; anything else must leave the prior messages in
+                    // place instead of rendering an empty conversation.
+                    val data = extractJsonArrayOrNull(response.second, "messages")
+                    if (data == null) {
+                        MessagesReadResult.Unavailable
+                    } else {
+                        val messages = ArrayList<ChatMessage>(data.length())
+                        for (i in 0 until data.length()) messages.add(ChatMessage.fromApi(deepMap(data.getJSONObject(i))))
+                        MessagesReadResult.Success(messages)
+                    }
                 }
                 else -> MessagesReadResult.Unavailable
             }
@@ -653,11 +661,15 @@ class ApiChatClient(
         /** 13 Dec 2026: the server caps a page at 100; ask for exactly that. */
         const val HISTORY_PAGE_LIMIT = 100
 
-        /** Safe JSON array extraction from either a direct array or wrapping object. */
-        fun extractJsonArray(rawJson: String, preferredKey: String): JSONArray {
+        /** Safe JSON array extraction from either a direct array or wrapping object.
+         *  14 Dec 2026: null when the body carries no array at all (absent key, not JSON,
+         *  or an unparseable array), so a malformed success can be told apart from a real
+         *  empty result. Legacy callers keep the old lenient shape through
+         *  [extractJsonArray]. */
+        fun extractJsonArrayOrNull(rawJson: String, preferredKey: String): JSONArray? {
             val trimmed = rawJson.trim()
             if (trimmed.startsWith("[")) {
-                return try { JSONArray(trimmed) } catch (_: Exception) { JSONArray() }
+                return try { JSONArray(trimmed) } catch (_: Exception) { null }
             }
             return try {
                 val obj = JSONObject(trimmed)
@@ -665,11 +677,14 @@ class ApiChatClient(
                     ?: obj.optJSONArray(preferredKey)
                     ?: obj.optJSONArray("items")
                     ?: obj.optJSONArray("results")
-                    ?: JSONArray()
             } catch (_: Exception) {
-                JSONArray()
+                null
             }
         }
+
+        fun extractJsonArray(rawJson: String, preferredKey: String): JSONArray =
+            extractJsonArrayOrNull(rawJson, preferredKey) ?: JSONArray()
+
         /** Deep org.json -> Kotlin collections (JSONObject/JSONArray unwrapped). */
         fun deepMap(obj: JSONObject): Map<String, Any?> {
             val out = LinkedHashMap<String, Any?>()

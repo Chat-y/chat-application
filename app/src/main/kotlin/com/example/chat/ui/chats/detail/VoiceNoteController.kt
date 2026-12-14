@@ -225,10 +225,11 @@ class VoiceNoteController(
                 path = stagingPath // Retain even when a native start is uncertain.
                 recorderActive = true // Track uncertain native ownership even if start throws.
                 recorder.start(config, checkNotNull(stagingPath))
-                try { requireActive() } catch (error: Throwable) {
-                    runCatching { recorder.stop() }.exceptionOrNull()?.let(error::addSuppressed)
-                    throw error
-                }
+                // 14 Dec 2026: no stop here. When the session is invalidated during the native start,
+                // start()'s own catch runs stopNative(), which stops the recorder once under ownership
+                // tracking and releases the capture reservation. Stopping here as well called
+                // recorder.stop() twice for a single recording; VoiceSessionBarrierProofTest asserts one.
+                requireActive()
                 segments.clear(); joinedPath = null; segmentStartMs = 0L
                 clock.start()
                 isRecording = true

@@ -5,7 +5,10 @@ import org.junit.Test
 
 class CallRingPolicyTest {
     @Test fun ringingBoundMatchesSettingsCopy() {
-        assertEquals(30, CallRingPolicy.TIMEOUT_SECONDS)
-        assertEquals(30_000L, CallRingPolicy.TIMEOUT_MILLIS)
+        // 14 Dec 2026: the bound follows the server, which closes a ringing call at 45 s. The settings
+        // copy in CallSettingsScreen interpolates TIMEOUT_SECONDS, so this constant is the one place the
+        // number lives. Was 30 before the server moved.
+        assertEquals(45, CallRingPolicy.TIMEOUT_SECONDS)
+        assertEquals(45_000L, CallRingPolicy.TIMEOUT_MILLIS)
     }
 }

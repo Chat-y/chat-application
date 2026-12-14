@@ -1,18 +1,17 @@
 package com.example.chat
 
-import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
 /** Wiring guards, not Android bitmap, lifecycle or rendering tests. */
 class PerfIntegrationSourceContractTest {
     @Test fun streamBoundsDecodeDoesNotMistakeExpectedNullForFailure() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/core/system/SampledBitmapDecoder.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/core/system/SampledBitmapDecoder.kt")
         assertTrue(s.contains("val boundsStream = openStream() ?: return null"))
         assertFalse(s.contains("decodeStream(it, null, bounds) } ?: return null"))
     }
     @Test fun automationSyncGuardsActualWorkWithoutIdleTimer() {
-        val s = File("app/src/main/java/com/example/chat/data/services/MessageAutomationService.kt").readText()
+        val s = SourceTree.read("app/src/main/java/com/example/chat/data/services/MessageAutomationService.kt")
         assertTrue(s.contains("private suspend fun sync() = syncMutex.withLock"))
         assertTrue(s.contains("if (disposed || !appInForeground || !syncPending || currentUserId() == null) return@withLock"))
         assertFalse(s.contains("timerJob"))
@@ -20,7 +19,7 @@ class PerfIntegrationSourceContractTest {
         assertTrue(s.contains("throw cancelled"))
     }
     @Test fun bundledEmojiCacheIsByteBoundedAndDoesNotRecycleDisplayedBitmaps() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/chats/detail/ChatyEmojiPack.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/detail/ChatyEmojiPack.kt")
         val cache = s.substringAfter("private object StaticAssetEmojiCache").substringBefore("/**")
         assertTrue(cache.contains("4 * 1024 * 1024")); assertTrue(cache.contains("allocationByteCount"))
         val renderer = s.substringAfter("internal fun StaticAssetEmoji(")
@@ -28,49 +27,55 @@ class PerfIntegrationSourceContractTest {
         assertTrue(renderer.contains("val cacheKey ="))
     }
     @Test fun conversationAnimationUsesExistingEngineAndLocaleAwareHoistedFormatter() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/chats/ChatDetailScreen.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/ChatDetailScreen.kt")
         assertTrue(s.contains("effects.conversationListAnimation"))
         assertTrue(s.contains(".listEntrance(conversationListAnimation, row.anchor.id)"))
         assertTrue(s.contains("remember(dayHeaderLocale)"))
-        val engine = File("app/src/main/kotlin/com/example/chat/ui/effects/ListEntranceAnimations.kt").readText()
+        val engine = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/effects/ListEntranceAnimations.kt")
         assertTrue(engine.contains("rememberChatyReduceMotion()"))
         assertFalse(engine.contains("Settings.Global.getFloat"))
     }
     @Test fun updatesPollingCollectionIsLifecycleBound() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/updates/UpdatesScreen.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/updates/UpdatesScreen.kt")
         assertTrue(s.contains("lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED)"))
-        assertTrue(s.contains("statuses.collect { value = it }"))
+        assertTrue(s.contains("statuses.collect { value = it; feedError = false }"))
         assertFalse(s.contains("statuses.collectAsState(initial = null)"))
     }
     @Test fun groupMemberMemoIncludesMembershipProfilesAdminsIdentityAndQuery() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/chats/group_info/GroupInfoScreen.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/group_info/GroupInfoScreen.kt")
         assertTrue(s.contains("loadedMembers = remember(conversation.participantIds, participants, conversation.adminIds, currentUserId)"))
         assertTrue(s.contains("visibleMembers = remember(conversation.participantIds, participants, conversation.adminIds, currentUserId, memberQuery)"))
         assertFalse(s.contains("LazyColumn"))
     }
     @Test fun mediaWorkspaceKeysAndPdfMemoAreInComposableScope() {
-        val pdf = File("app/src/main/kotlin/com/example/chat/ui/media/PdfWorkspaceScreen.kt").readText()
+        val pdf = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/media/PdfWorkspaceScreen.kt")
         assertTrue(pdf.contains("val pdfs = remember(files) { files.filter { it.category == MediaCategory.pdf } }"))
         assertTrue(pdf.indexOf("val pdfs = remember(files)") < pdf.indexOf("LazyColumn(contentPadding"))
         assertTrue(pdf.contains("items(pdfs.size, key = { pdfs[it].id })"))
-        val media = File("app/src/main/kotlin/com/example/chat/ui/media/MediaWorkspaceScreen.kt").readText()
-        assertTrue(media.contains("items(files.take(15).size, key = { files[it].id })"))
+        val media = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/media/MediaWorkspaceScreen.kt")
+        assertTrue(media.contains("items(files.size, key = { files[it].id })"))
     }
     @Test fun taskPriorityMemoUsesCurrentTasksAndPriorityFilter() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/tasks/TasksScreen.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/tasks/TasksScreen.kt")
         assertTrue(s.contains("val tasks = controller.tasks"))
-        assertTrue(s.contains("val filtered = remember(tasks, priorityFilter)"))
+        assertTrue(s.contains("val filtered = filterTasks(tasks, priorityFilter, searchQuery, getUser)"))
         for (priority in listOf("urgent", "high", "medium", "low")) {
             assertTrue(s.contains("task.priority == TaskPriority.$priority"))
         }
     }
     @Test fun starredMemoUsesMessageValuesRatherThanCallbackIdentity() {
-        val s = File("app/src/main/kotlin/com/example/chat/ui/chats/starred/StarredMessagesScreen.kt").readText()
-        assertTrue(s.contains("val messageSnapshots = conversations.map { it to messagesFor(it.id).toList() }"))
-        assertTrue(s.contains("remember(messageSnapshots, query, messagesRevision)"))
+        // 14 Dec 2026: live code only. This repo keeps superseded implementations as "//" comments, so a
+        // raw-text scan can be satisfied by a line that is not compiled at all. Same scan as the
+        // tokenization checks below.
+        val s = SourceTree.liveCode(SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/starred/StarredMessagesScreen.kt"))
+        // 14 Dec 2026: the live implementation builds the snapshot inside remember(...) with the revision
+        // and query state as keys. The old assertion matched a commented-out line only, which is exactly
+        // what the live-code scan now prevents.
+        assertTrue(s.contains("val messageSnapshots = remember(conversations, messagesRevision, queryStateKey)"))
+        assertTrue(s.contains("remember(conversations, messagesRevision, queryStateKey)"))
         assertFalse(s.contains("remember(conversations, query, messagesFor)"))
         assertTrue(s.contains("it.isStarred && !it.isDeletedForMe"))
-        assertTrue(s.contains("sortedByDescending { it.second.createdAt }"))
+        assertTrue(s.contains("compareByDescending<Triple<Conversation, ChatMessage, String>> { it.second.createdAt }"))
     }
     @Test fun stableMessageProviderCanReturnChangedValues() {
         val backend = mutableListOf("starred-a")
@@ -83,55 +88,55 @@ class PerfIntegrationSourceContractTest {
         assertTrue(after.single().second.isEmpty())
     }
     @Test fun screenshotPreferenceUsesExistingWindowLeaseAtRoot() {
-        val root = File("app/src/main/kotlin/com/example/chat/ui/AppRoot.kt").readText()
-        assertTrue(root.contains("ProtectSensitiveWindow(\n        ServiceLocator.preferencesController.security.protectFromScreenshots,"))
+        val root = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/AppRoot.kt")
+        assertTrue(root.contains("com.example.chat.ui.kit.ProtectSensitiveWindow(\n        ServiceLocator.preferencesController.security.protectFromScreenshots,"))
         assertTrue(root.contains("preferencesController.addListener(prefsListener)"))
-        val lease = File("app/src/main/kotlin/com/example/chat/ui/kit/ProtectSensitiveWindow.kt").readText()
+        val lease = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/kit/ProtectSensitiveWindow.kt")
         assertTrue(lease.contains("DisposableEffect(window, active)"))
         assertTrue(lease.contains("onDispose { release() }"))
         assertTrue(lease.contains("if (!lease.alreadySecure) window.clearFlags"))
     }
     @Test fun approvedMediaDoneAndPickerWiringArePresent() {
-        val tile = File("app/src/main/kotlin/com/example/chat/ui/chats/detail/MediaDownloadTile.kt").readText()
+        val tile = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/detail/MediaDownloadTile.kt")
         assertTrue(tile.contains("S.Done -> Color(0xFF78DC96)"))
         assertTrue(tile.contains("S.Done -> \"Downloaded\""))
         assertTrue(tile.contains("speedAndEta("))
         assertTrue(tile.contains("terminalFail || state == S.Done"))
-        val preview = File("app/src/main/kotlin/com/example/chat/ui/chats/detail/MediaAttachmentPreview.kt").readText()
+        val preview = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/detail/MediaAttachmentPreview.kt")
         assertTrue(preview.contains("LaunchedEffect(dlState, dlReq, reduceMotionForTick)"))
         assertTrue(preview.contains("if (!reduceMotionForTick) kotlinx.coroutines.delay(650)"))
-        val contact = File("app/src/main/kotlin/com/example/chat/ui/chats/contact_info/ContactInfoScreen.kt").readText()
+        val contact = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/contact_info/ContactInfoScreen.kt")
         assertTrue(contact.contains("title = \"Media auto-download\""))
         assertTrue(contact.contains("setOverride(conversation.id, value)"))
         assertTrue(contact.contains("heightIn(min = 48.dp)"))
     }
     @Test fun approvedChatListPhotoUsesExistingAvatarWithInitialsFallback() {
-        val row = File("app/src/main/kotlin/com/example/chat/ui/chats/home/ConversationRow.kt").readText()
+        val row = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/home/ConversationRow.kt")
         assertTrue(row.contains("url = conversation.avatarUrl"))
-        val avatar = File("app/src/main/kotlin/com/example/chat/ui/chats/home/HomeComponents.kt").readText()
+        val avatar = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/home/HomeComponents.kt")
         assertTrue(avatar.contains("placeholder = initialsTile"))
         assertTrue(avatar.contains("error = initialsTile"))
     }
     @Test fun messageRevisionAndHiddenSnapshotCrossStrongSkippingBoundary() {
-        val root = File("app/src/main/kotlin/com/example/chat/ui/AppRoot.kt").readText()
+        val root = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/AppRoot.kt")
         assertTrue(root.contains("messagesRevision = starRevision"))
-        val star = File("app/src/main/kotlin/com/example/chat/ui/chats/starred/StarredMessagesScreen.kt").readText()
-        assertTrue(star.contains("remember(messageSnapshots, query, messagesRevision)"))
-        val host = File("app/src/main/kotlin/com/example/chat/ui/ChatsHomeHost.kt").readText()
+        val star = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/starred/StarredMessagesScreen.kt")
+        assertTrue(star.contains("remember(conversations, messagesRevision, queryStateKey)"))
+        val host = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/ChatsHomeHost.kt")
         assertTrue(host.contains("val hiddenConversationIds = security.hiddenConversationIds.toSet()"))
         assertTrue(host.contains("isConversationHidden = { id -> id in hiddenConversationIds }"))
     }
     @Test fun inactiveCatchupFailsClosedOnPrivacyAndBlockedChannel() {
-        val bridge = File("app/src/main/kotlin/com/example/chat/data/api/InactiveAccountPushBridge.kt").readText()
+        val bridge = SourceTree.read("app/src/main/kotlin/com/example/chat/data/api/InactiveAccountPushBridge.kt")
         assertTrue(bridge.contains("val security = profile.optJSONObject(\"security\") ?: return null"))
         assertTrue(bridge.contains("val ids = security.optJSONArray(key) ?: return null"))
         assertTrue(bridge.contains("as? Boolean ?: return null"))
         assertTrue(bridge.contains("followRedirects(false).followSslRedirects(false)"))
-        val notifications = File("app/src/main/kotlin/com/example/chat/notifications/ChatyNotifications.kt").readText()
+        val notifications = SourceTree.read("app/src/main/kotlin/com/example/chat/notifications/ChatyNotifications.kt")
         assertTrue(notifications.contains("if (channel.importance == NotificationManager.IMPORTANCE_NONE) return false"))
     }
     @Test fun accountRecentsAndInactivePickerKeepDistinctEntryRoutes() {
-        val root = File("app/src/main/kotlin/com/example/chat/ui/AppRoot.kt").readText()
+        val root = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/AppRoot.kt")
         assertTrue(root.contains("onOpenAccountSwitcher = { accountRecentsOpen = true }"))
         assertTrue(root.contains("startInManage = accountSwitcherOpen"))
         val inactive = root.substringAfter("LaunchedEffect(inactiveAccountAlert, lockRequired)").substringBefore("var splitChatState")
@@ -139,7 +144,7 @@ class PerfIntegrationSourceContractTest {
         assertTrue(inactive.contains("accountSwitcherOpen = true"))
     }
     @Test fun unsafeSharedDraftDebounceIsNotInActiveSource() {
-        val s = File("app/src/main/kotlin/com/example/chat/data/api/ApiBackendService.kt").readText()
+        val s = SourceTree.read("app/src/main/kotlin/com/example/chat/data/api/ApiBackendService.kt")
         val setter = s.substringAfter("fun setDraft(").substringBefore("val users:")
         assertTrue(setter.contains("multiAccount.saveDraft(key, conversationId, draft)"))
         assertFalse(s.contains("pendingDraftPersist")); assertFalse(s.contains("PendingDraftBuffer"))

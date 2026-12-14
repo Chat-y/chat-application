@@ -205,7 +205,7 @@ class ParityBehaviorTest {
         assertFalse(back.containsKey("wallpaper_id"))
     }
 
-    @Test fun `snapshot message codec keeps delivery state default delivered`() {
+    @Test fun `snapshot message codec never upgrades an unknown delivery state to delivered`() {
         val m = SnapshotCodec.chatMessageFromJson(
             mapOf(
                 "id" to "m1",
@@ -218,7 +218,11 @@ class ParityBehaviorTest {
             ),
         )
         assertEquals(MessageType.taskCard, m.type)
-        assertEquals(DeliveryState.delivered, m.deliveryState)
+        // 14 Dec 2026: an unreadable state from a newer writer must not be shown as
+        // delivered. SnapshotCodec.deliveryState falls back to sent, the same
+        // conservative default ChatMessage.fromApi uses when is_delivered is absent,
+        // so restored ticks under-report confirmation instead of inventing it.
+        assertEquals(DeliveryState.sent, m.deliveryState)
         assertTrue(m.reactions.isEmpty())
         val back = SnapshotCodec.chatMessageToJson(m)
         assertEquals("taskCard", back["type"])

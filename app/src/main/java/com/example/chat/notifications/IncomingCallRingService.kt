@@ -39,6 +39,24 @@ class IncomingCallRingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
     @Volatile private var announcedCaller: String? = null
+    @Volatile private var activeCallId: String? = null
+    @Volatile private var sawRinging = false
+    @Volatile private var announcedActions = false
+
+    /**
+     * 14 Dec 2026: the ring ends when the call does, not only when this service's own timer expires.
+     * Before this, a caller cancel or a decline left the phone ringing for the whole window because
+     * only the poll loop could stop it. The listener is ignored until the call has actually been seen
+     * ringing here, so a stray state change during a cold start cannot cancel the ring.
+     */
+    private val callStateListener: () -> Unit = {
+        val id = activeCallId
+        if (id != null && sawRinging) {
+            val session = runCatching { ServiceLocator.callSignaling.currentSession }.getOrNull()
+            val stillRinging = session != null && session.callId == id && session.state == CallSessionState.incoming
+            if (!stillRinging) stopSelf()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -62,8 +80,16 @@ class IncomingCallRingService : Service() {
             return START_NOT_STICKY
         }
         startForegroundWithRing(startIntent, callId)
+        activeCallId = callId
+        running = true
+        runCatching { ServiceLocator.callSignaling.addStateListener(callStateListener) }
         if (loop?.isActive != true) loop = scope.launch { ringLoop(callId) }
         return START_NOT_STICKY
+    }
+
+    /** API 34+ calls this when the shortService budget runs out. Stop cleanly rather than be killed. */
+    override fun onTimeout(startId: Int) {
+        stopSelf(startId)
     }
 
     private fun startForegroundWithRing(intent: Intent, callId: String) {
@@ -121,19 +147,31 @@ class IncomingCallRingService : Service() {
             // The push payload carries no caller identity; once the offer is in hand, redraw the same
             // notification with the real name instead of leaving a generic "Incoming call" on screen.
             if (session != null && session.callId == callId && session.state == CallSessionState.incoming) {
+                sawRinging = true
                 val name = session.remoteDisplayName?.trim()?.takeIf { it.isNotEmpty() }
-                if (name != null && name != announcedCaller) {
-                    announcedCaller = name
+                // 14 Dec 2026: with the offer in hand the account scope exists, so ask the coordinator for
+                // the two action nonces. Before this both buttons were built with null nonces and fell
+                // back to the same "open the app" intent, so Decline could not decline.
+                val nonces = runCatching {
+                    ServiceLocator.notificationCoordinator.incomingCallActionNonces(
+                        ServiceLocator.apiBackend.authSnapshot(), callId,
+                    )
+                }.getOrNull() ?: (null to null)
+                val nameChanged = name != null && name != announcedCaller
+                val actionsChanged = nonces.first != null && !announcedActions
+                if (nameChanged || actionsChanged) {
+                    if (name != null) announcedCaller = name
+                    if (nonces.first != null) announcedActions = true
                     runCatching {
                         ChatyNotificationPoster.buildIncomingCall(
                             context = this,
                             style = ChatyNotificationStyle(),
-                            callerName = name,
+                            callerName = name ?: announcedCaller ?: "Incoming call",
                             isVideo = session.isVideo,
-                            declineNonce = null,
+                            declineNonce = nonces.first,
                             tag = null,
                             quiet = false,
-                            acceptNonce = null,
+                            acceptNonce = nonces.second,
                         )?.let { notification ->
                             if (Build.VERSION.SDK_INT >= 34) {
                                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
@@ -151,7 +189,12 @@ class IncomingCallRingService : Service() {
 
     override fun onDestroy() {
         loop = null
+        running = false
+        runCatching { ServiceLocator.callSignaling.removeStateListener(callStateListener) }
         scope.cancel()
+        // 14 Dec 2026: the call notification goes with the ring. It is posted untagged, so an untagged
+        // cancel is the only one that matches.
+        runCatching { ChatyNotificationPoster.cancelIncomingCall(this) }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
@@ -160,6 +203,11 @@ class IncomingCallRingService : Service() {
         private const val NOTIFICATION_ID = ChatyNotificationPolicy.INCOMING_CALL_ID
         private const val DRAIN_INTERVAL_MS = 5_000L
         private const val RING_GRACE_MS = 5_000L
+
+        /** True while a ring is being held up by this service. The coordinator checks it so a second
+         *  call notification is never posted beside this one. */
+        @Volatile var running: Boolean = false
+            private set
 
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_CALLER_NAME = "caller_name"

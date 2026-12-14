@@ -278,18 +278,31 @@ class ChatAttachmentVoiceTest {
         assertEquals(listOf("2 files sent."), toasts)
     }
 
+    /** 14 Dec 2026: the failure toast is the app's fixed copy, not the raw reason.
+     *  The backend message ("boom") can carry server text, ids or transport detail,
+     *  so ChatAttachmentActionController toasts "Unable to send <type>. Please try
+     *  again." for every failure and keeps the reason out of the UI. What the test
+     *  still holds is that one failed send surfaces exactly one toast and nothing is
+     *  sent; only the wording is the app's rather than the error's. */
     @Test fun shareFailureToastsDartString() = runBlocking {
         val backend = FakeBackend().apply { failOn = "upload" }
         val toasts = mutableListOf<String>()
         val c = newController(backend, toasts)
         c.shareMedia("image", pickFiles = { _, _ -> listOf(PickedFile("p.jpg")) }, confirmViewOnce = { false })
-        assertEquals(listOf("Unable to send image: boom"), toasts)
+        assertEquals(listOf("Unable to send image. Please try again."), toasts)
+        assertTrue(backend.sends.isEmpty())
     }
 
+    /** 14 Dec 2026: every rung of the location ladder fails with the same fixed copy.
+     *  The reasons ("Location services are disabled...", "Location permission was
+     *  denied.", "...permanently denied...") stay inside the controller, so platform
+     *  text never reaches the screen. The ladder is still asserted rung by rung: each
+     *  failure gives exactly one toast and sends nothing. */
     @Test fun locationPermissionLadderStrings() = runBlocking {
         val backend = FakeBackend()
         val toasts = mutableListOf<String>()
         val c = newController(backend, toasts)
+        val generic = "Unable to share location. Please try again."
         val disabled = object : LocationPort {
             override suspend fun isLocationServiceEnabled() = false
             override suspend fun checkPermission() = LocationPermissionState.granted
@@ -297,10 +310,28 @@ class ChatAttachmentVoiceTest {
             override suspend fun getCurrentPosition() = Triple(0.0, 0.0, 0.0)
         }
         c.shareLocation(disabled)
-        assertEquals(
-            listOf("Unable to share location: Location services are disabled. Enable GPS and try again."),
-            toasts,
-        )
+        assertEquals(listOf(generic), toasts)
+
+        val denied = object : LocationPort {
+            override suspend fun isLocationServiceEnabled() = true
+            override suspend fun checkPermission() = LocationPermissionState.denied
+            override suspend fun requestPermission() = LocationPermissionState.denied
+            override suspend fun getCurrentPosition() = Triple(0.0, 0.0, 0.0)
+        }
+        toasts.clear()
+        c.shareLocation(denied)
+        assertEquals(listOf(generic), toasts)
+
+        val deniedForever = object : LocationPort {
+            override suspend fun isLocationServiceEnabled() = true
+            override suspend fun checkPermission() = LocationPermissionState.deniedForever
+            override suspend fun requestPermission() = LocationPermissionState.deniedForever
+            override suspend fun getCurrentPosition() = Triple(0.0, 0.0, 0.0)
+        }
+        toasts.clear()
+        c.shareLocation(deniedForever)
+        assertEquals(listOf(generic), toasts)
+        assertTrue(backend.structured.isEmpty())
     }
 
     @Test fun reviewedAlbumHasOneBatchAndFirstCaptionOnly() = runBlocking {
@@ -413,7 +444,10 @@ class ChatAttachmentVoiceTest {
         val toasts = mutableListOf<String>()
         val c = newController(backend, toasts)
         assertNull(c.votePoll("m1", "o1"))
-        assertEquals(listOf("Unable to vote: nope"), toasts)
+        // 14 Dec 2026: fixed copy again - the vote failure reason stays off screen.
+        // The state rule this test exists for is unchanged: a failed vote returns null
+        // and leaves the previous poll state in place.
+        assertEquals(listOf("Unable to vote. Please try again."), toasts)
     }
 
     @Test fun voiceNoteSendFlowUsesAudioType() = runBlocking {

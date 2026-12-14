@@ -66,7 +66,12 @@ class AuthSharedUiWiringTest {
   val root=t("ui/AppRoot.kt")
   assertTrue(root.contains("var resetCode by remember { mutableStateOf(\"\") }"))
   assertFalse(root.contains("var resetCode by androidx.compose.runtime.saveable.rememberSaveable"))
-  assertTrue(root.contains("onPasswordUpdated = { resetCode = \"\"; otpResumePending = false; route = AuthRoute.Home }"))
+  // 14 Dec 2026: after a password update the app now returns to Login with a re-login flag instead of
+  // going straight Home. The safety property this test is about is unchanged - the OTP code is cleared
+  // and the destination is set explicitly - so it is asserted against the current callback.
+  assertTrue(root.contains("onPasswordUpdated ="))
+  assertTrue(root.contains("resetCode = \"\"; otpResumePending = false; pendingRegisterEmail = \"\""))
+  assertTrue(root.contains("passwordResetNeedsLogin = true; route = AuthRoute.Login"))
  }
  @Test fun coveredAuthLayersCancelWorkAndCannotInterceptBack() {
   val root=t("ui/AppRoot.kt")

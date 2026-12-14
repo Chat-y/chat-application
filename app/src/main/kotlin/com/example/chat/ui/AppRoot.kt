@@ -1789,7 +1789,61 @@ fun AppRoot() {
                                 val history = ServiceLocator.apiCallHistory
                                 val callScope = androidx.compose.runtime.rememberCoroutineScope()
                                 var callRev by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-                                androidx.compose.runtime.LaunchedEffect(ServiceLocator.apiBackend.authSnapshot()) { if (ReleaseFeatures.CALL_HISTORY) { history.start(); callRev++ } }
+                                // 14 Dec 2026 (call-history audit): the list used to load once per
+                                // composition and never again. It now redraws from the history
+                                // service's own change notifications (refresh, older page, local
+                                // record, delete, clear).
+                                androidx.compose.runtime.DisposableEffect(history) {
+                                    val historyListener: () -> Unit = { callRev++ }
+                                    history.addListener(historyListener)
+                                    onDispose { history.removeListener(historyListener) }
+                                }
+                                androidx.compose.runtime.LaunchedEffect(ServiceLocator.apiBackend.authSnapshot()) {
+                                    if (ReleaseFeatures.CALL_HISTORY) history.start()
+                                }
+                                // 14 Dec 2026: a call that just ended must appear without leaving
+                                // the tab. This listener also fires every second while a call is live,
+                                // so refresh only on the transition out of a live session.
+                                androidx.compose.runtime.DisposableEffect(history) {
+                                    var sawLiveCall = false
+                                    val callStateListener: () -> Unit = {
+                                        val session = ServiceLocator.callSignaling.currentSession
+                                        val live = session != null && !session.state.isTerminal
+                                        if (live) {
+                                            sawLiveCall = true
+                                        } else if (sawLiveCall) {
+                                            sawLiveCall = false
+                                            callScope.launch { history.refresh() }
+                                        }
+                                    }
+                                    ServiceLocator.callSignaling.addStateListener(callStateListener)
+                                    onDispose { ServiceLocator.callSignaling.removeStateListener(callStateListener) }
+                                }
+                                // 14 Dec 2026: page visibility. The shell publishes the destination it
+                                // is presenting; when that becomes Calls again, reload. Nav modes that
+                                // do not publish it fall back to the resume observer below.
+                                val presentedDestination = com.example.chat.ui.navigation.LocalDestinationTitlePresentation.current
+                                androidx.compose.runtime.LaunchedEffect(presentedDestination) {
+                                    if (!ReleaseFeatures.CALL_HISTORY) return@LaunchedEffect
+                                    if (presentedDestination == null ||
+                                        presentedDestination == com.example.chat.core.templates.ChatyNavigationDestinationIds.calls
+                                    ) history.refreshIfStale()
+                                }
+                                val callsLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                                androidx.compose.runtime.DisposableEffect(callsLifecycle) {
+                                    val callsObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                        if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                                            callScope.launch { if (ReleaseFeatures.CALL_HISTORY) history.refreshIfStale() }
+                                        }
+                                    }
+                                    callsLifecycle.lifecycle.addObserver(callsObserver)
+                                    onDispose { callsLifecycle.lifecycle.removeObserver(callsObserver) }
+                                }
+                                // 14 Dec 2026: CALLS-R1-27 - one id->contact map per contacts change
+                                // instead of a full list copy plus linear scan for every row.
+                                val callsContacts = androidx.compose.runtime.remember(chatRevision) {
+                                    ServiceLocator.apiBackend.users.associateBy { it.id }
+                                }
                                 if (showCallPicker) {
                                     androidx.compose.ui.window.Dialog(
                                         onDismissRequest = { showCallPicker = false },
@@ -1832,13 +1886,21 @@ fun AppRoot() {
                                         )
                                     }
                                 }
-                                @Suppress("UNUSED_EXPRESSION") callRev
+                                // 14 Dec 2026: callRev is now read by the records argument below.
+                                // Previous: @Suppress("UNUSED_EXPRESSION") callRev
                                 com.example.chat.ui.calls.CallsScreen(
-                                    records = history.records,
+                                    // Read through callRev so any service change redraws the list.
+                                    records = callRev.let { history.records },
                                     historyUnavailable = history.lastError != null,
+                                    isLoading = history.isLoading,
+                                    isLoadingMore = history.isLoadingMore,
+                                    hasMore = history.hasMore,
                                     currentUserId = ServiceLocator.apiBackend.currentUser?.id ?: "",
-                                    contactFor = { id -> ServiceLocator.apiBackend.users.firstOrNull { it.id == id } },
+                                    contactsById = callsContacts,
+                                    // Previous: contactFor = { id -> ServiceLocator.apiBackend.users.firstOrNull { it.id == id } },
                                     onRefresh = { callScope.launch { history.refresh(); callRev++ } },
+                                    // 14 Dec 2026: older pages now use the cursor the server returned.
+                                    onLoadMore = { callScope.launch { history.loadMore() } },
                                     onDeleteEntry = { record ->
                                         callScope.launch {
                                             try {
@@ -3058,6 +3120,10 @@ internal class RootProfilePhoto(
     val banner: suspend (com.example.chat.ui.settings.ProfileMediaSource) -> Unit,
 )
 
+// 14 Dec 2026 (integration review): this annotation is NOT an orphan. A comment block between an
+// annotation and its declaration does not detach it, so it marks the live rememberRootProfilePhoto
+// below. Commenting it out is what broke run 49199909100 (AppRoot.kt:3160, "must be marked with the
+// @Composable annotation").
 @androidx.compose.runtime.Composable
 // private fun rememberRootProfilePhoto(): RootProfilePhoto {
 //     val flow = com.example.chat.ui.profile.rememberProfileMediaFlow(

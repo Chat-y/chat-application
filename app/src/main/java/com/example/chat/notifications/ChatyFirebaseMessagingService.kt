@@ -61,12 +61,23 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                 // work. onMessageReceived returns in a few seconds and the OS may then kill this
                 // process; without a foreground service the ring, the answer and the decline all race
                 // that kill. The service owns the incoming-call notification from here on.
-                IncomingCallRingService.start(
-                    applicationContext,
-                    callId = route.callId,
-                    callerName = null,
-                    isVideo = route.isVideo,
-                )
+                // 14 Dec 2026: Android 12+ only allows a foreground-service start from the background
+                // for a high-priority message, and a normal-priority push is not delivered promptly
+                // either. Refuse and say why, instead of failing silently.
+                if (!urgent) {
+                    android.util.Log.w(
+                        "ChatyPush",
+                        "incoming-call push was not high priority (priority=${message.priority}); " +
+                            "not starting the ring service for call ${route.callId}",
+                    )
+                } else {
+                    IncomingCallRingService.start(
+                        applicationContext,
+                        callId = route.callId,
+                        callerName = null,
+                        isVideo = route.isVideo,
+                    )
+                }
                 runBlocking {
                     withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                         // Same cold-process ensure-init as the sync branch; without it

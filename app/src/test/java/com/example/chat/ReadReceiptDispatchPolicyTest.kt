@@ -58,7 +58,7 @@ class ReadReceiptDispatchPolicyTest {
         assertTrue(source.contains("hydrateRoomMessagesFromCacheIfNeeded(chatId, expected)"))
         assertTrue(source.contains("loadMessages(chatId, expected)"))
         assertTrue(source.contains("ordinaryChatTransport.execute(method, url, headers, body)"))
-        assertTrue(source.contains("scopedReader.listMessages(chatId)"))
+        assertTrue(source.contains("scopedReader.listMessagesPage(chatId)"))
         assertTrue(source.contains("loadMessagesIfNeeded(conversationId, expected = readOwner)"))
         assertTrue(source.contains("loadMessagesIfNeeded(roomId, expected = readOwner)"))
     }

@@ -31,8 +31,16 @@ import kotlinx.coroutines.flow.StateFlow
  */
 object ChatyNotifications {
     const val CHANNEL_MESSAGES = "chaty_messages"
-    const val CHANNEL_CALLS = "chaty_incoming_calls_v1"
+    // 14 Dec 2026: there were two "Incoming calls" channels, this one and the live
+    // ChatyNotificationPolicy.CH_INCOMING_CALL that the poster and the backend payload both name.
+    // Muting one left the other ringing. This alias keeps every legacy call site on the single live
+    // channel; the old id is deleted once at start in ensureChannels below.
+    // Previous: const val CHANNEL_CALLS = "chaty_incoming_calls_v1"
+    const val CHANNEL_CALLS = com.example.chat.notifications.ChatyNotificationPolicy.CH_INCOMING_CALL
     const val CHANNEL_MISSED = "chaty_missed_calls"
+
+    /** Removed duplicate channel id, deleted once so it stops appearing in the system settings. */
+    private const val CHANNEL_CALLS_LEGACY = "chaty_incoming_calls_v1"
 
     const val ACTION_OPEN_CHAT = "com.example.chat.action.OPEN_CHAT"
     const val ACTION_INCOMING_CALL = "com.example.chat.action.INCOMING_CALL"
@@ -119,6 +127,9 @@ object ChatyNotifications {
                 setShowBadge(true)
             },
         )
+        // 14 Dec 2026: drop the duplicate channel this app used to create. Deleting it is the only way
+        // to stop it showing in the system notification settings next to the live one.
+        runCatching { nm.deleteNotificationChannel(CHANNEL_CALLS_LEGACY) }
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_CALLS, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Rings for incoming voice and video calls"
@@ -487,43 +498,46 @@ object ChatyNotifications {
     private var ringtone: android.media.Ringtone? = null
     private var vibrator: android.os.Vibrator? = null
 
-    @Synchronized
-    fun startRinging(context: Context) {
-        if (ringtone?.isPlaying == true) return
-        try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-            if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) {
-                ringtone = RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply {
-                    audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
-                    play()
-                }
-            }
-            if (am.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT) {
-                @Suppress("DEPRECATION")
-                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                val pattern = longArrayOf(0, 1000, 800)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v?.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
-                } else {
-                    @Suppress("DEPRECATION") v?.vibrate(pattern, 0)
-                }
-                vibrator = v
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("ChatyNotifications", "ringtone failed: $e")
-        }
-    }
-
-    @Synchronized
-    fun stopRinging() {
-        try { ringtone?.stop() } catch (_: Exception) {}
-        try { vibrator?.cancel() } catch (_: Exception) {}
-        ringtone = null
-        vibrator = null
-    }
+    // 14 Dec 2026 (audio integration): retired. This was a second ring path that only looked at ringer
+    // mode, so it ignored Do Not Disturb, the vibrate-for-calls setting, the chosen tone and the call
+    // quiet-hours window. CallRingtonePlayer is the one ring path now; nothing called either function.
+    // The @Synchronized annotation above the function went with it.
+    // fun startRinging(context: Context) {
+    //     if (ringtone?.isPlaying == true) return
+    //     try {
+    //         val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    //         if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) {
+    //             ringtone = RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply {
+    //                 audioAttributes = AudioAttributes.Builder()
+    //                     .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+    //                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+    //                     .build()
+    //                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+    //                 play()
+    //             }
+    //         }
+    //         if (am.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT) {
+    //             @Suppress("DEPRECATION")
+    //             val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+    //             val pattern = longArrayOf(0, 1000, 800)
+    //             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    //                 v?.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
+    //             } else {
+    //                 @Suppress("DEPRECATION") v?.vibrate(pattern, 0)
+    //             }
+    //             vibrator = v
+    //         }
+    //     } catch (e: Exception) {
+    //         android.util.Log.w("ChatyNotifications", "ringtone failed: $e")
+    //     }
+    // }
+    //
+    // @Synchronized
+    // fun stopRinging() {
+    //     try { ringtone?.stop() } catch (_: Exception) {}
+    //     try { vibrator?.cancel() } catch (_: Exception) {}
+    //     ringtone = null
+    //     vibrator = null
+    // }
 }
 

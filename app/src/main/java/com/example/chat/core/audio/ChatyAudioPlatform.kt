@@ -19,6 +19,14 @@ interface ChatyAudioPlatform {
     suspend fun releaseSession(useCase: AudioUseCase)
     val capabilityChanges: Flow<AudioCapabilities>
     val routeChanges: Flow<AudioOutputRoute>
+
+    /**
+     * Push-style route observation for call audio (14 Dec 2026): fires when the platform changes
+     * the communication route, including a headset plugged in or pulled out during a call.
+     * Unlike [routeChanges] it needs no collector scope, so a call can follow the route for its
+     * own lifetime. Platforms that cannot observe routes keep the no-op default.
+     */
+    fun observeCallRoute(listener: (AudioOutputRoute) -> Unit): AutoCloseable = AutoCloseable { }
 }
 
 /** Default capabilities returned by the Dart MethodChannel implementation on

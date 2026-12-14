@@ -3,7 +3,6 @@ package com.example.chat
 import com.example.chat.domain.models.Conversation
 import com.example.chat.domain.models.ConversationType
 import com.example.chat.ui.chats.home.filterHomeConversations
-import java.io.File
 import java.time.Instant
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,16 +26,16 @@ class HomeMemoPrivacyTest {
         assertEquals(listOf("a", "b"), filterHomeConversations(rooms, "", "All", null, third::contains).map { it.id })
     }
     @Test fun memoKeysUsePrivacyValuesAndBothQuickListsFilterHiddenRooms() {
-        val source = File("app/src/main/kotlin/com/example/chat/ui/chats/ChatsHomeScreen.kt").readText()
-        assertTrue(source.contains("remember(accountSessionIdentity, conversations, searchQuery, selectedFilter, forcedType, hiddenConversationIds)"))
+        val source = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/ChatsHomeScreen.kt")
+        assertTrue(source.contains("remember(accountSessionIdentity, folderAccountKey, chatFolderStore, conversations, searchQuery, selectedFilter, forcedType, hiddenConversationIds"))
         assertTrue(source.contains("hiddenConversationIds::contains"))
         assertTrue(source.contains("it.isPinned && !it.isArchived && it.id !in hiddenConversationIds"))
         assertTrue(source.contains("it.type == ConversationType.group && !it.isArchived && it.id !in hiddenConversationIds"))
     }    @Test fun selectionAndPendingDeleteCannotCarryAcrossAuthGenerations() {
-        val source = File("app/src/main/kotlin/com/example/chat/ui/chats/ChatsHomeScreen.kt").readText()
+        val source = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/chats/ChatsHomeScreen.kt")
         assertTrue(source.contains("selectedIds by remember(accountSessionIdentity)"))
         assertTrue(source.contains("showDeleteConfirm by remember(accountSessionIdentity)"))
-        val host = File("app/src/main/kotlin/com/example/chat/ui/ChatsHomeHost.kt").readText()
+        val host = SourceTree.read("app/src/main/kotlin/com/example/chat/ui/ChatsHomeHost.kt")
         assertTrue(host.contains("accountSessionIdentity = api.authSnapshot()"))
     }
 

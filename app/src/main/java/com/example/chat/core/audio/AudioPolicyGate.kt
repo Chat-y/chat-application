@@ -38,6 +38,12 @@ interface AudioPolicyGate {
     /** Handle interruptions (phone call, alarm, audio focus loss). */
     fun onInterruption(began: Boolean)
 
+    /**
+     * Adopt a route the platform selected while a call owns audio (14 Dec 2026): a headset
+     * plugged in or pulled out mid-call. Gates that do not own native routing keep the no-op.
+     */
+    fun onPlatformRouteChanged(route: AudioOutputRoute) {}
+
     /** ChangeNotifier equivalent: listeners fire synchronously after each
      *  state mutation, matching Dart notifyListeners() semantics. */
     fun addListener(listener: () -> Unit)

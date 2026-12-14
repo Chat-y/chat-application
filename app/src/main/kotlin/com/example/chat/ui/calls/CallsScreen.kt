@@ -28,7 +28,9 @@ import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallMissed
 // Previous implementation retained: import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.Videocam
@@ -69,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chat.core.theme.argbWithAlpha
 import com.example.chat.domain.models.CallDirection
+import com.example.chat.domain.models.CallOutcome
 import com.example.chat.domain.models.CallRecord
 import com.example.chat.domain.models.CallType
 import com.example.chat.domain.models.UserProfile
@@ -85,6 +88,11 @@ import java.time.format.DateTimeFormatter
  * the host owns refresh lifetime/results and must publish updated [records]/[historyUnavailable].
  * The current UI exposes Retry after failure, not a pull-to-refresh gesture. It promises neither
  * background/process-death completion nor a full-vs-delta server strategy.
+ *
+ * 14 Dec 2026 (call-history audit): the list now shows a first-load spinner and a stale banner
+ * instead of looking empty or current, pages older entries through [onLoadMore], opens a detail
+ * sheet on a row tap (the trailing icon is the only place a call starts), and draws declined and
+ * missed as different states.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -92,8 +100,12 @@ fun CallsScreen(
     records: List<CallRecord>,
     historyUnavailable: Boolean,
     currentUserId: String,
+    // 14 Dec 2026: CALLS-R1-27 - the host builds one id->contact map per contacts change and
+    // passes it in. The per-row lambda stays for existing call sites and is consulted only on a
+    // miss, so a row lookup no longer scans the whole contact list.
+    contactsById: Map<String, UserProfile> = emptyMap(),
     // CALLS-R1-27: this lookup runs per row per composition - it must be O(1) (map-backed).
-    contactFor: (String) -> UserProfile?,
+    contactFor: (String) -> UserProfile? = { null },
     showCallActions: Boolean = true,
     onRefresh: () -> Unit,
     onOpenAddCall: () -> Unit,
@@ -101,10 +113,18 @@ fun CallsScreen(
     // Call history plane (research 5.4): per-viewer delete + clear all.
     onDeleteEntry: (CallRecord) -> Unit = {},
     onClearAll: (() -> Unit)? = null,
+    // 14 Dec 2026: the history service owns first-load, older pages and refresh failure.
+    isLoading: Boolean = false,
+    isLoadingMore: Boolean = false,
+    hasMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
 ) {
     // Account changes dispose pending Undo jobs and owner-specific confirmation state.
     androidx.compose.runtime.key(currentUserId) {
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    // 14 Dec 2026: the row opens this detail sheet; the sheet id keeps it closed when the
+    // record disappears (deleted, cleared, or replaced by a refresh).
+    var detailCallId by remember(currentUserId) { mutableStateOf<String?>(null) }
     // Swipe delete and the custom accessibility action remain the deletion paths.
     // Duplicate delete-only overflow state retained inactive:
     // var openEntryMenu by rememberSaveable { mutableStateOf<String?>(null) }
@@ -154,6 +174,8 @@ fun CallsScreen(
     val redialCooldown = remember(currentUserId) { CallRedialCooldown() }
     val redialScope = rememberCoroutineScope()
     val redialOwner = remember(currentUserId) { com.example.chat.ServiceLocator.apiBackend.authSnapshot() }
+    // 14 Dec 2026: O(1) row lookup, resolved at tap time through the latest map.
+    val latestContacts by androidx.compose.runtime.rememberUpdatedState(contactsById)
     val latestContactFor by androidx.compose.runtime.rememberUpdatedState(contactFor)
     val latestOnRedial by androidx.compose.runtime.rememberUpdatedState(onRedial)
     val checkCallPermission = rememberCallPermissionCheck()
@@ -168,7 +190,8 @@ fun CallsScreen(
         if (redialPermissionPending || !callHasValidatedNetwork(context)) return
         val id = call.participantIds.singleOrNull { it.isNotBlank() && it != currentUserId } ?: return
         // Resolve presentation at tap time, not from the composed row's captured contact.
-        val currentContact = contactFor(id)
+        // 14 Dec 2026: map first, per-row lambda only on a miss.
+        val currentContact = latestContacts[id] ?: latestContactFor(id)
         val name = callLogDisplayName(currentContact, call, context.getString(com.example.chat.R.string.calls_ui_15))
         val initials = currentContact?.avatarInitials?.takeIf { it.isNotBlank() } ?: callInitials(name)
         val colorHex = currentContact?.avatarColorHex
@@ -191,7 +214,7 @@ fun CallsScreen(
             try {
                 if (checkCallPermission(isVideo) && com.example.chat.ServiceLocator.apiBackend.authSnapshot() === redialOwner) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    val fresh = latestContactFor(id)
+                    val fresh = latestContacts[id] ?: latestContactFor(id)
                     val freshName = callLogDisplayName(fresh, call, context.getString(com.example.chat.R.string.calls_ui_15))
                     latestOnRedial(id, freshName, fresh?.avatarInitials?.takeIf { it.isNotBlank() } ?: callInitials(freshName), fresh?.avatarColorHex, isVideo)
                 }
@@ -204,6 +227,9 @@ fun CallsScreen(
     val scope = rememberCoroutineScope()
     val pendingDeletes = remember { mutableStateMapOf<String, CallRecord>() }
     val visibleRecords = records.filter { it.id !in pendingDeletes }
+    // 14 Dec 2026: the open detail sheet follows the live row, so it closes itself when the
+    // entry is deleted, cleared or replaced by a refresh.
+    val detailCall = detailCallId?.let { id -> visibleRecords.firstOrNull { it.id == id } }
     // Row 9 (iOS-style content motion): flattened row ordinal across day groups for the stagger.
     val callRowOrdinals = remember(visibleRecords, zone) {
         val map = HashMap<String, Int>()
@@ -325,7 +351,50 @@ fun CallsScreen(
                 }
             }
 
+            // 14 Dec 2026: a failed refresh with rows on screen used to be silent. Say the
+            // list is stale and offer Retry, without hiding the rows we already have.
+            if (historyUnavailable && visibleRecords.isNotEmpty()) item(key = "calls-stale") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        context.getString(com.example.chat.R.string.calls_stale),
+                        color = Color(theme.secondaryTextColor),
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                    )
+                    androidx.compose.material3.TextButton(onClick = onRefresh) {
+                        Text(context.getString(com.example.chat.R.string.calls_ui_11))
+                    }
+                }
+            }
+
             when {
+                // 14 Dec 2026: first load reports itself instead of looking like an empty log.
+                isLoading && visibleRecords.isEmpty() -> item(key = "calls-loading") {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(28.dp)
+                            .semantics {
+                                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                                contentDescription = context.getString(com.example.chat.R.string.calls_loading)
+                            },
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(32.dp),
+                            strokeWidth = 3.dp,
+                            color = Color(theme.accentColor),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            context.getString(com.example.chat.R.string.calls_loading),
+                            color = Color(theme.secondaryTextColor),
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
                 historyUnavailable && visibleRecords.isEmpty() -> item {
                     CallEmptyState(
                         icon = {
@@ -416,8 +485,14 @@ fun CallsScreen(
                     )
                     val remoteUserId = call.participantIds.singleOrNull { it.isNotEmpty() && it != currentUserId } ?: ""
                     val isGroupRecord = call.participantIds.count { it.isNotEmpty() && it != currentUserId } > 1
-                    val contact = contactFor(remoteUserId)
-                    val isMissed = call.direction == CallDirection.missed
+                    // 14 Dec 2026: map first; the per-row lambda is only a fallback.
+                    val contact = contactsById[remoteUserId] ?: contactFor(remoteUserId)
+                    // 14 Dec 2026: the row reads the terminal outcome, not the direction. An
+                    // incoming call that was not answered is direction=missed on the server even
+                    // when the callee declined it, so direction alone painted a decline as a miss.
+                    val tone = callLogRowTone(call)
+                    // Previous: val isMissed = call.direction == CallDirection.missed
+                    val isMissed = tone == CallLogRowTone.missed
                     val isVideo = call.type == CallType.video
                     // Previous: val canCall = remoteUserId.isNotEmpty()
                     val canCall = remoteUserId.isNotEmpty() && callNetworkOnline
@@ -458,13 +533,14 @@ fun CallsScreen(
                             .iosItemEntrance(callRowOrdinals[callLogRenderKey(call, rowIndex)] ?: rowIndex, call.id)
                             .padding(horizontal = 16.dp, vertical = 4.dp)
                             .semantics(mergeDescendants = true) {
-                                contentDescription = when (call.direction) {
+                                contentDescription = when {
 // Previous implementation retained:                                     CallDirection.incoming -> "Incoming call with $name, ${dayLabel(call.timestamp)} at $timeText, $subtitle"
 // Previous implementation retained:                                     CallDirection.outgoing -> "Outgoing call to $name, ${dayLabel(call.timestamp)} at $timeText, $subtitle"
 // Previous implementation retained:                                     CallDirection.missed -> "Missed call from $name, ${dayLabel(call.timestamp)} at $timeText, $subtitle"
-                                    CallDirection.incoming -> context.getString(com.example.chat.R.string.call_log_incoming_description, name, dayLabel(call.timestamp), timeText, subtitle)
-                                    CallDirection.outgoing -> context.getString(com.example.chat.R.string.call_log_outgoing_description, name, dayLabel(call.timestamp), timeText, subtitle)
-                                    CallDirection.missed -> context.getString(com.example.chat.R.string.call_log_missed_description, name, dayLabel(call.timestamp), timeText, subtitle)
+                                    // 14 Dec 2026: a declined incoming call is not announced as missed.
+                                    isMissed -> context.getString(com.example.chat.R.string.call_log_missed_description, name, dayLabel(call.timestamp), timeText, subtitle)
+                                    call.direction == CallDirection.outgoing -> context.getString(com.example.chat.R.string.call_log_outgoing_description, name, dayLabel(call.timestamp), timeText, subtitle)
+                                    else -> context.getString(com.example.chat.R.string.call_log_incoming_description, name, dayLabel(call.timestamp), timeText, subtitle)
                                 }
                                 role = Role.Button
                                 customActions = listOf(
@@ -474,12 +550,17 @@ fun CallsScreen(
 // Previous implementation retained:                                     CustomAccessibilityAction(label = context.getString(com.example.chat.R.string.calls_ui_17), action = { tryRedial(remoteUserId, name, initials, colorHex, isVideo); true }),
                                     CustomAccessibilityAction(label = context.getString(com.example.chat.R.string.calls_ui_17), action = { tryRedial(call); true }),
                                     CustomAccessibilityAction(label = context.getString(com.example.chat.R.string.calls_ui_18), action = { softDelete(call); true }),
+                                    // 14 Dec 2026: the row tap opens details, so the action is named here too.
+                                    CustomAccessibilityAction(label = context.getString(com.example.chat.R.string.call_detail_open), action = { detailCallId = call.id; true }),
                                 )
                             }
-                            .clickable(enabled = canCall) {
+                            // 14 Dec 2026: a row tap opens the detail sheet; the trailing icon is
+                            // the only place a call now starts from, so a stray tap cannot dial.
+// Previous implementation retained:                             .clickable(enabled = canCall) {
 // Previous implementation retained:                                 tryRedial(remoteUserId, name, initials, colorHex, isVideo)
-                                tryRedial(call)
-                            }
+// Previous implementation retained:                                 tryRedial(call)
+// Previous implementation retained:                             }
+                            .clickable { detailCallId = call.id }
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                     ) {
                         CallAvatar(initials = initials, colorHex = colorHex, size = 42.dp)
@@ -497,12 +578,19 @@ fun CallsScreen(
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    when (call.direction) {
+                                    // 14 Dec 2026: declined keeps its own glyph; only a caller
+                                    // hangup or a ring-out draws the missed icon.
+                                    when (tone) {
+                                        CallLogRowTone.missed -> Icons.Rounded.CallMissed
+                                        CallLogRowTone.declined -> Icons.Rounded.CallEnd
+                                        CallLogRowTone.cancelled -> Icons.Rounded.CallEnd
 // Previous implementation retained:                                         CallDirection.incoming -> Icons.Rounded.CallReceived
 // Previous implementation retained:                                         CallDirection.outgoing -> Icons.Rounded.CallMade
-                                        CallDirection.incoming -> Icons.AutoMirrored.Rounded.CallReceived
-                                        CallDirection.outgoing -> Icons.AutoMirrored.Rounded.CallMade
-                                        CallDirection.missed -> Icons.Rounded.CallMissed
+                                        else -> if (call.direction == CallDirection.outgoing) {
+                                            Icons.AutoMirrored.Rounded.CallMade
+                                        } else {
+                                            Icons.AutoMirrored.Rounded.CallReceived
+                                        }
                                     },
                                     contentDescription = null,
                                     tint = if (isMissed) Color(theme.dangerColor) else Color(theme.secondaryTextColor),
@@ -552,6 +640,36 @@ fun CallsScreen(
                 }
                     }
                     }
+                    // 14 Dec 2026: the cursor from the last page is now consumed. This footer is
+                    // only composed once the list is scrolled to its end, so it also loads the
+                    // next page on its own, with a tap as the fallback.
+                    if (hasMore) item(key = "calls-load-more") {
+                        // 14 Dec 2026: one automatic request per loaded size, so a failing page
+                        // cannot spin: the button below stays available for a manual retry.
+                        var requestedAtSize by remember { mutableStateOf(-1) }
+                        androidx.compose.runtime.LaunchedEffect(visibleRecords.size, hasMore, isLoadingMore) {
+                            if (hasMore && !isLoadingMore && requestedAtSize != visibleRecords.size) {
+                                requestedAtSize = visibleRecords.size
+                                onLoadMore()
+                            }
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isLoadingMore) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color(theme.accentColor),
+                                )
+                            } else {
+                                androidx.compose.material3.TextButton(onClick = onLoadMore) {
+                                    Text(context.getString(com.example.chat.R.string.calls_load_more))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -578,7 +696,140 @@ fun CallsScreen(
             },
         )
     }
+    // 14 Dec 2026: the row's detail view. It carries the call-back action and a visible
+    // delete, which used to be reachable only by swiping or through TalkBack actions.
+    detailCall?.let { openCall ->
+        val detailRemoteId = openCall.participantIds.singleOrNull { it.isNotEmpty() && it != currentUserId } ?: ""
+        val detailContact = contactsById[detailRemoteId] ?: contactFor(detailRemoteId)
+        val detailName = callLogDisplayName(detailContact, openCall, context.getString(com.example.chat.R.string.calls_ui_15))
+        CallDetailSheet(
+            call = openCall,
+            name = detailName,
+            initials = detailContact?.avatarInitials ?: callInitials(detailName),
+            colorHex = detailContact?.avatarColorHex,
+            tone = callLogRowTone(openCall),
+            metaLine = context.getString(
+                com.example.chat.R.string.call_detail_meta,
+                if (openCall.type == CallType.video) context.getString(com.example.chat.R.string.calls_ui_19)
+                else context.getString(com.example.chat.R.string.calls_ui_20),
+                dayLabel(openCall.timestamp),
+                callLogDateForDisplay(openCall.timestamp)?.let(localeTimeFormat::format)
+                    ?: context.getString(com.example.chat.R.string.call_log_unknown_time),
+            ),
+            statusLine = callLogOutcomeText(openCall) { context.getString(it) },
+            canCall = detailRemoteId.isNotEmpty() && callNetworkOnline,
+            onDismiss = { detailCallId = null },
+            onCallBack = { detailCallId = null; tryRedial(openCall) },
+            onDelete = { detailCallId = null; softDelete(openCall) },
+        )
+    }
 } // Account identity boundary.
+}
+
+/** 14 Dec 2026: row/detail presentation state. The terminal outcome decides it, because the
+ *  server reports an unanswered incoming call as direction=missed even when the callee declined
+ *  it. Declined therefore keeps its own glyph and colour, and only a caller hangup or a ring-out
+ *  reads as missed. */
+internal enum class CallLogRowTone { connected, missed, declined, cancelled, neutral }
+
+internal fun callLogRowTone(call: CallRecord): CallLogRowTone = when (call.outcome) {
+    CallOutcome.missed -> CallLogRowTone.missed
+    CallOutcome.declined -> CallLogRowTone.declined
+    CallOutcome.cancelled -> CallLogRowTone.cancelled
+    CallOutcome.busy, CallOutcome.failed -> CallLogRowTone.neutral
+    CallOutcome.ended -> CallLogRowTone.connected
+    null -> if (call.direction == CallDirection.missed) CallLogRowTone.missed else CallLogRowTone.connected
+}
+
+/** Label for the detail sheet header; display only, never a stored identity. */
+private fun callDetailDirectionLabel(tone: CallLogRowTone, call: CallRecord, text: (Int) -> String): String =
+    when {
+        tone == CallLogRowTone.missed -> text(com.example.chat.R.string.call_detail_direction_missed)
+        tone == CallLogRowTone.declined -> text(com.example.chat.R.string.call_detail_direction_declined)
+        tone == CallLogRowTone.cancelled -> text(com.example.chat.R.string.call_detail_direction_cancelled)
+        call.direction == CallDirection.outgoing -> text(com.example.chat.R.string.call_detail_direction_outgoing)
+        else -> text(com.example.chat.R.string.call_detail_direction_incoming)
+    }
+
+/** 14 Dec 2026: call detail view opened by a row tap. Reuses the app's sheet and button kit. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun CallDetailSheet(
+    call: CallRecord,
+    name: String,
+    initials: String,
+    colorHex: String?,
+    tone: CallLogRowTone,
+    metaLine: String,
+    statusLine: String,
+    canCall: Boolean,
+    onDismiss: () -> Unit,
+    onCallBack: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val theme = LocalThemeConfig.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = com.example.chat.ui.navigation.LocalReferenceContentSurface.current
+            ?: Color(theme.backgroundColor),
+        dragHandle = null,
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 28.dp)
+                .semantics { paneTitle = name },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CallAvatar(initials = initials, colorHex = colorHex, size = 52.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        name,
+                        color = Color(theme.primaryTextColor),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        callDetailDirectionLabel(tone, call = call, text = { context.getString(it) }),
+                        color = Color(theme.secondaryTextColor),
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(metaLine, color = Color(theme.secondaryTextColor), fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                statusLine,
+                color = if (tone == CallLogRowTone.missed) Color(theme.dangerColor) else Color(theme.primaryTextColor),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                com.example.chat.ui.kit.ChatyActionButton(
+                    onClick = onCallBack,
+                    label = context.getString(com.example.chat.R.string.calls_ui_17),
+                    icon = Icons.Rounded.Call,
+                    containerColor = Color(theme.accentColor),
+                    contentColor = Color(theme.onAccentColor),
+                    enabled = canCall,
+                )
+                Spacer(Modifier.width(8.dp))
+                com.example.chat.ui.kit.ChatyTextButton(
+                    onClick = onDelete,
+                    label = context.getString(com.example.chat.R.string.calls_ui_18),
+                    icon = Icons.Rounded.Delete,
+                    tone = com.example.chat.ui.kit.ChatyButtonTone.Destructive,
+                )
+            }
+        }
+    }
 }
 
 @Composable

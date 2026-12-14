@@ -38,7 +38,7 @@ class ChatyThemeStylesTest {
     }
 
     @Test fun `every icon id has base outlines and hand art keys are valid overridden pairs`() {
-        assertEquals(266, ChatyBaseOutlines.shapes.size)
+        assertEquals(418, ChatyBaseOutlines.shapes.size)
         for (id in ChatyIconId.entries) assertTrue("$id", ChatyBaseOutlines.shapes.containsKey(id) || ChatySupplementalIcons.drawable(ChatyIconThemeId.chatySigil, id) != null)
         for (key in ChatyThemeStyles.handArt.keys) {
             val (theme, icon) = key.split(':')

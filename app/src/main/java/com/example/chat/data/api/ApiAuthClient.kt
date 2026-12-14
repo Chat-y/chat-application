@@ -686,8 +686,14 @@ class ApiAuthClient(
             0 -> Unit
             else -> throw Exception("Illegal base64url string!")
         }
-        val decodedBytes = try {
+        // 14 Dec 2026: android.util.Base64 is a stub under plain JVM unit tests and returns null
+        // instead of throwing, so the old code handed null to String(...) and every login, register and
+        // organization call died with a NullPointerException at this line. A null decode now means
+        // "this platform did not decode it" and falls through to the JDK decoder, which is also the
+        // right behaviour on device if the platform ever returns null.
+        val decodedBytes: ByteArray = try {
             android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+                ?: Base64.getDecoder().decode(payload)
         } catch (_: Throwable) {
             Base64.getDecoder().decode(payload)
         }

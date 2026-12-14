@@ -74,7 +74,10 @@ jobs:
       - id: auth-header
         name: ApiRealtimeSocketAuthHeaderTest
         continue-on-error: true
-        timeout-minutes: 12
+        # 25, not 12 (14 Dec 2026): this is the first step in the job, so it pays for the cold Rust
+        # MLS and Kotlin compile. It timed out at 12 minutes in run 49207869981 while the same class
+        # passed 3/3 in the full-suite job; the four later steps reuse the build and stayed under 12.
+        timeout-minutes: 25
         run: bash ci/gradle-retry.sh --no-daemon :app:testDebugUnitTest --tests "com.example.chat.ApiRealtimeSocketAuthHeaderTest"
 
       - id: history-paging

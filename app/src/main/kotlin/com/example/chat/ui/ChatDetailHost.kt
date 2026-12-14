@@ -1457,6 +1457,12 @@ private fun ChatDetailHostContent(
                             val nextStatus = ServiceLocator.contactRelationships.connectionStatus(other.id, api.contactsPlane(messageAccountScope))
                             check(api.authSnapshot() === messageAccountScope) { "Account changed." }
                             infoConnection = nextStatus
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // 14 Dec 2026: a failed relationship lookup is reported, not drawn as a calm
+                            // "not connected". Same treatment as the info sheet's initial load.
+                            infoError = "Unable to check this contact."
                         } finally { infoBusy = false }
                     },
                     onSetBlocked = { next ->
@@ -1469,6 +1475,12 @@ private fun ChatDetailHostContent(
                             val nextStatus = ServiceLocator.contactRelationships.connectionStatus(other.id, api.contactsPlane(messageAccountScope))
                             check(api.authSnapshot() === messageAccountScope) { "Account changed." }
                             infoConnection = nextStatus
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // 14 Dec 2026: same as onAccept - a failed lookup says so instead of showing
+                            // the previous or a default connection state.
+                            infoError = "Unable to check this contact."
                         } finally { infoBusy = false }
                     },
                     /* Previous fire-and-forget deletion, retained for reference:

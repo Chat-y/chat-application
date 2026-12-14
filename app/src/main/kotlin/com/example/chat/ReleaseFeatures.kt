@@ -16,7 +16,11 @@ object ReleaseFeatures {
     const val EXPERIMENTAL_MLS_CHAT_ROUTING = false
 
     /** Prepared only: needs deployed explicit-ID endpoint, DB privacy/race tests,
-     *  and two-device verification. Never fall back to room-wide receipts. */
+     *  and two-device verification. Never fall back to room-wide receipts.
+     *
+     *  Still false on 14 Dec 2026: the `/delivered-scoped` route is not deployed, so a background
+     *  fetch acknowledges with the existing room-wide call from
+     *  ApiBackendService.applyLoadedMessages (see acknowledgeFetchedMessagesDelivered) instead. */
     const val SCOPED_DELIVERY_RECEIPTS = false
 
     // Legal acceptance remains off pending owner-reviewed final policy.

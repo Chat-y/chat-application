@@ -12,7 +12,7 @@ class SettingsRegistryTest {
     fun registryContainsUniqueValidatedSettingContracts() {
         assertTrue(SettingsRegistry.validateInvariants())
         // Previous pre-expansion count: assertEquals(39, SettingsRegistry.allSettings.size)
-        assertEquals(82, SettingsRegistry.allSettings.size)
+        assertEquals(83, SettingsRegistry.allSettings.size)
         // Previous pre-expansion count: assertEquals(18, SettingsRegistry.clusters.size)
         assertEquals(26, SettingsRegistry.clusters.size)
         assertEquals("account_display_name", SettingsRegistry.allSettings.first().id)
@@ -70,6 +70,7 @@ class SettingsRegistryTest {
             "notifications_global_enabled",
             "notifications_show_preview",
             "notifications_contact_online",
+            "notifications_toast_customization",
             "calls_who_can_call_me",
             "storage_high_res_images",
             "devices_qr_scan",
@@ -84,6 +85,7 @@ class SettingsRegistryTest {
             "/settings/themes",
             "/settings/templates",
             "/settings/notifications",
+            "/settings/notifications/toasts",
             "/settings/calls",
             "/settings/storage",
             "/settings/effects",

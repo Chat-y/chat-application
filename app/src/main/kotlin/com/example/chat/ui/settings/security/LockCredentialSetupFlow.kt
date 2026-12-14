@@ -100,6 +100,7 @@ class LockCredentialSetupFlow(
                     busy = true; changed()
                     val ok = verifySafely("PIN", pin)
                     if (owner != generation) return SetupOutcome.none
+                    if (ok == null) { error = "Could not check the PIN. Try again."; changed(); return SetupOutcome.none }
                     return if (ok) {
                         step = SetupStep.enterNew; error = ""; changed(); SetupOutcome.clearPin
                     } else {
@@ -127,6 +128,7 @@ class LockCredentialSetupFlow(
                     busy = true; changed()
                     val ok = verifySafely("Password", pass)
                     if (owner != generation) return SetupOutcome.none
+                    if (ok == null) { error = "Could not check the password. Try again."; changed(); return SetupOutcome.none }
                     return if (ok) {
                         step = SetupStep.enterNew; error = ""; changed(); SetupOutcome.clearText
                     } else {
@@ -150,14 +152,18 @@ class LockCredentialSetupFlow(
         return SetupOutcome.none
     }
 
-    private suspend fun verifySafely(method: String, secret: String): Boolean {
+    /** true = credential matched, false = it did not, null = the check itself failed.
+     *  14 Dec 2026: a store error used to be reported as false, so a transient failure looked exactly like
+     *  a wrong PIN/password and the flow wiped the user's input and told them the credential was wrong.
+     *  Callers now stop with an error instead of clearing. */
+    private suspend fun verifySafely(method: String, secret: String): Boolean? {
         val owner = generation
         return try {
         service.verifyCredential(method, secret)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        false
+        null
     } finally {
         if (owner == generation) { busy = false; changed() }
     }
@@ -221,6 +227,7 @@ class LockCredentialSetupFlow(
                 busy = true; changed()
                 val ok = verifySafely("Pattern", pattern)
                 if (owner != generation) return SetupOutcome.none
+                if (ok == null) { error = "Could not check the pattern. Try again."; changed(); return SetupOutcome.none }
                 if (ok) { firstPatternDrawn = null; step = SetupStep.enterNew; error = "" }
                 else { firstPatternDrawn = null; error = "Current pattern is incorrect." }
                 changed(); return SetupOutcome.resetPad

@@ -4,6 +4,7 @@ import com.example.chat.data.services.AudioRouteType
 import com.example.chat.data.services.CallForegroundPolicy
 import com.example.chat.data.services.CallLifecycleCoordinator
 import com.example.chat.data.services.CallMediaController
+import com.example.chat.data.services.CallRingPolicy
 import com.example.chat.data.services.CallSessionState
 import com.example.chat.data.services.CallSignalingService
 import com.example.chat.data.services.CallTransportState
@@ -260,7 +261,7 @@ class CallSignalingParityTest {
     }
 
     @Test
-    fun `unanswered outgoing call ends after 40s ring timeout`() = runTest {
+    fun `unanswered outgoing call ends after the ring timeout`() = runTest {
         val sender = FakeSignalSender()
         val records = mutableListOf<CallRecord>()
         val service = newService(backgroundScope, sender = sender, records = records)
@@ -268,7 +269,7 @@ class CallSignalingParityTest {
         advanceUntilIdle()
         assertEquals(CallSessionState.ringing, service.currentSession!!.state)
 
-        advanceTimeBy(40_001)
+        advanceTimeBy(CallRingPolicy.TIMEOUT_MILLIS + 1)
         advanceUntilIdle()
 
         val session = service.currentSession!!
@@ -401,7 +402,7 @@ class CallSignalingParityTest {
         advanceUntilIdle()
         assertEquals(CallSessionState.incoming, service.currentSession!!.state)
 
-        advanceTimeBy(40_001)
+        advanceTimeBy(CallRingPolicy.TIMEOUT_MILLIS + 1)
         advanceUntilIdle()
 
         assertEquals(CallSessionState.ended, service.currentSession!!.state)

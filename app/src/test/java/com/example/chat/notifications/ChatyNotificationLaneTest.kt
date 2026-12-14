@@ -36,8 +36,11 @@ class ChatyNotificationLaneTest {
             log += "post:$tag"; hook?.invoke(); active += tag
         }
         override fun cancelIncomingCall(tag: String) { log += "cancel:$tag"; kinds += "call:$tag"; if (tag == failOrphan) throw IllegalStateException("sink"); if (throwOnCancel || tag == failCancelFor) throw IllegalStateException("sink"); active -= tag }
-        override fun postMissedCall(tag: String, summaryTag: String, group: String) {
-            log += "missed:$tag"; active += tag; active += summaryTag
+        var missedCaller: String? = null
+        // 14 Dec 2026 (integration review): the sink gained callerName for the missed-call receipt, so the
+        // fake has to match the interface signature exactly (defaults are not part of an override).
+        override fun postMissedCall(tag: String, summaryTag: String, group: String, callerName: String?) {
+            log += "missed:$tag"; active += tag; active += summaryTag; missedCaller = callerName
         }
         override fun cancelMissedCall(tag: String) { log += "cancel-missed:$tag"; active -= tag }
         override fun postCallbackReminder(tag: String) { log += "reminder:$tag"; active += tag }
@@ -61,10 +64,11 @@ class ChatyNotificationLaneTest {
 
     @Test fun missedReceiptIsDeferredScopeBoundAndClearsOnlyMissedTags() {
         val a = scope(); cur = a
-        lane.postMissedCall(a, "call1")
+        lane.postMissedCall(a, "call1", "Asha")
         assertTrue(sink.active.isEmpty())
         ex.drain()
         assertEquals(setOf("mc:${a.generation}:call:call1", "mc:${a.generation}:summary"), sink.active)
+        assertEquals("Asha", sink.missedCaller)
         post(a, "chat1"); ex.drain()
         lane.clearMissedCalls(a); ex.drain()
         assertEquals(setOf(lane.messageTag(a, "chat1")), sink.active)

@@ -48,11 +48,14 @@ class ChatyUniqueIconsTest {
         "WifiTethering",
     )
 
+    /** 14 Dec 2026: shared resolver (SourceTree), one place for the working-directory difference. */
+    private val mainDir: File get() = com.example.chat.SourceTree.main
+
     @Test
     fun newGlyphDrawablesFollowDefaultPackGeometry() {
         val factory = DocumentBuilderFactory.newInstance()
         for (name in newGlyphFiles) {
-            val file = File("app/src/main/res/drawable/$name.xml")
+            val file = File(mainDir, "res/drawable/$name.xml")
             assertTrue("missing drawable $name", file.isFile)
             val doc = factory.newDocumentBuilder().parse(file)
             val root = doc.documentElement

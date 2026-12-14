@@ -249,8 +249,8 @@ class HiddenVaultService(
                         // API <26 uses Android Base64 rather than java.util.Base64.
                         // val encoder = java.util.Base64.getEncoder()
                         // secureStorage.write("$decoyKey.hash", "v1:${encoder.encodeToString(migrationSalt)}:${encoder.encodeToString(migrationHash)}")
-                        val encodedSalt = android.util.Base64.encodeToString(migrationSalt, android.util.Base64.NO_WRAP)
-                        val encodedHash = android.util.Base64.encodeToString(migrationHash, android.util.Base64.NO_WRAP)
+                        val encodedSalt = b64Encode(migrationSalt)
+                        val encodedHash = b64Encode(migrationHash)
                         secureStorage.write("$decoyKey.hash", "v1:$encodedSalt:$encodedHash")
                         // Only remove the old plaintext after the salted verifier write succeeded.
                         secureStorage.delete(decoyKey)
@@ -266,6 +266,17 @@ class HiddenVaultService(
         true
         }
     }
+
+    /** android.util.Base64 is a stub under plain JVM unit tests: it returns null instead of throwing, so
+     *  every encode/decode here falls back to the JDK codec. Same defect class as ApiAuthClient.decodeJwt,
+     *  and it is what made the decoy verifier unreadable ("v1:null:null") in the regression tests. */
+    private fun b64Encode(bytes: ByteArray): String =
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            ?: java.util.Base64.getEncoder().encodeToString(bytes)
+
+    private fun b64Decode(value: String): ByteArray? =
+        android.util.Base64.decode(value, android.util.Base64.DEFAULT)
+            ?: runCatching { java.util.Base64.getDecoder().decode(value) }.getOrNull()
 
     private suspend fun decoyHash(pin: String, salt: ByteArray): ByteArray = withContext(Dispatchers.Default) {
         val chars = pin.toCharArray()
@@ -283,10 +294,10 @@ class HiddenVaultService(
             if (parts.size != 2) return false
             // Prior java.util.Base64 decoder requires API26; this app supports API24.
             // val decoder = java.util.Base64.getDecoder()
-            val salt = android.util.Base64.decode(parts[0], android.util.Base64.DEFAULT)
+            val salt = b64Decode(parts[0]) ?: return false
             try {
                 // Prior: val expected = decoder.decode(parts[1])
-                val expected = android.util.Base64.decode(parts[1], android.util.Base64.DEFAULT)
+                val expected = b64Decode(parts[1]) ?: return false
                 try {
                     val candidate = decoyHash(pin, salt)
                     try { MessageDigest.isEqual(expected, candidate) }
@@ -324,8 +335,8 @@ class HiddenVaultService(
 // Superseded source retained below per additive-only review rule.
 //             secureStorage.write("$key.hash", "${encoder.encodeToString(salt)}:${encoder.encodeToString(hash)}")
             // Prior active write used the API26 java.util.Base64 encoder.
-            val encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP)
-            val encodedHash = android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)
+            val encodedSalt = b64Encode(salt)
+            val encodedHash = b64Encode(hash)
             secureStorage.write("$key.hash", "v1:$encodedSalt:$encodedHash")
             secureStorage.delete(key) // Remove a legacy plaintext value only after the hash is saved.
         } finally { salt.fill(0); hash.fill(0) }

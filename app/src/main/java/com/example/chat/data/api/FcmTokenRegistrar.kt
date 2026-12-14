@@ -11,6 +11,37 @@ interface DeviceTokenSink {
      *  otherwise find no bearer. Default keeps simple fakes working. */
     fun unregisterDeviceTokenOnLogout(fcmToken: String, runAsync: (() -> Unit) -> Unit) =
         runAsync { unregisterDeviceToken(fcmToken) }
+
+    /** Outcome-reporting logout variant (FCM token audit, 14 Dec 2026). The registrar must not forget a
+     *  token whose DELETE never landed, so a sink that knows the server's answer reports it here. This
+     *  default keeps sinks without status reporting (test fakes) on the previous policy. */
+    fun unregisterDeviceTokenOnLogout(
+        fcmToken: String,
+        runAsync: (() -> Unit) -> Unit,
+        onOutcome: (DeviceTokenUnregisterOutcome) -> Unit,
+    ) {
+        runAsync {
+            try {
+                unregisterDeviceToken(fcmToken)
+                onOutcome(DeviceTokenUnregisterOutcome.REMOVED)
+            } catch (_: Exception) {
+                onOutcome(DeviceTokenUnregisterOutcome.RETRY_LATER)
+            }
+        }
+    }
+}
+
+/** What one unregister attempt proved about the server binding (FCM token audit, 14 Dec 2026).
+ *  Only the first three outcomes let the local token copy be dropped; [RETRY_LATER] keeps it. */
+enum class DeviceTokenUnregisterOutcome {
+    /** 2xx: the server removed the binding. */
+    REMOVED,
+    /** 404/410: there is no binding left to remove. */
+    ALREADY_ABSENT,
+    /** 4xx: the server answered definitively about this binding and credential; a retry cannot help. */
+    REJECTED,
+    /** Transport failure or 5xx: the binding may still exist, so the token is kept for a retry. */
+    RETRY_LATER,
 }
 
 /** Port of the api branch's FirebaseNotificationService token lifecycle
@@ -154,26 +185,42 @@ class FcmTokenRegistrar(
         val known = fcmToken?.takeIf { it.isNotEmpty() }
             ?: loadPersistedToken()?.takeIf { it.isNotEmpty() }
         if (known != null) {
-            try {
-                apiDevices.unregisterDeviceTokenOnLogout(known, runAsync)
-            } catch (_: Exception) {
-            }
-            forget()
+            unregisterKnown(known)
             return
         }
         val fetch = tokenFetcher ?: return
         try {
             fetch({ token ->
-                if (!token.isNullOrEmpty()) {
-                    try {
-                        apiDevices.unregisterDeviceTokenOnLogout(token, runAsync)
-                    } catch (_: Exception) {
-                    }
-                    forget()
-                }
+                if (!token.isNullOrEmpty()) unregisterKnown(token)
             }, { e -> log("[FcmTokenRegistrar] Logout could not read the platform token: $e") })
         } catch (e: Exception) {
             log("[FcmTokenRegistrar] Logout could not read the platform token: $e")
+        }
+    }
+
+    /** One logout delete whose outcome decides whether the token is forgotten (FCM token audit,
+     *  14 Dec 2026). The previous body called forget() unconditionally, so a DELETE that failed left the
+     *  server binding alive and also threw away the only credential-free handle that could remove it.
+     *  Previous source: try { apiDevices.unregisterDeviceTokenOnLogout(known, runAsync) } catch (_:
+     *  Exception) { }; forget() */
+    private fun unregisterKnown(token: String) {
+        try {
+            apiDevices.unregisterDeviceTokenOnLogout(token, runAsync) { outcome ->
+                when (outcome) {
+                    DeviceTokenUnregisterOutcome.REMOVED,
+                    DeviceTokenUnregisterOutcome.ALREADY_ABSENT,
+                    DeviceTokenUnregisterOutcome.REJECTED -> forget()
+                    DeviceTokenUnregisterOutcome.RETRY_LATER -> {
+                        // Keep both copies: this token is the only handle a later attempt has for
+                        // removing the binding, and it is not a credential.
+                        remember(token)
+                        log("[FcmTokenRegistrar] Logout delete did not complete; keeping the token for a retry")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            remember(token)
+            log("[FcmTokenRegistrar] Logout delete could not be dispatched; keeping the token for a retry: $e")
         }
     }
 

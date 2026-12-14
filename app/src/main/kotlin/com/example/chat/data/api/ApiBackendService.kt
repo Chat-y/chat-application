@@ -152,6 +152,13 @@ class ApiBackendService(
         restApiBaseUrl = { config.restApiBaseUrl },
         tenantId = { config.tenantId },
         token = { session.token },
+        // FCM token audit (14 Dec 2026): keep the last registered platform token on disk so the binding
+        // of an account that is being removed can still be deleted in a cold process.
+        loadPersistedToken = { prefs.getString(PREF_FCM_TOKEN, null) },
+        persistToken = { token ->
+            if (token == null) prefs.edit().remove(PREF_FCM_TOKEN).apply()
+            else prefs.edit().putString(PREF_FCM_TOKEN, token).apply()
+        },
     )
 
     private val subscriptionClient = ApiSubscriptionClient(
@@ -2189,6 +2196,11 @@ class ApiBackendService(
             hydratedRoomSnapshots.add(chatId)
         }
         if (!applied) return false
+        // FCM token audit (14 Dec 2026): a push-woken process has no socket and no open chat screen, so both
+        // existing delivery acks (the realtime receipt and ChatDetailHost) are unreachable and the sender's
+        // tick never turns over. Acknowledge the room here once the fetch is applied, whenever the page
+        // actually carried a message from someone else.
+        acknowledgeFetchedMessagesDelivered(chatId, remote, expected)
         schedulePersistRoomMessages(chatId, expected)
         notifyGone(gone)
         notifyChatListeners()
@@ -2199,6 +2211,26 @@ class ApiBackendService(
                 .forEach { emitIncomingMessage(expected, it, conv.title, conv.isMuted) }
         }
         return true
+    }
+
+    /** Room-wide delivery acknowledgement for a fetch that already reached this device (14 Dec 2026).
+     *  Room-wide on purpose: the scoped-receipt route does not exist on the server yet, so
+     *  ReleaseFeatures.SCOPED_DELIVERY_RECEIPTS stays off and this is the same call the socket path makes
+     *  for an incoming message. Bound to the owner the caller captured, so a switch mid-flight cannot
+     *  acknowledge another account's room. */
+    private fun acknowledgeFetchedMessagesDelivered(
+        chatId: String,
+        remote: List<ChatMessage>,
+        expected: ApiAccountScope,
+    ) {
+        if (DemoMode.active) return
+        val myId = expected.userId ?: return
+        if (expected.token.isNullOrBlank()) return
+        if (remote.none { it.senderId.isNotEmpty() && it.senderId != myId }) return
+        chatScope.launch {
+            if (authSnapshot() !== expected) return@launch
+            runCatching { withContext(Dispatchers.IO) { historyReader(expected).markRoomDelivered(chatId) } }
+        }
     }
 
     /**
@@ -4225,6 +4257,45 @@ class ApiBackendService(
         runCatching { com.example.chat.notifications.ChatyNotifications.cancelRemovedAccountAlerts(appContext, hash) }
     }
 
+    /** Best-effort delete of [meta]'s own push binding, run while its credentials still exist (FCM token
+     *  audit, 14 Dec 2026). Bounded, never throws, and never touches the active session's routing: the
+     *  delete goes out with THAT account's base URL, tenant and access token. */
+    private suspend fun unregisterRemovedAccountPushBinding(
+        accountKey: String,
+        meta: ApiRegisteredAccountMeta,
+    ) {
+        if (DemoMode.active) return
+        val fcmToken = deviceTokens.knownToken() ?: return
+        if (meta.baseUrl.isBlank()) return
+        var credentials = multiAccount.credentialsFor(accountKey) ?: return
+        if (credentials.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) {
+            // An expired access token cannot delete anything, so renew this account's own pair first.
+            runCatching { refreshRegisteredAccountToken(accountKey) }
+            credentials = multiAccount.credentialsFor(accountKey) ?: credentials
+        }
+        runCatching {
+            withTimeoutOrNull(DEVICE_BINDING_DELETE_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    deviceTokens.unregisterDeviceTokenForAccount(
+                        baseUrl = meta.baseUrl,
+                        tenant = meta.tenantId,
+                        bearer = credentials.accessToken,
+                        fcmToken = fcmToken,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Renews one retained account's access token without touching the active session routing (FCM token
+     *  audit, 14 Dec 2026). Registration and account removal both need a usable bearer for an account that
+     *  is not the active one. Returns true when the account holds a usable token afterwards. */
+    suspend fun refreshRegisteredAccountToken(accountKey: String): Boolean =
+        multiAccount.refreshAccountIfNeeded(accountKey, force = true) { base, tenant, token ->
+            val proof = deviceIdentity?.proofHeaders(token) ?: emptyMap()
+            withContext(Dispatchers.IO) { scopedAuthClient(base, tenant).refresh(token, proof) }
+        }
+
     data class ReauthenticationOrigin(val userId: String, val tenantId: String, val baseUrl: String)
     var reauthenticationOrigin: ReauthenticationOrigin? = null
         private set
@@ -4579,6 +4650,10 @@ class ApiBackendService(
         val currentKey = currentAccountKey()
         val targetMeta = multiAccount.accountByKey(targetAccountKey)
             ?: return@withLock AccountSwitchResult.Failed("Account not found.")
+        // FCM token audit (14 Dec 2026): delete this account's push binding BEFORE the local removal drops
+        // its credentials. Previously the non-active branch below returned without any delete, so a removed
+        // account kept its server binding and this device kept receiving its pushes.
+        unregisterRemovedAccountPushBinding(targetAccountKey, targetMeta)
         val remaining = multiAccount.removeAccount(targetAccountKey)
         retireRemovedAccountRecovery(targetMeta.accountHash)
         if (currentKey != targetAccountKey) {
@@ -4775,6 +4850,12 @@ class ApiBackendService(
          *  adopt. Generous enough for a slow-but-alive Keystore on affected
          *  devices; on expiry the user gets a retryable busy error. */
         const val ADOPT_KEYSTORE_TIMEOUT_MS = 20_000L
+        /** Prefs key for the last platform token this installation registered (FCM token audit, 14 Dec 2026). */
+        const val PREF_FCM_TOKEN = "fcm_token_last_registered"
+        /** Upper bound for the push-binding delete that runs while an account is being removed. The
+         *  delete has to finish before the account is dropped locally, so this also caps how long a
+         *  removal can wait on the network. */
+        const val DEVICE_BINDING_DELETE_TIMEOUT_MS = 5_000L
     }
 }
 

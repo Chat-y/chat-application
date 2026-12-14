@@ -20,7 +20,9 @@ class IncomingCallRingSourceContractTest {
 
     @Test fun pushStartsTheRingServiceBeforeAnyNetworkWork() {
         val fcm = source("app/src/main/java/com/example/chat/notifications/ChatyFirebaseMessagingService.kt")
-        val branch = fcm.substringAfter("is PushEnvelope.Route.IncomingCall ->").substringBefore("PushEnvelope.Route.Ignore")
+        // The handler classifies the payload twice: the first `when` only enqueues the recovery worker,
+        // the ring start is in the second one. Scope to the last occurrence.
+        val branch = fcm.substringAfterLast("is PushEnvelope.Route.IncomingCall ->").substringBefore("PushEnvelope.Route.Ignore")
         val ringIndex = branch.indexOf("IncomingCallRingService.start(")
         val wakeIndex = branch.indexOf("onAccountIncomingCallNudgeAndWait")
         assertTrue("ring service starts in the incoming-call branch", ringIndex >= 0)

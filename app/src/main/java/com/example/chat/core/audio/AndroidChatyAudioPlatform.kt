@@ -1,10 +1,14 @@
 package com.example.chat.core.audio
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -26,8 +30,41 @@ class AndroidChatyAudioPlatform(context: Context) : ChatyAudioPlatform {
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    // ── call-audio route following (14 Dec 2026, audio audit items 1-3) ──
+    // While a communication session is open the platform follows connected headsets instead of
+    // pinning the earpiece: a device added or removed mid-call re-selects the route, and the
+    // observers below are told so the in-call indicator can show the real route.
+    private val routeObservers = CopyOnWriteArrayList<(AudioOutputRoute) -> Unit>()
+    @Volatile private var communicationSessionActive = false
+    private var deviceFollowRegistered = false
+    /** Route in use before an external device took over, restored when it is unplugged. */
+    private var routeBeforeExternal: AudioOutputRoute? = null
+
+    private val followDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            followCommunicationDevice()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            followCommunicationDevice()
+        }
+    }
+
+    /** Headset plug, noisy-route and SCO state changes that no AudioDeviceCallback reports. */
+    private val sessionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_HEADSET_PLUG,
+                AudioManager.ACTION_AUDIO_BECOMING_NOISY -> followCommunicationDevice()
+                AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED -> emitObservedRoute()
+            }
+        }
+    }
+
     override suspend fun beginCommunicationSession() {
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        communicationSessionActive = true
+        startDeviceFollowing()
     }
 
     override suspend fun getCapabilities(useCase: AudioUseCase): AudioCapabilities =
@@ -84,6 +121,11 @@ class AndroidChatyAudioPlatform(context: Context) : ChatyAudioPlatform {
 // Previous implementation retained:         } catch (_: Exception) {
 // Previous implementation retained:             // Ignored for release, matching the Dart implementation.
 // Previous implementation retained:         }
+        // Leaving the call: stop following before the route is restored, so a late device
+        // callback cannot re-select a headset during teardown.
+        communicationSessionActive = false
+        stopDeviceFollowing()
+        routeBeforeExternal = null
         // Each restoration is attempted even when an earlier OEM operation throws.
         attemptAudioCleanup(listOf(
             { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audioManager.clearCommunicationDevice() },
@@ -92,6 +134,13 @@ class AndroidChatyAudioPlatform(context: Context) : ChatyAudioPlatform {
             { audioManager.isBluetoothScoOn = false },
             { audioManager.mode = AudioManager.MODE_NORMAL },
         ))
+    }
+
+    override fun observeCallRoute(listener: (AudioOutputRoute) -> Unit): AutoCloseable {
+        routeObservers.addIfAbsent(listener)
+        // A late subscriber still learns the route the call is on right now.
+        emitObservedRoute()
+        return AutoCloseable { routeObservers.remove(listener) }
     }
 
     override val capabilityChanges: Flow<AudioCapabilities> = callbackFlow {
@@ -236,49 +285,163 @@ class AndroidChatyAudioPlatform(context: Context) : ChatyAudioPlatform {
 // Previous implementation retained:             }
 // Previous implementation retained:             if (targetType == null || route == AudioOutputRoute.receiver || route == AudioOutputRoute.systemDefault) {
             if (route == AudioOutputRoute.systemDefault) {
-                audioManager.clearCommunicationDevice()
-            } else {
-                // Select from the live communication list and reject non-output devices.
-                val matchingDevice = audioManager.availableCommunicationDevices.firstOrNull {
-                    it.isSink && audioRouteMatchesDeviceType(route, it.type)
-                }
-                val device = matchingDevice ?: if (route == AudioOutputRoute.receiver) {
-                    // Fall back to speaker if earpiece is missing on device (e.g. tablet or emulator)
-                    audioManager.availableCommunicationDevices.firstOrNull {
-                        it.isSink && audioRouteMatchesDeviceType(AudioOutputRoute.speaker, it.type)
-                    }
-                } else null
-
-                if (device != null) {
-                    if (!audioManager.setCommunicationDevice(device)) {
-                        throw IllegalStateException("setCommunicationDevice rejected route $route")
-                    }
-                } else if (route == AudioOutputRoute.receiver) {
-                    audioManager.clearCommunicationDevice()
+                // "Platform default" means a connected headset if there is one; otherwise hand the
+                // choice back to the platform instead of pinning the earpiece.
+                val external = externalCommunicationRoute()
+                if (external != null) {
+                    selectCommunicationDevice(external)
                 } else {
-                    throw IllegalStateException("No communication device for route $route")
+                    audioManager.clearCommunicationDevice()
                 }
+            } else {
+                selectCommunicationDevice(route)
             }
         } else {
             require(route != AudioOutputRoute.hearingAid) { "Hearing-aid communication selection requires API 31" }
             @Suppress("DEPRECATION")
             when (route) {
                 AudioOutputRoute.speaker -> {
-                    audioManager.isBluetoothScoOn = false
+                    stopScoForCommunication()
                     audioManager.isSpeakerphoneOn = true
                 }
                 AudioOutputRoute.bluetooth -> {
                     audioManager.isSpeakerphoneOn = false
-                    audioManager.startBluetoothSco()
-                    audioManager.isBluetoothScoOn = true
+                    // API 24-30 never started SCO: without it a Bluetooth headset stayed silent
+                    // and the call fell back to the earpiece.
+                    startScoForCommunication()
+                }
+                AudioOutputRoute.systemDefault -> {
+                    if (externalCommunicationRoute() == AudioOutputRoute.bluetooth) {
+                        audioManager.isSpeakerphoneOn = false
+                        startScoForCommunication()
+                    } else {
+                        stopScoForCommunication()
+                        audioManager.isSpeakerphoneOn = false
+                    }
                 }
                 else -> {
-                    audioManager.isBluetoothScoOn = false
+                    // Wired/USB: the platform routes MODE_IN_COMMUNICATION to the jack by itself.
+                    stopScoForCommunication()
                     audioManager.isSpeakerphoneOn = false
                 }
             }
         }
     }
+
+    /** Select one of the live communication devices, rejecting non-output devices. */
+    private fun selectCommunicationDevice(route: AudioOutputRoute) {
+        val matchingDevice = audioManager.availableCommunicationDevices.firstOrNull {
+            it.isSink && audioRouteMatchesDeviceType(route, it.type)
+        }
+        val device = matchingDevice ?: if (route == AudioOutputRoute.receiver) {
+            // Fall back to speaker if earpiece is missing on device (e.g. tablet or emulator)
+            audioManager.availableCommunicationDevices.firstOrNull {
+                it.isSink && audioRouteMatchesDeviceType(AudioOutputRoute.speaker, it.type)
+            }
+        } else null
+
+        if (device != null) {
+            if (!audioManager.setCommunicationDevice(device)) {
+                throw IllegalStateException("setCommunicationDevice rejected route $route")
+            }
+        } else if (route == AudioOutputRoute.receiver) {
+            audioManager.clearCommunicationDevice()
+        } else {
+            throw IllegalStateException("No communication device for route $route")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startScoForCommunication() {
+        if (audioManager.isBluetoothScoOn) return
+        runCatching { audioManager.startBluetoothSco() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopScoForCommunication() {
+        if (!audioManager.isBluetoothScoOn) return
+        runCatching { audioManager.stopBluetoothSco() }
+    }
+
+    private fun outputDevices(): List<AudioDeviceInfo> = runCatching {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }
+    }.getOrDefault(emptyList())
+
+    /** Connected external call device, preferring Bluetooth, then wired, USB and hearing aid. */
+    private fun externalCommunicationRoute(): AudioOutputRoute? =
+        CallAudioRouteSelection.externalRoute(
+            outputDevices().mapNotNull { audioRouteForDeviceType(it.type) }.distinct(),
+        )
+
+    /**
+     * A headset arrived or left during a call. Only a headset moves the route here: an explicit
+     * speaker or earpiece choice stays where the caller put it.
+     */
+    private fun followCommunicationDevice() {
+        if (!communicationSessionActive) return
+        val observed = externalCommunicationRoute()
+        val current = runCatching { currentCommunicationRoute() }
+            .getOrDefault(AudioOutputRoute.systemDefault)
+        val target: AudioOutputRoute
+        if (observed != null) {
+            if (current == observed) return
+            if (!CallAudioRouteSelection.isExternal(current)) routeBeforeExternal = current
+            target = observed
+        } else {
+            // The external device left: restore what the call was on before it arrived.
+            if (!CallAudioRouteSelection.isExternal(current)) return
+            target = routeBeforeExternal ?: AudioOutputRoute.systemDefault
+            routeBeforeExternal = null
+        }
+        runCatching { applyRoute(target) }
+        emitObservedRoute()
+    }
+
+    private fun emitObservedRoute() {
+        if (routeObservers.isEmpty()) return
+        val route = runCatching { currentCommunicationRoute() }.getOrNull() ?: return
+        for (observer in routeObservers) runCatching { observer(route) }
+    }
+
+    private fun startDeviceFollowing() {
+        if (deviceFollowRegistered) return
+        deviceFollowRegistered = true
+        runCatching { audioManager.registerAudioDeviceCallback(followDeviceCallback, mainHandler) }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_HEADSET_PLUG)
+            addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            addAction(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(sessionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(sessionReceiver, filter)
+            }
+        }
+    }
+
+    private fun stopDeviceFollowing() {
+        if (!deviceFollowRegistered) return
+        deviceFollowRegistered = false
+        runCatching { audioManager.unregisterAudioDeviceCallback(followDeviceCallback) }
+        runCatching { appContext.unregisterReceiver(sessionReceiver) }
+    }
+}
+
+
+/** Device type to logical route. Used to notice a headset that is present but not yet selected. */
+internal fun audioRouteForDeviceType(type: Int): AudioOutputRoute? = when (type) {
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+    AudioDeviceInfo.TYPE_BLE_SPEAKER -> AudioOutputRoute.bluetooth
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES ->
+        AudioOutputRoute.wiredHeadset
+    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> AudioOutputRoute.usb
+    AudioDeviceInfo.TYPE_HEARING_AID -> AudioOutputRoute.hearingAid
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> AudioOutputRoute.receiver
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioOutputRoute.speaker
+    else -> null
 }
 
 

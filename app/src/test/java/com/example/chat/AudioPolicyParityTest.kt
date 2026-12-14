@@ -222,8 +222,14 @@ class AudioPolicyParityTest {
     @Test fun `diagnostics capped at 200`() = runTest {
         val f = fixture(backgroundScope)
         f.coordinator.startCallSession()
-        repeat(150) { f.coordinator.setCallRoute(AudioOutputRoute.speaker) }
-// Previous implementation retained:         assertEquals(100, f.coordinator.diagnostics.size)
+        // 14 Dec 2026: the buffer's capacity is 200 (AudioDiagnosticBuffer), so the test
+        // has to produce more than 200 events before it can say anything about the cap.
+        // 150 route changes only reached 152 entries and asserted a size the workload
+        // could never produce.
+        repeat(400) { f.coordinator.setCallRoute(AudioOutputRoute.speaker) }
+        assertEquals(200, f.coordinator.diagnostics.size)
+        // The cap holds as more events arrive, oldest first.
+        repeat(50) { f.coordinator.setCallRoute(AudioOutputRoute.receiver) }
         assertEquals(200, f.coordinator.diagnostics.size)
     }
 
@@ -368,7 +374,13 @@ class AudioPolicyParityTest {
     }
 
 
-    @Test fun `manual call route is released and next voice call starts with receiver default`() = runTest {
+    // 14 Dec 2026: this test used to assert receiver. It now asserts the platform default, which is a
+    // deliberate deviation from the reference app, approved by the product owner: forcing the earpiece
+    // is what made a paired Bluetooth or wired headset unusable on a call, and below API 31 it never
+    // started SCO at all. With no headset the app asks for the platform default and Android answers
+    // with the earpiece in MODE_IN_COMMUNICATION. CallAudioRouteSelection.initialRoute holds the rule.
+    // The fake echoes back whatever route was requested, so this asserts the request, not the device.
+    @Test fun `manual call route is released and next voice call starts on the platform default`() = runTest {
         val f = fixture(backgroundScope)
         val controller = CallAudioController(f.coordinator, f.capabilities)
         val sessions = OwnedCallAudioSessions(controller)
@@ -382,8 +394,8 @@ class AudioPolicyParityTest {
         assertEquals(listOf(AudioUseCase.communication), f.platform.releases)
         val next = sessions.newOwner()
         assertTrue(sessions.start(next, false))
-        assertEquals(AudioOutputRoute.receiver, f.coordinator.activeRoute)
-        assertEquals(AudioUseCase.communication to AudioOutputRoute.receiver, f.platform.routeCalls.last())
+        assertEquals(AudioOutputRoute.systemDefault, f.coordinator.activeRoute)
+        assertEquals(AudioUseCase.communication to AudioOutputRoute.systemDefault, f.platform.routeCalls.last())
         sessions.end(next)
     }
 

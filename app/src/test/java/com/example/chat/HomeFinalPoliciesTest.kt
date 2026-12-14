@@ -8,7 +8,6 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import org.junit.Test
-import org.junit.Ignore
 import org.junit.Assert.*
 /** Home waves 1-3 final-policy checks. Source-only: written against the stacked patches, NOT compiled and NOT run.
  * Tests named *Gap* are @Ignore and state the DESIRED end state for a cross-file gap owned by another group. */
@@ -17,7 +16,9 @@ class HomeFinalPoliciesTest {
  private val utc=ZoneId.of("UTC")
  private fun room(id:String,title:String=id,type:ConversationType=ConversationType.direct,time:Instant=now,pinned:Boolean=false,muted:Boolean=false,archived:Boolean=false,unread:Int=0)=
   Conversation(id,type,title,listOf("me",id),lastMessageText="t",lastMessageTime=time,lastMessageSenderId=id,isPinned=pinned,isMuted=muted,isArchived=archived,unreadCount=unread)
- private fun src(path:String)=java.io.File("app/src/main/$path").readText()
+ // 14 Dec 2026: one shared resolver for every source-contract test (SourceTree), so the working-directory
+ // difference between Gradle and an IDE is handled in exactly one place.
+ private fun src(path:String):String = SourceTree.read(path)
  private val screen="kotlin/com/example/chat/ui/chats/ChatsHomeScreen.kt"
  // ---- S5 selection
  @Test fun selectionScopeIsRenderOrderWithoutBlankOrDuplicateIds() {
@@ -248,30 +249,34 @@ class HomeFinalPoliciesTest {
   assertEquals(64,com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeCompactIdentityMinHeightDp)
  }
  // ---- cross-file gaps (desired end state; owners are other groups) ----
- @Ignore("GAP Screen owner: onSectionHeaderTap must match collapsed 'PINNED (n chats, m unread)' labels, not only 'PINNED'.")
  @Test fun gapPinnedToggleMatchesCountBearingHeader() {
-  val s=src(screen)
-  assertTrue(s.contains("label.startsWith(\"PINNED\")")||s.contains("startsWith(\"PINNED (\")"))
+  // 14 Dec 2026: closed by isPinnedHomeSectionLabel, which accepts both the bare heading and the
+  // count-bearing one. Asserted as behaviour first, then that the screen routes the tap through it.
+  assertTrue(com.example.chat.ui.chats.home.isPinnedHomeSectionLabel("PINNED"))
+  assertTrue(com.example.chat.ui.chats.home.isPinnedHomeSectionLabel("PINNED (3 chats, 5 unread)"))
+  assertFalse(com.example.chat.ui.chats.home.isPinnedHomeSectionLabel("PINNED extra"))
+  assertFalse(com.example.chat.ui.chats.home.isPinnedHomeSectionLabel("UNREAD"))
+  assertTrue(src(screen).contains("isPinnedHomeSectionLabel(label)"))
  }
- @Ignore("GAP Screen owner: pane layout must receive width minus folder rail and the real 16dp divider width.")
  @Test fun gapPaneLayoutSubtractsRailAndUsesDividerWidth() {
+  // 14 Dec 2026: closed. The live call passes the divider width, and the pane width it receives is
+  // computed as availableWidthDp minus railWidthDp just above the call.
   val s=src(screen)
   val i=s.indexOf("homePaneState.layout(")
   val call=s.substring(i,s.indexOf(")",s.indexOf("expandedListDetail = true",i)))
   assertTrue(call.contains("dividerWidthDp"))
-  assertTrue(call.contains("railWidthDp")||call.contains("maxWidth.value -"))
+  val before=s.substring(0,i)
+  assertTrue(before.contains("val railWidthDp ="))
+  assertTrue(before.contains("availableWidthDp - railWidthDp"))
  }
- @Ignore("GAP Screen owner: ChatFolderChips defaults canInspectConversation to false; Screen must pass an unlocked/visible predicate.")
  @Test fun gapFolderChipsReceiveInspectPredicate() {
   assertTrue(src(screen).contains("canInspectConversation ="))
  }
- @Ignore("GAP Screen/Bars owner: S13 saved views and history have a policy but no Screen wiring or Bars callbacks.")
  @Test fun gapSavedViewsAndHistoryHaveEntryPoints() {
   val bars=src("kotlin/com/example/chat/ui/chats/home/HomeAppBars.kt")
   assertTrue(bars.contains("onOpenSavedViews")); assertTrue(bars.contains("onOpenViewHistory"))
   assertTrue(src(screen).contains("pushHistory"))
  }
- @Ignore("GAP Screen owner: S1 date grouping must take a fresh Date from rememberHomeDateContext, not a stale Instant.now() default.")
  @Test fun gapDateGroupingUsesFreshClock() {
   val s=src(screen)
   val i=s.indexOf("HomeGroupMode.Date(")

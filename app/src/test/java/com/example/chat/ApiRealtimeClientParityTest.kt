@@ -80,12 +80,23 @@ class ApiRealtimeClientParityTest {
 
     private class FakeFactory : ApiRealtimeClient.SocketFactory {
         val urls = mutableListOf<String>()
+        val headers = mutableListOf<Map<String, String>>()
         val sockets = mutableListOf<FakeSocket>()
         var throwOnConnect = false
 
-        override fun connect(url: String, listener: ApiRealtimeClient.SocketListener): ApiRealtimeClient.Socket {
+        override fun connect(url: String, listener: ApiRealtimeClient.SocketListener): ApiRealtimeClient.Socket =
+            connect(url, listener, emptyMap())
+
+        /** 14 Dec 2026: the client hands the session token to the transport as an
+         *  upgrade header, so the fake records the header form to be able to see it. */
+        override fun connect(
+            url: String,
+            listener: ApiRealtimeClient.SocketListener,
+            headers: Map<String, String>,
+        ): ApiRealtimeClient.Socket {
             if (throwOnConnect) throw java.io.IOException("refused")
             urls.add(url)
+            this.headers.add(headers)
             val socket = FakeSocket(listener)
             sockets.add(socket)
             return socket
@@ -380,7 +391,12 @@ class ApiRealtimeClientParityTest {
     @Test
     fun connectOpensSocketAndIsConnected() {
         val rig = Rig().connect()
-        assertEquals(listOf("ws://10.0.2.2:8000/chat/ws/u1?token=tok"), rig.factory.urls)
+        // 14 Dec 2026: the session token rides the upgrade as an Authorization header
+        // (ApiRealtimeClient.socketAuthHeaders), never as ?token= in the URL, because a
+        // query string is copied into proxy, browser and server access logs.
+        assertEquals(listOf("ws://10.0.2.2:8000/chat/ws/u1"), rig.factory.urls)
+        assertFalse(rig.factory.urls.any { it.contains("token=") })
+        assertEquals(listOf(mapOf("Authorization" to "Bearer tok")), rig.factory.headers)
         assertTrue(rig.client.isConnected)
     }
 

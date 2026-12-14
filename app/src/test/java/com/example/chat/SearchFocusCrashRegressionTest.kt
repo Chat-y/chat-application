@@ -24,8 +24,21 @@ class SearchFocusCrashRegressionTest {
     @Test
     fun allSearchFocusRequestsAreGuarded() {
         listOf("chats/ChatsHomeScreen.kt", "search/GlobalSearchScreen.kt", "chats/ChatDetailScreen.kt").forEach {
-            src(it).lines().filter { l -> l.contains(".requestFocus()") }
-                .forEach { l -> assertTrue("$it: $l", l.contains("runCatching")) }
+            val lines = SourceTree.liveCode(src(it)).lines()
+            lines.forEachIndexed { index, l ->
+                if (l.contains(".requestFocus()"))
+                    assertTrue("$it: $l", l.contains("runCatching") || insideExpectedFailureGuard(lines, index))
+            }
         }
+    }
+
+    /** A request inside `try { ... } catch (e: IllegalStateException)` is guarded exactly like runCatching. */
+    private fun insideExpectedFailureGuard(lines: List<String>, index: Int): Boolean {
+        val window = (maxOf(0, index - 8) until minOf(lines.size, index + 8))
+        val tryAt = window.filter { it < index }.lastOrNull { lines[it].trim().startsWith("try") }
+        val catchAt = window.filter { it > index }.firstOrNull {
+            lines[it].trim().startsWith("} catch") && lines[it].contains("IllegalStateException")
+        }
+        return tryAt != null && catchAt != null
     }
 }

@@ -93,4 +93,16 @@
     <string name="call_microphone_stopped">Microphone capture stopped</string>
     <string name="call_microphone_unknown">Microphone capture state unavailable</string>
   <string name="call_picker_invite_friends">Invite friends</string>
+  <!-- 14 Dec 2026 (call-history audit): loading, stale-refresh and paging state. -->
+  <string name="calls_loading">Loading calls…</string>
+  <string name="calls_stale">Couldn\'t refresh your call history. Showing the calls loaded earlier.</string>
+  <string name="calls_load_more">Load older calls</string>
+  <!-- 14 Dec 2026: call detail view opened by a row tap. -->
+  <string name="call_detail_open">Open call details</string>
+  <string name="call_detail_direction_incoming">Incoming call</string>
+  <string name="call_detail_direction_outgoing">Outgoing call</string>
+  <string name="call_detail_direction_missed">Missed call</string>
+  <string name="call_detail_direction_declined">Declined call</string>
+  <string name="call_detail_direction_cancelled">Cancelled call</string>
+  <string name="call_detail_meta"><xliff:g id="kind">%1$s</xliff:g> · <xliff:g id="day">%2$s</xliff:g> at <xliff:g id="time">%3$s</xliff:g></string>
 </resources>

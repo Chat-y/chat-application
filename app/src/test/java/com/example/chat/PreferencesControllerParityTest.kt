@@ -301,10 +301,16 @@ class PreferencesControllerParityTest {
         val f = fixture(userId = "u1", withRemote = false)
         val s = f.controller.snapshot()
         assertEquals(2, s["schemaVersion"])
-        assertEquals(nowValue, s["local_updated_at"])
+        // 14 Dec 2026: local_updated_at is the last user-initiated local mutation, not
+        // the clock. A controller that has only loaded reports 0, so a fresh install
+        // cannot look newer than the server row it is about to merge with; a real
+        // change still stamps it, which is what the second assertion holds.
+        assertEquals(0L, s["local_updated_at"])
         for (k in listOf("privacy","security","home","conversation","notification","automation","effects","universal","status","toasts","gbFeatures","favorites")) {
             assertTrue("missing $k", s.containsKey(k))
         }
+        f.controller.updateConversation(f.controller.conversation, logTitle = "snapshot stamp")
+        assertEquals(nowValue, f.controller.snapshot()["local_updated_at"])
     }
 
     /** 51+ events must keep accepting the newest while evicting only the oldest. Unrun. */

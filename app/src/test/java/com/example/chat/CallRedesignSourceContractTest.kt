@@ -38,7 +38,7 @@ class CallRedesignSourceContractTest {
   assertTrue(ios.contains("video?.let"));assertTrue(ios.contains("more?.let"))
   for(label in listOf("FaceTime","Voicemail","Keypad","Translation")) assertFalse(ios.contains("\"$label\""))
   for(f in listOf("OngoingCallScreen.kt","InAppCallPip.kt","bundles/BundleIncomingCallView.kt")) {
-   val body=source("app/src/main/kotlin/com/example/chat/ui/calls/$f")
+   val body=SourceTree.liveCode(source("app/src/main/kotlin/com/example/chat/ui/calls/$f"))
    assertFalse(f,body.contains("Color(0x"));assertFalse(f,body.contains("Color.White"));assertFalse(f,body.contains("Color.Black"))
   }
  }

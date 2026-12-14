@@ -24,6 +24,15 @@ class ApiMessagesReadResultTest {
     @Test fun malformedSuccessNeverBecomesEmptySuccess() {
         assertEquals(ApiChatClient.MessagesReadResult.Unavailable, client(200, "{}").readMessagesChecked("room"))
     }
+    /** 14 Dec 2026: the pair above is the contract, so both sides are pinned here. A
+     *  present-but-empty array is a verified empty room; a body with no array at all,
+     *  or one that is not JSON, is a malformed success and stays Unavailable so a room
+     *  can never render empty while its messages still exist. */
+    @Test fun unparseableSuccessBodyIsUnavailable() {
+        assertEquals(ApiChatClient.MessagesReadResult.Unavailable, client(200, "not json").readMessagesChecked("room"))
+        assertEquals(ApiChatClient.MessagesReadResult.Unavailable, client(200, "[{]").readMessagesChecked("room"))
+        assertEquals(ApiChatClient.MessagesReadResult.Unavailable, client(200, "{\"messages\":null}").readMessagesChecked("room"))
+    }
     @Test fun diagnosticTextDoesNotControlClassification() {
         assertEquals(ApiChatClient.MessagesReadResult.Unavailable,
             client(500, "401 session expired sign in again").readMessagesChecked("room"))

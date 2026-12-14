@@ -1152,6 +1152,9 @@ object ServiceLocator {
         callLifecycle // keeps the active-call foreground service in sync with the session
         apiBackend.onConversationRead = { roomId ->
             com.example.chat.notifications.ChatyNotifications.cancelMessages(ctx, roomId)
+            // 14 Dec 2026: the legacy tag above is not what posts any more; the live lane
+            // tag has to be cancelled too or the notification stays in the shade after a read.
+            runCatching { notificationCoordinator.cancelFor(roomId) }
         }
     }
 
@@ -1534,7 +1537,20 @@ object ServiceLocator {
             // dataStore.addCallRecord; no custom-backend call-history endpoint is
             // verified, and CallHistoryService here is Postgrest-backed. Sink is a
             // no-op until the record plane is confirmed.
-            callRecordSink = { },
+            // Previous: callRecordSink = { },
+            // 14 Dec 2026 (call-history audit): the sink now writes the local mirror, so a
+            // call shows up even when the history fetch (or the server's own write) failed.
+            // ApiCallHistoryClient exposes list/delete/clear only - there is no client create
+            // endpoint - so a local record is all this device can do; the server stays
+            // authoritative and its row replaces the local one.
+            callRecordSink = { record ->
+                try {
+                    apiCallHistory.recordLocally(record)
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    android.util.Log.w("ChatyCallLog", "Local call record not stored: ${t.message}")
+                }
+            },
             // 13 Dec 2026: only what /chat/call/ice-servers returns. No STUN substitution:
             // an empty list makes the call fail with a plain reason instead of quietly
             // falling back to Google's servers.
@@ -1743,6 +1759,11 @@ object ServiceLocator {
             currentScope = { apiBackend.authSnapshot() },
             clientFor = { owner -> apiBackend.callHistoryPlane(owner) },
             withScope = { owner, action -> apiBackend.withAuthScope(owner, action) },
+            // 14 Dec 2026: durable local mirror the terminal-call sink writes to. Its own
+            // preferences file keeps call rows out of the general settings store.
+            localStore = com.example.chat.data.services.LocalCallRecordStore {
+                appContext?.getSharedPreferences("chaty_call_log", Context.MODE_PRIVATE)
+            },
         ).also { history -> apiBackend.addAuthScopeListener { history.stop() } }
     }
 

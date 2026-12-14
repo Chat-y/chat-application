@@ -31,7 +31,7 @@ class ApiAuthV2ClientTest {
  @Test fun registrationKeyIsStableAcrossStartRetryAndCompletion() {
   val t=Transport();val c=client(t);val key=ApiAuthV2Client.RegistrationKey.create()
   t.status=202;t.response="""{"data":{"status":"registration_received"}}"""
-  repeat(2) { c.registerStart("maya+tag@example.com","maya","password9","+12025550123",key) }
+  repeat(2) { c.registerStart("maya+tag@example.com","maya","Password9abc","+12025550123",key) }
   t.response="""{"data":{"status":"pending_approval","approval_id":"approval"}}"""
   val result=c.registerComplete("maya+tag@example.com","123456","maya",key,proof)
   assertTrue(result.pendingApproval);assertEquals(202,result.status)
@@ -59,7 +59,7 @@ class ApiAuthV2ClientTest {
  @Test fun structuredErrorNeverFallsBackToLegacyPost() {
   val t=Transport();val c=client(t);t.status=409
   t.response="""{"detail":{"code":"IDEMPOTENCY_KEY_REUSED","message":"Start a new registration."}}"""
-  try { c.registerStart("maya@example.com","maya","password9","+12025550123",ApiAuthV2Client.RegistrationKey.create());fail("failure expected") }
+  try { c.registerStart("maya@example.com","maya","Password9abc","+12025550123",ApiAuthV2Client.RegistrationKey.create());fail("failure expected") }
   catch(e:ApiAuthV2Client.Failure) {assertEquals(409,e.status);assertEquals("IDEMPOTENCY_KEY_REUSED",e.code)}
   assertEquals(1,t.calls.size)
  }

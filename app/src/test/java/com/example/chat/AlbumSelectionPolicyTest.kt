@@ -30,7 +30,11 @@ class AlbumSelectionPolicyTest {
         assertEquals(setOf("other"), AlbumSelectionPolicy.toggle(rows, selected, "m5"))
     }
     @Test fun malformedBatchDoesNotBroadenSelection() {
-        val messages = album().map { it.copy(metadata = emptyMap()) }
+        // 14 Dec 2026: a broken envelope, not a missing one. Album-less single images
+        // with no text between them are one bubble by design (WhatsApp parity, see
+        // mediaTimelineRows.localRun), so "no metadata at all" no longer means
+        // malformed; a stamp that fails validation (no count) still must not group.
+        val messages = album().map { it.copy(metadata = it.metadata - MediaAlbumContract.COUNT) }
         assertEquals(setOf("m2"), AlbumSelectionPolicy.unit(mediaTimelineRows(messages), "m2"))
     }
     @Test fun restrictedBatchDoesNotBroadenSelection() {
