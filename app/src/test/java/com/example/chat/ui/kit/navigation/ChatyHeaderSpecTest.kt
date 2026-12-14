@@ -62,7 +62,11 @@ class ChatyHeaderSpecTest {
         val atHalf = ChatyHeaderSpec.headerHeightDp(identity, toolbar, 0.5f)
         val at1 = ChatyHeaderSpec.headerHeightDp(identity, toolbar, 1f)
         assertEquals(248f, at0, 0.001f)
-        assertEquals(124f, atHalf, 0.001f)
+        // Half the collapse distance is 183/2 = 91.5 dp given back, so 248 - 91.5 = 156.5. The
+        // travel is the identity block (183), not the whole 248: the toolbar lane does not
+        // collapse, which is why the header still measures 65 at fraction 1. This assertion and
+        // the one below it say the same thing, and 124 would contradict both.
+        assertEquals(156.5f, atHalf, 0.001f)
         assertEquals(65f, at1, 0.001f)
         // Half the travel covers half the range, exactly.
         assertEquals((at0 - at1) / 2f, at0 - atHalf, 0.001f)

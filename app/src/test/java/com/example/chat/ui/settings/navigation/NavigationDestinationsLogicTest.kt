@@ -12,7 +12,9 @@ class NavigationDestinationsLogicTest {
     fun reconcileAppendsMissingKnownDestinationsToOverflow() {
         val (p, o) = NavigationDestinationsLogic.reconcile(listOf("chats", "groups"), listOf("updates"))
         assertEquals(listOf("chats", "groups"), p)
-        assertEquals(listOf("updates", "tasks", "calls", "settings", "desktop"), o)
+        // community is a known destination that this configuration does not assign, so
+        // reconcile appends it to overflow in `all` order.
+        assertEquals(listOf("updates", "tasks", "calls", "settings", "desktop", "community"), o)
     }
 
     @Test

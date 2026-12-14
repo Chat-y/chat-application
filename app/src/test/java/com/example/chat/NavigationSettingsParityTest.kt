@@ -27,10 +27,10 @@ class NavigationSettingsParityTest {
     fun reconcileFullyAssignedPassesThrough() {
         val (p, o) = NavigationDestinationsLogic.reconcile(
             listOf("chats", "groups", "calls"),
-            listOf("updates", "tasks", "settings", "desktop"),
+            listOf("updates", "tasks", "settings", "desktop", "community"),
         )
         assertEquals(listOf("chats", "groups", "calls"), p)
-        assertEquals(listOf("updates", "tasks", "settings", "desktop"), o)
+        assertEquals(listOf("updates", "tasks", "settings", "desktop", "community"), o)
     }
 
     @Test
@@ -48,7 +48,7 @@ class NavigationSettingsParityTest {
         )
         assertEquals(listOf("chats"), p)
         // unknown labels removed; missing known ids appended in `all` order
-        assertEquals(listOf("calls", "groups", "updates", "tasks", "settings", "desktop"), o)
+        assertEquals(listOf("calls", "groups", "updates", "tasks", "settings", "desktop", "community"), o)
     }
 
     // ---- move guards ----

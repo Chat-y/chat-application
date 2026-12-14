@@ -22,11 +22,34 @@ object TemplateProfileCodec {
     /** _exportConfiguration payload:
      *  {'kind': KIND, 'schemaVersion': 1, 'configuration': config.toMap()}. */
     fun encode(config: UserTemplateConfiguration): String {
+        // Export writes the full destination set: a configuration built before a destination
+        // existed still exports every supported destination, so the next import has nothing to
+        // migrate.
+        val map = config.toMap().toMutableMap()
+        val primary = (map["navPrimary"] as? List<*>)?.filterIsInstance<String>()
+        val overflow = (map["navOverflow"] as? List<*>)?.filterIsInstance<String>()
+        if (primary != null && overflow != null) {
+            map["navOverflow"] = overflow + missingDestinations(primary + overflow)
+        }
         val payload = JSONObject()
         payload.put("kind", KIND)
         payload.put("schemaVersion", SCHEMA_VERSION)
-        payload.put("configuration", JSONObject(config.toMap()))
+        payload.put("configuration", JSONObject(map))
         return payload.toString()
+    }
+
+    /**
+     * Destinations a profile does not mention.
+     *
+     * A profile saved before a destination existed must still import: adding a supported
+     * destination may not invalidate what users already saved. The missing ones are appended to
+     * overflow, which is where [com.example.chat.ui.settings.navigation.NavigationDestinationsLogic]
+     * puts an unassigned known destination, so the profile restores and gains the new
+     * destination without losing or reordering anything the user chose.
+     */
+    private fun missingDestinations(assigned: List<String>): List<String> {
+        val present = assigned.toSet()
+        return ChatyNavigationDestinationIds.all.filter { it !in present }
     }
 
     /** _importConfiguration validation, in the Dart order, with the Dart
@@ -73,6 +96,7 @@ object TemplateProfileCodec {
         if (primaryMissing != overflowMissing) {
             throw ProfileFormatException("Both primary and overflow destinations are required.")
         }
+        var migratedOverflow: List<String>? = null
         if (!primaryMissing) {
             val rawPrimary = configuration.opt("navPrimary")
             val rawOverflow = configuration.opt("navOverflow")
@@ -93,17 +117,19 @@ object TemplateProfileCodec {
                 overflowSet.size != overflow.size ||
                 primarySet.intersect(overflowSet).isNotEmpty() ||
                 primary.any { it !in known } ||
-                overflow.any { it !in known } ||
-                assigned.size != ChatyNavigationDestinationIds.all.size ||
-                !assigned.containsAll(ChatyNavigationDestinationIds.all)
+                overflow.any { it !in known }
             ) {
                 throw ProfileFormatException(
                     "Navigation profile must assign every supported destination exactly once."
                 )
             }
+            // A destination the profile predates is not a format error: migrate it in.
+            migratedOverflow = overflow + missingDestinations(primary + overflow)
         }
 
-        return UserTemplateConfiguration.fromMap(configuration.toMap())
+        val map = configuration.toMap().toMutableMap()
+        if (migratedOverflow != null) map["navOverflow"] = migratedOverflow
+        return UserTemplateConfiguration.fromMap(map)
     }
 
     /** Dart whereType<String>().toList(): keeps only string items. */
