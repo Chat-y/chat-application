@@ -1,5 +1,6 @@
 package com.example.chat.domain.models
 
+import androidx.compose.runtime.Immutable
 import com.example.chat.core.util.parseIsoOrNow
 import java.time.Instant
 import org.json.JSONObject
@@ -32,8 +33,14 @@ fun messageTypeFromDatabase(type: String?): MessageType = when (type) {
 
 enum class DeliveryState { queued, sending, sent, delivered, read, failed }
 
+/** P-06 (performance audit): Compose treats List as unstable, so without this annotation a
+ *  reaction row could never skip recomposition. The list is never mutated in place: the
+ *  reaction toggle builds a new list and copies the message. */
+@Immutable
 data class MessageReaction(val emoji: String, val userIds: List<String>)
 
+/** P-06: see MessageReaction. The maps here are parser output and are never mutated in place. */
+@Immutable
 data class MessageAttachment(
     val id: String,
     val type: String,
@@ -52,6 +59,11 @@ data class AuthenticatedMlsSender internal constructor(val userId: String, val d
 /** Authenticated application revision context. Never constructed from wire metadata. */
 data class AuthenticatedMlsRevision internal constructor(val messageId: String, val conversationId: String, val seq: Int, val hash: String)
 
+/** P-06 (performance audit): the row type of the message list. Zero types in the app were
+ *  annotated, and Map/List fields make a data class unstable to the Compose compiler, so every
+ *  row took part in every parent recomposition. Nothing mutates these fields in place: reactions,
+ *  metadata and receipts are replaced through copy(). */
+@Immutable
 data class ChatMessage(
     val id: String,
     val conversationId: String,

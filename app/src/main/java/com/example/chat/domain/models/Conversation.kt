@@ -1,5 +1,6 @@
 package com.example.chat.domain.models
 
+import androidx.compose.runtime.Immutable
 import com.example.chat.core.util.parseIsoOrNow
 import com.example.chat.core.util.parseIsoToInstant
 import java.time.Duration
@@ -9,6 +10,10 @@ enum class ConversationType { direct, group }
 
 enum class EncryptionStatus { encrypted, verificationNeeded, demoMode }
 
+/** P-06 (performance audit): the row type of the chat list. Annotated immutable so rows can
+ *  skip recomposition; the participant and admin lists are built locally in fromApi and
+ *  replaced through copy(), never mutated in place. */
+@Immutable
 data class Conversation(
     val id: String,
     val type: ConversationType,
