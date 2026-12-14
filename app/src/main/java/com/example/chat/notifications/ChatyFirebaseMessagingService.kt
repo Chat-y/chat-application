@@ -26,7 +26,23 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         ServiceLocator.ensurePushReady(applicationContext)
-        FcmRegistrarHolder.registrar?.onTokenReceived(token)
+        val registrar = FcmRegistrarHolder.registrar
+        if (registrar == null) {
+            // 14 Dec 2026: the registrar is wired by ServiceLocator's init. If that had not landed yet
+            // (or threw), the safe call below dropped the token with nothing to retry it, and this
+            // device received no pushes until the app was next opened and refetched the token itself.
+            // The recovery worker fetches the current token, registers every retained account, and
+            // backs off, so the token is owed rather than lost.
+            PushRegistrationRecoveryWorker.enqueue(applicationContext)
+            return
+        }
+        try {
+            registrar.onTokenReceived(token)
+        } catch (_: Exception) {
+            // Registration already swallows its own per-backend failures; anything that escapes still
+            // leaves the token owed.
+            PushRegistrationRecoveryWorker.enqueue(applicationContext)
+        }
     }
 
     override fun onDeletedMessages() {
