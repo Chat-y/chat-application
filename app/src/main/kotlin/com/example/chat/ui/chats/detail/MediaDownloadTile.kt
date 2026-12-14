@@ -64,6 +64,11 @@ internal fun MediaDownloadTile(
     }
     val animated by animateFloatAsState(fraction ?: 0f, animationSpec = if (reduceMotion) tween(0) else tween(180), label = "dl")
     val accent = when (state) {
+        // 14 Dec 2026: this completion green stays a literal on purpose. It is drawn on a 55%
+        // scrim over a photo, so it has to stay light; the theme's success role is a dark forest
+        // in light mode and would disappear against that scrim. Naming it `success` would name the
+        // colour for a surface it is not on. The state colours beside it come from
+        // MaterialTheme.colorScheme, which is a larger question than this line.
         S.Done -> Color(0xFF78DC96) // Approved v3 completion green.
         is S.Paused -> scheme.tertiary
         is S.Failed -> scheme.error
