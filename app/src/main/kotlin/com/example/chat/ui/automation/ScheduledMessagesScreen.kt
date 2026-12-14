@@ -244,10 +244,15 @@ fun ScheduledMessagesScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                // 14 Dec 2026: the three status colours are the palette's own
+                                // roles. Amber already has a home in ChatyColors (warning), so no
+                                // warning tier was invented for this screen; the two greens and
+                                // reds were a second copy of success and danger.
+                                val statusColors = com.example.chat.ui.theme.LocalAppColors.current
                                 val chipColor = when {
-                                    isPending -> Color(0xFFFFC107)
-                                    msg.state == "completed" -> Color(0xFF4CAF50)
-                                    else -> Color(0xFFF44336)
+                                    isPending -> statusColors.warning
+                                    msg.state == "completed" -> statusColors.success
+                                    else -> statusColors.error
                                 }
                                 Surface(
                                     color = chipColor.copy(alpha = 0.15f),

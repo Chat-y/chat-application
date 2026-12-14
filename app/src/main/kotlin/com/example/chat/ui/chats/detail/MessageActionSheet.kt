@@ -145,6 +145,9 @@ fun MessageActionSheetContent(
                     color = when (action.type) {
                         MessageActionType.reply, MessageActionType.forward,
                         MessageActionType.task -> accent
+                        // 14 Dec 2026: this amber stays a literal. It marks a favourite, not a
+                        // warning, and reading `warning` here would name the colour for the wrong
+                        // reason; the two status colours that were a warning moved to the role.
                         MessageActionType.star -> Color(0xFFFFC107)
                         else -> foregroundSecondary
                     },
