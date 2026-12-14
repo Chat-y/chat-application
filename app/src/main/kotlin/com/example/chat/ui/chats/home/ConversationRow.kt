@@ -130,6 +130,9 @@ fun ConversationRow(
     modifier: Modifier = Modifier,
     clockMinute: Long = System.currentTimeMillis()/60000,
 ) {
+    // Resolved here rather than with the rest of the colours below: the photo-preview dialog
+    // needs the row's title colour, and it is drawn before that block runs.
+    val contactNameColor = homePrefs.rowContactNameColor?.let { Color(it) } ?: Color(theme.primaryTextColor)
     val photoCard = androidx.compose.runtime.remember(conversation.id, locked, selected) {
         androidx.compose.runtime.mutableStateOf(false)
     }
@@ -185,7 +188,7 @@ fun ConversationRow(
         }
 
     // Color resolution: typed HomePreferences over legacy GB keys over theme.
-    val contactNameColor = homePrefs.rowContactNameColor?.let { Color(it) } ?: Color(theme.primaryTextColor)
+    // (contactNameColor is resolved above the photo-preview dialog, which needs it.)
     val messageTextColor = homePrefs.rowTextColor?.let { Color(it) } ?: Color(theme.secondaryTextColor)
     val onlineColor = homePrefs.contactOnlineColor?.let { Color(it) }
         ?: gbModOnlineColor?.let { Color(it) }
