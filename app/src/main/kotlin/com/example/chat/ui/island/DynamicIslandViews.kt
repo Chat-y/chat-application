@@ -523,6 +523,10 @@ fun ExpandedMediaView(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
+                    // Audit CHATY-084: this control had no spoken name, and it sits beside a
+                    // labelled seek back. A screen-reader user heard a named button and then an
+                    // unnamed one and could not tell what the difference was.
+                    .semantics { contentDescription = "Seek forward" }
                     .clickable {
                         ChatyHapticsPort.light(view)
                         payload.onSeek?.invoke((payload.progress + 0.05).coerceIn(0.0, 1.0))
@@ -882,10 +886,14 @@ fun ExpandedNotificationsListView(
                     Box(
                         Modifier
                             .padding(end = 6.dp)
+                            .size(48.dp)
+                            // Audit CHATY-084: a 14dp glyph with no name and no target.
+                            .semantics { contentDescription = "Back" }
                             .clickable {
                                 ChatyHapticsPort.light(view)
                                 controller.setSubView("primary")
                             },
+                        contentAlignment = Alignment.Center,
                     ) {
                         IslandVectorIcon(
                             icon = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
@@ -909,20 +917,29 @@ fun ExpandedNotificationsListView(
             }
             Box(
                 Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.1f))
+                    .size(48.dp)
+                    // Audit CHATY-084: a 24dp target with no name. The 24dp circle stays as the
+                    // drawn size; only the touch target grows around it.
+                    .semantics { contentDescription = "Clear all notifications" }
                     .clickable {
                         ChatyHapticsPort.light(view)
                         controller.clearAll()
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                IslandVectorIcon(
-                    icon = androidx.compose.material.icons.Icons.Rounded.Close,
-                    color = Color(0xB3FFFFFF),
-                    size = 14.dp,
-                )
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IslandVectorIcon(
+                        icon = androidx.compose.material.icons.Icons.Rounded.Close,
+                        color = Color(0xB3FFFFFF),
+                        size = 14.dp,
+                    )
+                }
             }
         }
 
@@ -1011,11 +1028,14 @@ fun MultiTaskCarouselIndicator(controller: DynamicIslandController) {
     ) {
         Box(
             Modifier
-                .padding(4.dp)
+                .size(48.dp)
+                // Audit CHATY-084: no name, and a 24dp target.
+                .semantics { contentDescription = "Previous notification" }
                 .clickable {
                     ChatyHapticsPort.light(view)
                     controller.prevCarouselItem()
                 },
+            contentAlignment = Alignment.Center,
         ) {
             IslandVectorIcon(
                 icon = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
@@ -1029,29 +1049,43 @@ fun MultiTaskCarouselIndicator(controller: DynamicIslandController) {
                 val isCurrent = index == currentIndex
                 Box(
                     Modifier
-                        .padding(horizontal = 2.5.dp)
-                        .width(if (isCurrent) 14.dp else 5.dp)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(2.5.dp))
-                        .background(
-                            if (isCurrent) Color(0xFF60A5FA)
-                            else Color.White.copy(alpha = 0.25f),
-                        )
+                        .width(24.dp)
+                        .height(48.dp)
+                        // Audit CHATY-084: a 5dp bar was the whole touch target and carried no
+                        // name. The bar stays 5dp tall and 14dp wide when current; the target
+                        // around it is 24dp by 48dp, the WCAG 2.5.8 floor in the dimension the
+                        // indicator row has room for.
+                        .semantics { contentDescription = "Notification ${index + 1} of $count" }
                         .clickable {
                             ChatyHapticsPort.light(view)
                             controller.setCarouselIndex(index)
                         },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(if (isCurrent) 14.dp else 5.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(2.5.dp))
+                            .background(
+                                if (isCurrent) Color(0xFF60A5FA)
+                                else Color.White.copy(alpha = 0.25f),
+                            ),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(4.dp))
         Box(
             Modifier
-                .padding(4.dp)
+                .size(48.dp)
+                // Audit CHATY-084: no name, and a 24dp target.
+                .semantics { contentDescription = "Next notification" }
                 .clickable {
                     ChatyHapticsPort.light(view)
                     controller.nextCarouselItem()
                 },
+            contentAlignment = Alignment.Center,
         ) {
             IslandVectorIcon(
                 icon = androidx.compose.material.icons.Icons.Rounded.ChevronRight,
