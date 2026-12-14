@@ -2994,7 +2994,9 @@ class ApiBackendService(
         // BEFORE the optimistic row so nothing plaintext is queued or shown
         // as sending. Catches unrouted callers during the toggle window.
         // Strict load first: persisted holds must beat a send right after login.
-        ensureOutboxLoaded(expected)
+        // The first load of a session decrypts the outbox through the Keystore and parses it,
+        // which is disk and crypto work and must never run on the caller's (UI) thread.
+        withContext(Dispatchers.IO) { ensureOutboxLoaded(expected) }
         if (authSnapshot() !== expected) {
             throw IllegalStateException("Account changed or signed out; message not sent.")
         }
@@ -3074,7 +3076,13 @@ class ApiBackendService(
         }
         if (!added) throw IllegalStateException("Account changed or signed out; message not sent.")
         // Queue first, so the message survives no internet / app restarts until the server has it.
-        val queued = try { enqueueOutbox(OutboxEntry(tempId, conversationId, effectiveContent, tempMsg), expected) }
+        // Enqueueing re-encrypts the queue and fsyncs it (SharedPreferences.commit()), so it runs
+        // off the caller's thread; the optimistic row above is already in place.
+        val queued = try {
+            withContext(Dispatchers.IO) {
+                enqueueOutbox(OutboxEntry(tempId, conversationId, effectiveContent, tempMsg), expected)
+            }
+        }
         catch (error: Exception) {
             withAuthScope(expected) { synchronized(chatLock) { _messages[conversationId]?.removeAll { it.id == tempId } } }
             notifyChatListeners()
@@ -3617,23 +3625,27 @@ class ApiBackendService(
                     // so a send never reorders on confirmation.
                     createdAt = if (response.createdAt.isBefore(entry.message.createdAt)) entry.message.createdAt else response.createdAt,
                 )
-                val updated = withAuthScope(expectedScope) {
-                    removeFromOutbox(entry.tempId)
-                    synchronized(outboxLock) {
-                        confirmedSends[entry.tempId] = confirmed
-                        if (confirmedSends.size > 50) confirmedSends.keys.firstOrNull()?.let { confirmedSends.remove(it) }
-                    }
-                    synchronized(chatLock) {
-                        val list = _messages.getOrPut(entry.conversationId) { mutableListOf() }
-                        list.removeAll { it.id == entry.tempId }
-                        val idx = list.indexOfFirst { it.id == confirmed.id }
-                        if (idx != -1) {
-                            list[idx] = ApiMessageDeliveryMerge.preserveMonotonicDelivery(list[idx], confirmed)
-                        } else {
-                            list.add(confirmed)
+                // The confirmation removes the entry from the encrypted queue and fsyncs it, and
+                // the caller can be the UI thread when sendMessage flushes inline.
+                val updated = withContext(Dispatchers.IO) {
+                    withAuthScope(expectedScope) {
+                        removeFromOutbox(entry.tempId)
+                        synchronized(outboxLock) {
+                            confirmedSends[entry.tempId] = confirmed
+                            if (confirmedSends.size > 50) confirmedSends.keys.firstOrNull()?.let { confirmedSends.remove(it) }
                         }
-                        list.sortBy { it.createdAt }
-                        touchConversationPreview(entry.conversationId, confirmed)
+                        synchronized(chatLock) {
+                            val list = _messages.getOrPut(entry.conversationId) { mutableListOf() }
+                            list.removeAll { it.id == entry.tempId }
+                            val idx = list.indexOfFirst { it.id == confirmed.id }
+                            if (idx != -1) {
+                                list[idx] = ApiMessageDeliveryMerge.preserveMonotonicDelivery(list[idx], confirmed)
+                            } else {
+                                list.add(confirmed)
+                            }
+                            list.sortBy { it.createdAt }
+                            touchConversationPreview(entry.conversationId, confirmed)
+                        }
                     }
                 }
                 if (updated) {
@@ -3834,13 +3846,15 @@ class ApiBackendService(
                     authSnapshot() === owner
                 }.lookup(conflicting.conversationId, conflicting.tempId)
             }
-            check(withAuthScope(owner) {
-                synchronized(outboxLock) {
-                    val index = outbox.indexOfFirst { it.tempId == messageId && it.requiresReconciliation }
-                    check(index >= 0)
-                    val previous = outbox[index]
-                    outbox[index] = previous.copy(reconciledMessageId = identity.messageId, reconciledState = identity.state)
-                    if (!persistOutboxLocked()) { outbox[index] = previous; throw java.io.IOException("Reconciliation metadata could not be saved.") }
+            check(withContext(Dispatchers.IO) {
+                withAuthScope(owner) {
+                    synchronized(outboxLock) {
+                        val index = outbox.indexOfFirst { it.tempId == messageId && it.requiresReconciliation }
+                        check(index >= 0)
+                        val previous = outbox[index]
+                        outbox[index] = previous.copy(reconciledMessageId = identity.messageId, reconciledState = identity.state)
+                        if (!persistOutboxLocked()) { outbox[index] = previous; throw java.io.IOException("Reconciliation metadata could not be saved.") }
+                    }
                 }
             }) { "Account changed. Reconciliation was not saved." }
             // Metadata does not prove payload equality. Never publish the pending body as the stored message.
@@ -3850,17 +3864,19 @@ class ApiBackendService(
         val original = synchronized(outboxLock) { outbox.firstOrNull { it.tempId == messageId } }
             ?: throw IllegalStateException("The original send payload is unavailable. Reconcile the server record before retrying this message.")
         val entry = original.copy(failed = false, message = original.message.copy(deliveryState = DeliveryState.sending))
-        check(withAuthScope(expected) {
-            synchronized(outboxLock) {
-                val index = outbox.indexOfFirst { it.tempId == messageId }
-                check(index >= 0 && !outbox[index].requiresReconciliation)
-                check(!outbox[index].held && !heldConversations.contains(original.conversationId)) {
-                    "This message was held when the chat moved to encryption. Copy the text and send it again, or delete it."
+        check(withContext(Dispatchers.IO) {
+            withAuthScope(expected) {
+                synchronized(outboxLock) {
+                    val index = outbox.indexOfFirst { it.tempId == messageId }
+                    check(index >= 0 && !outbox[index].requiresReconciliation)
+                    check(!outbox[index].held && !heldConversations.contains(original.conversationId)) {
+                        "This message was held when the chat moved to encryption. Copy the text and send it again, or delete it."
+                    }
+                    val previous = outbox[index]; outbox[index] = entry
+                    if (!persistOutboxLocked()) { outbox[index] = previous; throw java.io.IOException("Retry was not saved. Nothing was sent.") }
                 }
-                val previous = outbox[index]; outbox[index] = entry
-                if (!persistOutboxLocked()) { outbox[index] = previous; throw java.io.IOException("Retry was not saved. Nothing was sent.") }
+                setLocalDeliveryState(msg.conversationId, msg.id, DeliveryState.sending)
             }
-            setLocalDeliveryState(msg.conversationId, msg.id, DeliveryState.sending)
         }) { "Account changed. Message was not retried." }
         scheduleOutboxRecovery(expected)
         flushOutbox()
