@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import com.example.chat.core.theme.ThemeConfig
 import com.example.chat.ui.icons.ChatyIcon
@@ -90,8 +91,6 @@ object ChatyUiTokens {
     val inlineText = 11.sp
     val labelText = 13.sp
     val linkText = 13.5.sp
-    val minFittedText = 7.sp
-    val compactScaleCap = 1.15f
     val shape = CircleShape
     val touchGap = 8.dp
     val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
@@ -134,21 +133,64 @@ fun ChatyAuthScreen(theme: ThemeConfig, content: @Composable ColumnScope.() -> U
 }
 }
 
-/** Measure at the actual available width, then choose one size before drawing. Never ellipsize or stack. */
+/**
+ * Auth text that follows the user's font size.
+ *
+ * The previous version capped the OS scale at 1.15 and shrank the label until it
+ * fitted one line, down to 7sp, so a low-vision user could not enlarge the first
+ * screens in the app (audit A-05). Multi-word labels now render at the full OS
+ * scale and wrap; [fitSingleLine] keeps the measure-to-fit path for a single glyph
+ * in a fixed cell (the OTP digits), where there is nothing to reflow.
+ */
 @Composable
-internal fun FittedAuthText(text: String, color: Color, fontSize: TextUnit, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Medium) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
+internal fun FittedAuthText(
+    text: String,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    weight: FontWeight = FontWeight.Medium,
+    fitSingleLine: Boolean = false,
+) {
+    if (!fitSingleLine) {
+        Text(
+            text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = weight,
+            textAlign = TextAlign.Center,
+            modifier = modifier,
+        )
+        return
+    }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val available = with(density) { maxWidth.toPx() }
-        val base = fontSize.value * density.fontScale.coerceAtMost(ChatyUiTokens.compactScaleCap) / density.fontScale
-        var size = base
-        repeat(16) {
-            if (measurer.measure(AnnotatedString(text), style = TextStyle(fontSize = size.sp, fontWeight = weight), softWrap = false).size.width > available && size > ChatyUiTokens.minFittedText.value / density.fontScale)
-                size *= 0.9f
+        val size = AuthTextFit.fit(fontSize.value, available) { candidate ->
+            measurer.measure(
+                AnnotatedString(text),
+                style = TextStyle(fontSize = candidate.sp, fontWeight = weight),
+                softWrap = false,
+            ).size.width.toFloat()
         }
         Text(text, color = color, fontSize = size.sp, fontWeight = weight, softWrap = false, maxLines = 1)
+    }
+}
+
+/** Pure size fitting so a JVM test can hold the floor (audit A-05). */
+internal object AuthTextFit {
+    /** Nothing is drawn smaller than this. The old floor was 7sp. */
+    const val MIN_FITTED_TEXT_SP = 12f
+    private const val STEP = 0.9f
+    private const val MAX_STEPS = 16
+
+    fun fit(baseSp: Float, availablePx: Float, widthAt: (Float) -> Float): Float {
+        var size = baseSp.coerceAtLeast(MIN_FITTED_TEXT_SP)
+        repeat(MAX_STEPS) {
+            if (widthAt(size) <= availablePx || size <= MIN_FITTED_TEXT_SP) return size
+            size = (size * STEP).coerceAtLeast(MIN_FITTED_TEXT_SP)
+        }
+        return size
     }
 }
 

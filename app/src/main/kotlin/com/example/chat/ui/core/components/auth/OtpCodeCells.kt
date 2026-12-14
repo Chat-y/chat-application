@@ -114,6 +114,8 @@ fun OtpCodeCells(
                         },
                         fontSize = ChatyUiTokens.text22,
                         weight = FontWeight.Bold,
+                        // One glyph in a fixed cell: nothing to reflow, keep the fit path (audit A-05).
+                        fitSingleLine = true,
                     )
                 }
             }
