@@ -136,6 +136,9 @@ object SnapshotCodec {
             reactions = reactions,
             createdAt = parseIsoToInstant(json["created_at"]?.toString())
                 ?: Instant.ofEpochMilli(0),
+            // Absent in a snapshot written before 14 Dec 2026: such a row keeps its time order until
+            // its room is fetched again and the server hands back a sequence.
+            serverSeq = (json["server_seq"] as? Number)?.toLong(),
             editedAt = json["edited_at"]?.let { parseIsoToInstant(it.toString()) },
             deliveryState = deliveryState(json["delivery_state"]?.toString()),
             readAt = (json["read_at"] as? String)?.let(::parseIsoToInstant),
@@ -195,6 +198,7 @@ object SnapshotCodec {
                 },
             )
             put("created_at", message.createdAt.toString())
+            message.serverSeq?.let { put("server_seq", it) }
             message.editedAt?.let { put("edited_at", it.toString()) }
             put("delivery_state", message.deliveryState.name)
             message.readAt?.let { put("read_at", it.toString()) }

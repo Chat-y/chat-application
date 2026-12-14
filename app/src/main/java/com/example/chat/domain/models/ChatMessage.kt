@@ -89,6 +89,9 @@ data class ChatMessage(
     val recipientReceipts: Map<String, com.example.chat.data.api.MessageReceiptTimes> = emptyMap(),
     val authenticatedMlsSender: AuthenticatedMlsSender? = null,
     val authenticatedMlsRevision: AuthenticatedMlsRevision? = null,
+    /** Server-assigned per-room sequence (14 Dec 2026): what orders a conversation. Null for a row
+     *  the server has not stored yet, and for rows cached by a build that predates the field. */
+    val serverSeq: Long? = null,
 ) {
     companion object {
         /** Exact port of ChatMessage.fromApi (lib/domain/models/chat_message.dart). */
@@ -213,6 +216,8 @@ data class ChatMessage(
                 text = effectiveText,
                 attachment = parsedAttachment,
                 createdAt = parseIsoOrNow(json["created_at"]?.toString()),
+                // 14 Dec 2026: the server's per-room sequence, absent from an older server.
+                serverSeq = (json["seq"] as? Number)?.toLong(),
                 editedAt = json["edited_at"]?.toString()?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() },
                 isDeletedForEveryone = json["is_deleted"] == true || json["deleted_at"] != null,
                 reactions = (json["reactions"] as? List<*>)?.mapNotNull { item ->

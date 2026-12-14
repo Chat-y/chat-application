@@ -102,7 +102,9 @@ internal object ApiMessageDeliveryMerge {
                 keepPending(m) && (m.id.isBlank() || m.id !in remoteIds)
             },
         )
-        return (mergedRemote + pending).sortedBy { it.createdAt }
+        // 14 Dec 2026: server sequence where the server gave one, pending rows last, legacy rows
+        // merged on time. See MessageOrder for why this is not a plain timestamp sort.
+        return com.example.chat.domain.models.MessageOrder.sorted(mergedRemote + pending)
     }
 
     /**

@@ -63,7 +63,8 @@ internal class ApiSnapshotCacheCoordinator(
         // } else {
         //     messages
         // }
-        val bounded = messages.sortedBy { it.createdAt }.takeLast(MAX_CACHED_MESSAGES_PER_ROOM)
+        val bounded = com.example.chat.domain.models.MessageOrder.sorted(messages)
+            .takeLast(MAX_CACHED_MESSAGES_PER_ROOM)
         val payload = bounded.map { SnapshotCodec.chatMessageToJson(it) }
         // Previous cache fallback swallowed cancellation: runCatching { store.writeJson(namespace, messagesScope(roomId), payload) }
         cacheAttempt { store.writeJson(namespace, messagesScope(roomId), payload) }
@@ -79,7 +80,8 @@ internal class ApiSnapshotCacheCoordinator(
             asStringMap(item)?.let { cacheAttempt { SnapshotCodec.chatMessageFromJson(it) } }
         // Previous read sorted but accepted unbounded legacy lists:
         // }.filter { it.id.isNotBlank() }.sortedBy { it.createdAt }
-        }.filter { it.id.isNotBlank() }.sortedBy { it.createdAt }.takeLast(MAX_CACHED_MESSAGES_PER_ROOM)
+        }.filter { it.id.isNotBlank() }.let { com.example.chat.domain.models.MessageOrder.sorted(it) }
+            .takeLast(MAX_CACHED_MESSAGES_PER_ROOM)
     }
 
     /** Cache corruption and I/O failures remain misses, but cancellation is control flow.
