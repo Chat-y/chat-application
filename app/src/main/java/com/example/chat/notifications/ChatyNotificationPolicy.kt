@@ -33,7 +33,11 @@ object ChatyNotificationPolicy {
     enum class Detail { FULL, NO_REPLY, GENERIC }
     fun detail(chatLocked: Boolean, appLockEnabled: Boolean): Detail = when {
         chatLocked -> Detail.GENERIC
-        appLockEnabled -> Detail.NO_REPLY
+        // 14 Dec 2026: App Lock no longer removes Reply. A message notification built while App Lock
+        // is on carries the same sender and text, so withholding only the action protected nothing;
+        // the reply itself is already gated by Android, because the Reply action is built with
+        // setAuthenticationRequired(true) and cannot fire until the device is unlocked.
+        // appLockEnabled stays in the signature for callers and keeps the decision documented here.
         else -> Detail.FULL
     }
 
@@ -49,9 +53,11 @@ object ChatyNotificationPolicy {
         }
     }
 
-    /** Reply is refused while the app is locked, app lock is on, or the chat is vault-protected. */
+    /** Reply is refused only for a vault-protected chat. Device authentication for the action and the
+     *  app's own lock screen are the gates for App Lock (14 Dec 2026); they never removed the action. */
+    @Suppress("UNUSED_PARAMETER")
     fun mayReply(appLockRequired: Boolean, appLockEnabled: Boolean, chatLocked: Boolean) =
-        !appLockRequired && !appLockEnabled && !chatLocked
+        !chatLocked
 
     /** Mute/Hang up/Speaker/Decline only touch the same call id the action was built for, while nonterminal. */
     fun callActionAllowed(builtCallId: String?, sessionCallId: String?, active: Boolean) =

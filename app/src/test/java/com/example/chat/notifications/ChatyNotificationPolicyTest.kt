@@ -23,7 +23,8 @@ class ChatyNotificationPolicyTest {
     @Test fun protectedChatsHideContentAndActions() {
         assertEquals(ChatyNotificationPolicy.Detail.GENERIC, ChatyNotificationPolicy.detail(true, false))
         assertEquals(ChatyNotificationPolicy.Detail.GENERIC, ChatyNotificationPolicy.detail(true, true))
-        assertEquals(ChatyNotificationPolicy.Detail.NO_REPLY, ChatyNotificationPolicy.detail(false, true))
+        // 14 Dec 2026: App Lock keeps content and now keeps Reply too; only a vault-locked chat hides.
+        assertEquals(ChatyNotificationPolicy.Detail.FULL, ChatyNotificationPolicy.detail(false, true))
         assertEquals(ChatyNotificationPolicy.Detail.FULL, ChatyNotificationPolicy.detail(false, false))
     }
 
@@ -103,10 +104,14 @@ class ChatyNotificationPolicyTest {
         assertFalse(plan.offerReply); assertFalse(plan.offerDismiss)
     }
 
-    @Test fun appLockOnShowsContentButNoReply() {
+    @Test fun appLockOnShowsContentAndStillOffersReply() {
+        // 14 Dec 2026: the Reply action is authentication-gated by the system, so App Lock no longer
+        // suppresses it. The old expectation asserted the defect that removed Reply entirely.
         val plan = ChatyNotificationPolicy.plan(ChatyNotificationPolicy.Detail.NO_REPLY, "Ann", "hello", fmt)
         assertEquals("Ann", plan.title); assertEquals("hello", plan.body)
         assertFalse(plan.offerReply); assertTrue(plan.offerDismiss)
+        val full = ChatyNotificationPolicy.plan(ChatyNotificationPolicy.detail(false, true), "Ann", "hello", fmt)
+        assertTrue(full.offerReply); assertTrue(full.offerDismiss)
     }
 
     @Test fun fullDetailOffersReplyAndFormatterIsApplied() {
@@ -117,8 +122,9 @@ class ChatyNotificationPolicyTest {
 
     @Test fun replyRefusedWhenLockedOrProtected() {
         assertTrue(ChatyNotificationPolicy.mayReply(false, false, false))
-        assertFalse(ChatyNotificationPolicy.mayReply(true, false, false))
-        assertFalse(ChatyNotificationPolicy.mayReply(false, true, false))
+        // 14 Dec 2026: device unlock for the action and the app's lock screen are the App Lock gates.
+        assertTrue(ChatyNotificationPolicy.mayReply(true, false, false))
+        assertTrue(ChatyNotificationPolicy.mayReply(false, true, false))
         assertFalse(ChatyNotificationPolicy.mayReply(false, false, true))
     }
 
