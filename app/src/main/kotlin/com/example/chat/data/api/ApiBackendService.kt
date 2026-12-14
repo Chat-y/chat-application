@@ -4095,6 +4095,9 @@ class ApiBackendService(
                 resetSyncTracking()
                 val expected = authSnapshot()
                 SessionRefreshWorker.schedule(appContext) // keep the session alive between app opens
+                // 14 Dec 2026: push-only has no backstop of its own. One bounded periodic sync so a
+                // dropped FCM message costs an interval instead of waiting for the app to be opened.
+                com.example.chat.notifications.MessageCatchUpWorker.schedule(appContext)
                 chatScope.launch(Dispatchers.IO) { runCatching { serverConfig.fetch() } }
                 chatScope.launch { ensureFreshToken() }
                 realtime.connect()
@@ -4567,6 +4570,7 @@ class ApiBackendService(
         }
         saveRefreshToken(null)
         SessionRefreshWorker.cancel(appContext)
+        com.example.chat.notifications.MessageCatchUpWorker.cancel(appContext)
         onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
         // Queued messages stay saved for this account and are sent after its next login.
         synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
