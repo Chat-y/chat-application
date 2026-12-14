@@ -507,9 +507,16 @@ class ConversationsRepository(
         if (!applied) return
 
         if (loadMembers) {
+            // P-07 (performance audit): this is one get_conversation_members RPC per
+            // conversation, so a 40-chat account fires 41 requests per refresh. Firing them all
+            // at once also competed with the realtime socket and the message fetches on a slow
+            // network. Concurrency is bounded here; removing the fan-out entirely needs a batched
+            // members endpoint on the server, which is a backend change and not in this patch.
+            val permits = kotlinx.coroutines.sync.Semaphore(MAX_PARALLEL_MEMBER_FETCHES)
             coroutineScope {
-                next.keys.map { id -> async { loadConversationMembers(id, expectedScope) } }
-                    .forEach { it.await() }
+                next.keys.map { id ->
+                    async { permits.withPermit { loadConversationMembers(id, expectedScope) } }
+                }.forEach { it.await() }
             }
         }
     }
@@ -1939,6 +1946,9 @@ class ConversationsRepository(
     */
 
     companion object {
+        /** P-07: bounded member-fetch concurrency per conversation refresh. */
+        private const val MAX_PARALLEL_MEMBER_FETCHES = 4
+
         fun presenceFromDatabase(value: String?): PresenceState = when (value) {
             "online" -> PresenceState.online
             "away" -> PresenceState.away
