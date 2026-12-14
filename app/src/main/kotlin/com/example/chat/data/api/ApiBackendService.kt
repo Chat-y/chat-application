@@ -356,6 +356,11 @@ class ApiBackendService(
     private var lastInboxWakeMs = 0L
     private var lastInboxWakeOwner: ApiAccountScope? = null
     @Volatile var onDurableCallInboxWake: (suspend (ApiAccountScope) -> Unit)? = null
+
+    /** 14 Dec 2026: why the live-call resume net could not run, or null when it could. Read by support
+     *  logs; "active_calls_route_missing" is what the 20 Nov live build produces. */
+    @Volatile var callResumeGap: String? = null
+        private set
     suspend fun usesDurableCallInbox(expected: ApiAccountScope): Boolean = callProtocolMutex.withLock {
         if (authSnapshot() !== expected) return@withLock false
         val probeDue = !durableCallInbox && android.os.SystemClock.elapsedRealtime() - lastCapabilityProbeMs >= 5 * 60_000L
@@ -1528,9 +1533,13 @@ class ApiBackendService(
         return headers
     }
 
-    /** 13 Dec 2026: ringing and answered calls for this user, from GET /chat/call/active. */
-    suspend fun fetchActiveCalls(expected: ApiAccountScope = authSnapshot()): List<ActiveCallSummary> {
-        if (authSnapshot() !== expected || expected.token.isNullOrBlank()) return emptyList()
+    /** 13 Dec 2026: ringing and answered calls for this user, from GET /chat/call/active.
+     *
+     *  14 Dec 2026: null means "this server cannot answer", which is not the same as "no calls are live".
+     *  The live build has no /chat/call/active, and the empty list it used to produce made the one net
+     *  that recovers an offer this process never saw look like it had found nothing to do. */
+    suspend fun fetchActiveCalls(expected: ApiAccountScope = authSnapshot()): List<ActiveCallSummary>? {
+        if (authSnapshot() !== expected || expected.token.isNullOrBlank()) return null
         return withContext(Dispatchers.IO) {
             try {
                 val transport = ScopedCallHttpTransport(expected, ::withAuthScope, callRequests)
@@ -1538,7 +1547,21 @@ class ApiBackendService(
                 if (response.first == 404) {
                     response = transport.execute("GET", "${callBase(expected)}/api/v1/chat/call/active", callHeaders(expected), null)
                 }
-                if (response.first !in 200..299) return@withContext emptyList()
+                if (response.first == 404) {
+                    callResumeGap = "active_calls_route_missing"
+                    android.util.Log.w(
+                        "ChatyCallResume",
+                        "GET /chat/call/active is not on this server (404 on both paths); a ringing call whose " +
+                            "offer already expired cannot be recovered by the resume net.",
+                    )
+                    return@withContext null
+                }
+                if (response.first !in 200..299) {
+                    callResumeGap = "active_calls_http_${response.first}"
+                    android.util.Log.w("ChatyCallResume", "GET /chat/call/active answered ${response.first}; resume net skipped.")
+                    return@withContext null
+                }
+                callResumeGap = null
                 val json = org.json.JSONObject(response.second)
                 val array = json.optJSONArray("calls")
                     ?: json.optJSONObject("data")?.optJSONArray("calls")
@@ -1564,7 +1587,8 @@ class ApiBackendService(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                emptyList()
+                callResumeGap = "active_calls_exception"
+                null
             }
         }
     }
@@ -1604,7 +1628,19 @@ class ApiBackendService(
      *  Returns how many offers were requested. */
     suspend fun resumeActiveCalls(expected: ApiAccountScope = authSnapshot()): Int {
         if (authSnapshot() !== expected) return 0
-        val ringing = fetchActiveCalls(expected).filter { it.state == "ringing" && it.role == "callee" }
+        val active = fetchActiveCalls(expected)
+        if (active == null) {
+            // 14 Dec 2026: the live server serves no /chat/call/active, and the old empty list made this
+            // net silently do nothing. The routes it does serve can still recover one case: an offer that
+            // is sitting in the durable inbox because this process never processed it. Ask for that drain.
+            // An offer that has already expired needs the live-call view, which is why callResumeGap is set.
+            if (usesDurableCallInbox(expected)) {
+                runCatching { onDurableCallInboxWake?.invoke(expected) }
+                    .onFailure { android.util.Log.w("ChatyCallResume", "Inbox replay failed: ${it.javaClass.simpleName}") }
+            }
+            return 0
+        }
+        val ringing = active.filter { it.state == "ringing" && it.role == "callee" }
         var requested = 0
         for (call in ringing) {
             if (authSnapshot() !== expected) return requested

@@ -125,6 +125,11 @@ class IncomingCallRingService : Service() {
         // full-screen intent, and a tone that cannot start must never make the call unanswerable.
         runCatching { ringer.start() }
         observeAppForeground()
+        // 14 Dec 2026: a ring whose offer expires cannot be recovered when the server has no live-call
+        // view, so put that fact in the same log a support read of a missed call would look at.
+        runCatching { ServiceLocator.apiBackend.callResumeGap }.getOrNull()?.let {
+            android.util.Log.w("ChatyCall", "Ring started with the live-call resume net unavailable: $it")
+        }
         activeCallId = callId
         running = true
         runCatching { ServiceLocator.callSignaling.addStateListener(callStateListener) }
