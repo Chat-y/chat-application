@@ -40,6 +40,62 @@ val routingDotenv = rootProject.file(".env").takeIf { it.isFile }?.readLines()?.
 }?.toMap().orEmpty()
 fun javaString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
+// ── App version: the repo-root VERSION file is the single source of truth.
+// Nothing else hard-codes the version. A missing or malformed VERSION fails the
+// build instead of shipping a default that a store would reject.
+val chatyVersionFile = rootProject.file("VERSION")
+val chatySemver: String = run {
+    check(chatyVersionFile.isFile) {
+        "VERSION is missing at ${chatyVersionFile.path}. The repo-root VERSION file is the only source of the app version."
+    }
+    val raw = chatyVersionFile.readText().trim()
+    check(Regex("^\\d+\\.\\d+\\.\\d+$").matches(raw)) {
+        "VERSION must be MAJOR.MINOR.PATCH, for example 1.6.0 (found \"$raw\")."
+    }
+    raw
+}
+val chatyVersionParts = chatySemver.split(".").map { it.toInt() }
+// Reproducible and increasing: 1.6.0 -> 10600. Play requires a versionCode that
+// never goes backwards, and it has to come from the same file as the name or the
+// two drift apart again.
+val chatyDerivedVersionCode =
+    chatyVersionParts[0] * 10000 + chatyVersionParts[1] * 100 + chatyVersionParts[2]
+// Overrides exist for a one-off build only. Absent means the value comes from VERSION.
+val chatyVersionCodeOverride = providers.gradleProperty("chatyVersionCode")
+    .orElse(providers.environmentVariable("CHATY_VERSION_CODE"))
+    .orNull?.trim()?.takeIf { it.isNotEmpty() }
+val chatyVersionCode = if (chatyVersionCodeOverride != null) {
+    requireNotNull(chatyVersionCodeOverride.toIntOrNull()) {
+        "chatyVersionCode must be an integer (found \"$chatyVersionCodeOverride\")."
+    }
+} else {
+    chatyDerivedVersionCode
+}
+val chatyVersionName = providers.gradleProperty("chatyVersionName")
+    .orElse(providers.environmentVariable("CHATY_VERSION_NAME"))
+    .orNull?.trim()?.takeIf { it.isNotEmpty() } ?: chatySemver
+
+// ── Release signing identity. Fail closed: there is no generated, debug or
+// "temporary" fallback for a release build. CI materializes the keystore from
+// the CHATY_KEYSTORE_B64 secret into ci/keystore/chaty-release.jks (gitignored,
+// *.jks); the offline backup lives with the user. verifyReleaseSigning below
+// checks the identity before R8 runs.
+val chatyKeyAlias = "chaty"
+val chatyKeystoreFile = rootProject.file(
+    providers.gradleProperty("CHATY_KEYSTORE_PATH")
+        .orElse(providers.environmentVariable("CHATY_KEYSTORE_PATH"))
+        .orElse("ci/keystore/chaty-release.jks")
+        .get()
+)
+val chatyKeystorePassword = providers.gradleProperty("CHATY_KEYSTORE_PASSWORD")
+    .orElse(providers.environmentVariable("CHATY_KEYSTORE_PASSWORD"))
+    .orNull.orEmpty()
+// Optional pin: the SHA-256 of the release certificate, hex, colons allowed.
+// When set, any other key (regenerated, or a throwaway) fails the build.
+val chatyExpectedCertSha256 = providers.gradleProperty("CHATY_CERT_SHA256")
+    .orElse(providers.environmentVariable("CHATY_CERT_SHA256"))
+    .orNull.orEmpty()
+
 // Defined before android {} so sourceSets can swap the stub when native MLS is skipped.
 val skipMlsNative = providers.gradleProperty("skipMlsNative").orElse("false").map { it == "true" }
 val splitApks = providers.gradleProperty("splitApks").orElse("false").map { it == "true" }
@@ -61,8 +117,8 @@ android {
         applicationId = "com.logybyte.chaty"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = chatyVersionCode
+        versionName = chatyVersionName
         routingKeys.forEach { key ->
             buildConfigField("String", key, javaString(providers.gradleProperty(key).orElse(providers.environmentVariable(key)).orNull.orEmpty()))
             buildConfigField("String", "DOTENV_" + key, javaString(routingDotenv[key].orEmpty()))
@@ -79,9 +135,7 @@ android {
         // the enforcement switch. Empty hash = signature check skipped; both
         // default off so local/dev builds are unaffected. The real hash lives
         // with the keystore owner (CI/vault), never in the repo.
-        val expectedCertSha = providers.gradleProperty("CHATY_CERT_SHA256")
-            .orElse(providers.environmentVariable("CHATY_CERT_SHA256")).orNull.orEmpty()
-        buildConfigField("String", "CHATY_CERT_SHA256", javaString(expectedCertSha))
+        buildConfigField("String", "CHATY_CERT_SHA256", javaString(chatyExpectedCertSha256))
         val tamperEnforce = providers.gradleProperty("CHATY_TAMPER_ENFORCE")
             .orElse(providers.environmentVariable("CHATY_TAMPER_ENFORCE")).orNull
             ?.equals("true", ignoreCase = true) ?: false
@@ -90,21 +144,14 @@ android {
 
     signingConfigs {
         create("chaty") {
-            // Stable release identity for com.logybyte.chat (user-directed 2026-10-29).
-            // CI materializes the keystore from the CHATY_KEYSTORE_B64 repo secret into
-            // ci/keystore/chaty-release.jks (gitignored); the offline backup lives in the
-            // user's vault. Fail closed: an absent keystore or password fails
-            // validateSigning* at assemble time - never an ephemeral fallback.
-            val ksPath = providers.gradleProperty("CHATY_KEYSTORE_PATH")
-                .orElse(providers.environmentVariable("CHATY_KEYSTORE_PATH"))
-                .orElse("ci/keystore/chaty-release.jks")
-                .get()
-            storeFile = rootProject.file(ksPath)
-            keyAlias = "chaty"
-            storePassword = providers.gradleProperty("CHATY_KEYSTORE_PASSWORD")
-                .orElse(providers.environmentVariable("CHATY_KEYSTORE_PASSWORD"))
-                .orNull.orEmpty()
-            keyPassword = storePassword
+            // Stable release identity for com.logybyte.chaty (user-directed 2026-10-29).
+            // Fail closed: an absent keystore, an empty password or a certificate that
+            // is not the expected one fails verifyReleaseSigning before R8 runs - never
+            // an ephemeral fallback and never an unsigned release APK.
+            storeFile = chatyKeystoreFile
+            keyAlias = chatyKeyAlias
+            storePassword = chatyKeystorePassword
+            keyPassword = chatyKeystorePassword
         }
     }
 
@@ -118,13 +165,8 @@ android {
         debug {
             isMinifyEnabled = false
             // Share the stable Chaty identity so debug/release installs can update in place when available.
-            val chatyStore = rootProject.file(
-                providers.gradleProperty("CHATY_KEYSTORE_PATH")
-                    .orElse(providers.environmentVariable("CHATY_KEYSTORE_PATH"))
-                    .orElse("ci/keystore/chaty-release.jks")
-                    .get()
-            )
-            if (chatyStore.exists()) {
+            // Debug alone may fall back to the debug key: it is not a distributable build.
+            if (chatyKeystoreFile.exists()) {
                 signingConfig = signingConfigs["chaty"]
             }
         }
@@ -180,6 +222,71 @@ android {
         buildConfig = true
     }
 }
+
+// ── Release signing guard, before R8 spends the build.
+// AGP only reports a bad keystore deep inside assembleRelease, and nothing checks
+// that the keystore really is the Chaty identity. This runs first and names the
+// problem. It covers assembleRelease and bundleRelease, the two distributable paths.
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    group = "verification"
+    description =
+        "Fails a release build when the release signing identity is missing, unreadable, or not the expected certificate."
+    doLast {
+        check(chatyKeystoreFile.isFile) {
+            "Release signing identity missing: ${chatyKeystoreFile.path} does not exist. " +
+                "CI writes it from the CHATY_KEYSTORE_B64 secret; locally, set CHATY_KEYSTORE_PATH to your copy of the Chaty release keystore. " +
+                "A release build is never signed with a generated or debug key."
+        }
+        check(chatyKeystorePassword.isNotEmpty()) {
+            "Release signing identity incomplete: CHATY_KEYSTORE_PASSWORD (or -PCHATY_KEYSTORE_PASSWORD) is empty, " +
+                "so ${chatyKeystoreFile.path} cannot be opened."
+        }
+        // The retired CI fallback generated a throwaway keystore with this exact
+        // password. Refusing it here means that fallback can never produce a
+        // distributable build again, even if the workflow is left untouched.
+        check(!chatyKeystorePassword.equals("android", ignoreCase = true)) {
+            "Release signing identity is a throwaway: the keystore password is the placeholder the old CI fallback used. " +
+                "Set CHATY_KEYSTORE_B64 / CHATY_KEYSTORE_PASSWORD to the real Chaty release keystore and its password."
+        }
+        var keyStore: java.security.KeyStore? = null
+        var lastError: Throwable? = null
+        for (type in listOf("PKCS12", "JKS")) {
+            try {
+                val candidate = java.security.KeyStore.getInstance(type)
+                chatyKeystoreFile.inputStream().use { candidate.load(it, chatyKeystorePassword.toCharArray()) }
+                keyStore = candidate
+                break
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        val store = keyStore ?: throw GradleException(
+            "Release signing identity unreadable: ${chatyKeystoreFile.path} opened neither as PKCS12 nor as JKS. " +
+                "Check CHATY_KEYSTORE_PASSWORD. Last error: ${lastError?.message}"
+        )
+        check(store.containsAlias(chatyKeyAlias)) {
+            "Release signing identity wrong: ${chatyKeystoreFile.path} has no '$chatyKeyAlias' alias " +
+                "(aliases: ${store.aliases().toList().joinToString()})."
+        }
+        val certificate = store.getCertificate(chatyKeyAlias) as? java.security.cert.X509Certificate
+            ?: throw GradleException(
+                "Release signing identity wrong: alias '$chatyKeyAlias' in ${chatyKeystoreFile.path} is not an X.509 certificate."
+            )
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+            .joinToString("") { "%02x".format(it) }
+        if (chatyExpectedCertSha256.isNotBlank()) {
+            val expected = chatyExpectedCertSha256.lowercase().replace(":", "").trim()
+            check(sha256 == expected) {
+                "Release signing identity mismatch: the certificate for '$chatyKeyAlias' is SHA-256 $sha256, " +
+                    "but CHATY_CERT_SHA256 says $expected. This is not the Chaty release key, so the build could not " +
+                    "update an installed Chaty. Refusing to sign."
+            }
+        }
+        logger.lifecycle("Release signing identity verified: alias '$chatyKeyAlias', certificate SHA-256 $sha256")
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseSigning) }
 
 dependencies {
     // Optional SIM-number chooser; no phone/SMS permission and no ownership assertion.
