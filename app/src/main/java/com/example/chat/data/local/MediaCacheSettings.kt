@@ -2,10 +2,16 @@ package com.example.chat.data.local
 
 import android.content.Context
 
-/** User-adjustable limit for the local offline-media store (encrypted bytes on disk). Default 1 GB (user-approved). */
+/** User-adjustable limit for the local offline-media store (encrypted bytes on disk).
+ *  Default 500 MB (lowered from 1 GB on approval, 14 Dec 2026). 1 GB and 2 GB remain options, so
+ *  the choice the 1 GB default represented is still one tap away. The reason for the lower
+ *  default is where the store lives: filesDir, which the OS will not reclaim under storage
+ *  pressure, so a new user who never opens this setting should not start with a gigabyte of it. */
 object MediaCacheSettings {
     val OPTIONS_MB: List<Int> = listOf(500, 1024, 2048)
-    const val DEFAULT_MB = 1024
+    /** P-11 (performance audit): applies only where no value was ever stored. A user who chose
+     *  an option keeps it, because [limitMb] returns the stored value whenever the key exists. */
+    const val DEFAULT_MB = 500
     private const val PREFS = "chaty_prefs"
     private const val KEY = "chaty_media_cache_limit_mb"
 
