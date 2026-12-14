@@ -281,7 +281,13 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         )
         return
     }
-    val terminalNotice = session.state == CallSessionState.busy || session.state == CallSessionState.failed
+    // 14 Dec 2026: a call that ended, was missed or was declined used to vanish the instant it left the
+    // live states - isActive was false and no notice rendered - so the user got no confirmation that the
+    // call had ended, or why. Those states now show the call screen with its status line for the same few
+    // seconds busy and failed already used.
+    val terminalNotice = session.state == CallSessionState.busy || session.state == CallSessionState.failed ||
+        session.state == CallSessionState.ended || session.state == CallSessionState.missed ||
+        session.state == CallSessionState.declined
     var dismissedNotice by remember(session.callId, session.state) { mutableStateOf(false) }
     if (!session.isActive && (!terminalNotice || dismissedNotice)) return
 

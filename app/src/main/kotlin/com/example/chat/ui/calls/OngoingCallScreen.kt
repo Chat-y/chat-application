@@ -227,7 +227,9 @@ fun OngoingCallScreen(
     }
 
     LaunchedEffect(session.callId, session.state) {
-        if (session.state == CallSessionState.busy || session.state == CallSessionState.failed) {
+        if (session.state == CallSessionState.busy || session.state == CallSessionState.failed ||
+            session.state == CallSessionState.ended || session.state == CallSessionState.missed ||
+            session.state == CallSessionState.declined) {
             // CALL-R1-04: 2.4s was too fast to read the reason; 5s minimum.
             delay(5000)
             onSessionGone()
@@ -501,6 +503,10 @@ fun OngoingCallScreen(
                 }
             }
             // Bottom control bar.
+            // 14 Dec 2026: a call that is no longer live keeps no live controls. Mute, Speaker and End call
+            // on a call that has already ended read as if it were still up; the status line above is what
+            // the user needs for the five seconds this notice stays.
+            if (session.isActive) {
             val bottomOffset by animateDpAsState(if (controlsVisible || !session.isVideo) 0.dp else 150.dp, animationSpec = if (reduceMotion) snap() else tween(220), label = "bottomPanel")
             BoxWithConstraints(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -599,6 +605,7 @@ fun OngoingCallScreen(
                 else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) { controls() }
                 }
+            }
             }
         }
     }
