@@ -69,11 +69,24 @@ fun ChatyText(
     overflow: TextOverflow = TextOverflow.Clip,
     textAlign: TextAlign? = null,
     color: Color = chatyTextColor(tone),
+    /**
+     * The semantic role, which wins over [size], [weight], [lineHeight] and [letterSpacing] when
+     * given. A screen should pass a role; the individual overrides stay for the handful of genuinely
+     * bespoke pieces (the call timer, the QR caption) and for a migration that has not reached a
+     * call site yet.
+     */
+    role: ChatyTypeRole? = null,
+    /** Theme and user text scale, folded in the same way the geometry resolver folds it. */
+    fontScale: Float = 1f,
 ) {
+    val resolvedSize = role?.size(fontScale) ?: size
+    val resolvedWeight = role?.weight() ?: weight
+    val resolvedLineHeight = role?.lineHeight(fontScale) ?: lineHeight
+    val resolvedTracking = role?.tracking() ?: letterSpacing
     BasicText(
         text = text,
         modifier = modifier,
-        style = chatyTextStyle(color, size, weight, lineHeight, letterSpacing, textAlign),
+        style = chatyTextStyle(color, resolvedSize, resolvedWeight, resolvedLineHeight, resolvedTracking, textAlign),
         overflow = overflow,
         softWrap = true,
         maxLines = maxLines,
