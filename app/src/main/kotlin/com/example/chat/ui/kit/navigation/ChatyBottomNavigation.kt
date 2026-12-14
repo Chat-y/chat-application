@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chat.ui.icons.ChatyIcon
 import com.example.chat.ui.icons.ChatyIconId
+import com.example.chat.ui.kit.ChatyElevation
 import com.example.chat.ui.kit.ChatyMotionSpec
 import com.example.chat.ui.kit.ChatyText
 import com.example.chat.ui.kit.motionDurationMs
@@ -87,7 +88,10 @@ fun ChatyBottomNavigation(
         modifier = modifier
             .fillMaxWidth()
             .height(dockHeight)
-            .clip(shape)
+            // The dock is the one surface that is always above the content, so it sits at the raised
+            // level instead of relying on a hairline border to separate it. chatyElevation tints from
+            // the theme's shadow token with its 0.18 alpha floor, so this reads in light themes too.
+            .chatyElevation(ChatyElevation.raised, shape)
             .background(containerColor)
             .then(if (showBorder) Modifier.border(0.8.dp, colors.borderSubtle, shape) else Modifier),
     ) {
