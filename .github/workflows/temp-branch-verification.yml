@@ -264,7 +264,7 @@ jobs:
   # audio: the emulators run with -no-audio.
   two-device-call:
     name: Two-device call and notification proof
-    if: github.event_name == 'workflow_dispatch' && inputs.run_call_proof == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.run_call_proof
     needs: debug-apk
     runs-on: ubuntu-latest
     timeout-minutes: 90
