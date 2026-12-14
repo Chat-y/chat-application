@@ -48,6 +48,12 @@ fun ChatySettingsRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     leadingIcon: ChatyIconId? = null,
+    /**
+     * A caller-drawn leading slot for the screens that already render their own glyph (the real
+     * settings landing passes a pack-aware icon chosen by the user's icon pack, which is not a
+     * fixed ChatyIconId). Used only when [leadingIcon] is null, inside the same 44 dp box.
+     */
+    leading: (@Composable () -> Unit)? = null,
     leadingTint: Color = LocalAppColors.current.primary,
     trailing: (@Composable () -> Unit)? = null,
     showChevron: Boolean = true,
@@ -73,6 +79,9 @@ fun ChatySettingsRow(
                     modifier = Modifier.size(24.dp),
                 )
             }
+            Spacer(Modifier.width(12.dp))
+        } else if (leading != null) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { leading() }
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {

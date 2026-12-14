@@ -633,6 +633,27 @@ private fun SettingsProfileHeader(
 @Composable
 private fun RootItemTile(icon: ImageVector, tint: Color, title: String, subtitle: String, trailingIcon: ImageVector? = null, onTap: () -> Unit) {
     val colors = LocalAppColors.current
+    // 14 Dec 2026: the real landing renders the kit's settings row. The 44 dp icon box, the
+    // 12 dp horizontal padding, the merged TalkBack node, the 16/14 sp type and the mirrored
+    // chevron all come from ChatySettingsRow now; the pack-aware glyph and the per-row trailing
+    // icon are passed through unchanged. The old body is kept below, inactive.
+    val trailingSlot: (@Composable () -> Unit)? = trailingIcon?.let { t ->
+        { Icon(t, null, Modifier.size(20.dp), tint = colors.foregroundSecondary) }
+    }
+    ChatySettingsRow(
+        title = title,
+        subtitle = subtitle.takeIf { it.isNotEmpty() },
+        leading = { Icon(icon, null, Modifier.size(24.dp), tint = tint) },
+        showChevron = trailingIcon == null,
+        trailing = trailingSlot,
+        onClick = onTap,
+    )
+}
+
+/** Previous body retained inactive. */
+@Composable
+private fun RootItemTilePreviousBody(icon: ImageVector, tint: Color, title: String, subtitle: String, trailingIcon: ImageVector? = null, onTap: () -> Unit) {
+    val colors = LocalAppColors.current
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp), // SET-R2-039
         verticalAlignment = Alignment.CenterVertically,
