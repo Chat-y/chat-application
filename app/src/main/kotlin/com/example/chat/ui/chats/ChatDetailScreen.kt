@@ -2856,7 +2856,12 @@ internal fun ConversationHeader(
                             if (translucent && readablePresenceBackground == null) transparencyPlan.foreground else readablePresenceText
                                 ?: if (presenceIsOnline) theme.successColor else theme.secondaryTextColor,
                         ),
-                        fontSize = (10.5 * theme.fontScale).sp,
+                        // 14 Dec 2026: the presence line ("online", "last seen ...") is content
+                        // about the thread, and it was set at 10.5 sp, which is the badge role's
+                        // size, reserved for numerals in a 16 dp badge. It reads the caption
+                        // token now: 13.5 sp. Weight stays 500 rather than the role's 400 because
+                        // the line sits under a name and needs to hold its own weight there.
+                        fontSize = (com.example.chat.ui.kit.ChatyTypeRole.caption.sizeSp * theme.fontScale).sp,
                         fontWeight = FontWeight.W500,
                         // Previous status maximum: 1 line. Allow two lines at large font scales.
                         // Previous/default: maxLines = 2, overflow = TextOverflow.Ellipsis,
