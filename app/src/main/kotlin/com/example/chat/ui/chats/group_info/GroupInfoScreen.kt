@@ -98,7 +98,7 @@ fun GroupInfoScreen(
                     } else {
                         "This conversation will be removed from this device."
                     },
-                    color = colors.secondaryTextColor,
+                    color = colors.foregroundSecondary,
                 )
             },
             confirmButton = {
