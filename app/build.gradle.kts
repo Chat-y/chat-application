@@ -205,6 +205,10 @@ dependencies {
     // P-08 (performance audit): collectAsStateWithLifecycle, so flows stop collecting while
     // the screen is stopped instead of keeping the app awake in the background.
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    // P-10 (performance audit): installs the baseline profile on every API level the app
+    // supports, including the library-provided Compose, Coil and OkHttp rules, instead of
+    // relying on the platform consuming it only where ART happens to.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

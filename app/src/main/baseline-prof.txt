@@ -1,6 +1,10 @@
 # Hand-authored auth startup/post-startup rules, not a measured speedup claim.
 # Wildcard syntax follows Android's documented HRF superset.
 # Replace/refine with the instrumented generator once device execution is approved.
+# P-10 (performance audit): androidx.profileinstaller is now a dependency, so these rules and
+# the library-provided rules actually get installed. These four wildcard lines still cover the
+# auth screens only: run ci/generate-baseline-profile.sh on a device to replace this file with a
+# measured profile for cold start and the chat list, and commit the measurement with it.
 HSPLcom/example/chat/ui/auth/**->**(**)**
 HSPLcom/example/chat/ui/core/components/auth/**->**(**)**
 Lcom/example/chat/ui/auth/AuthFormPolicy;
