@@ -17,14 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AlternateEmail
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.VolumeOff
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,7 +136,8 @@ fun ConversationRow(
     if (photoCard.value && !locked && !selected) {
         com.example.chat.ui.kit.ChatyConfirmationDialog(
             onDismissRequest = { photoCard.value = false },
-            title = { Text(displayTitle) },
+            // The row's own resolved title colour, so the preview dialog matches the row.
+            title = { com.example.chat.ui.kit.ChatyText(text = displayTitle, color = contactNameColor) },
             text = {
                 HomeAvatar(initials = conversation.avatarInitials ?: displayTitle.take(2).uppercase(),
                     color = parseAvatarColorHex(conversation.avatarColorHex, Color(theme.accentColor)),
@@ -346,43 +339,49 @@ fun ConversationRow(
                                 )
                                 Spacer(Modifier.width(4.dp))
                             }
-                            Text(
-                                displayTitle,
+                            // 14 Dec 2026: the kit's text primitive. Size, weight, colour,
+                            // lines and the weight modifier are unchanged.
+                            com.example.chat.ui.kit.ChatyText(
+                                text = displayTitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = contactNameColor,
-                                fontSize = (16 * effectiveDensity * textSizeScale * theme.fontScale).sp,
-                                fontWeight = if (conversation.unreadCount > 0) FontWeight.W800 else FontWeight.W600,
+                                size = (16 * effectiveDensity * textSizeScale * theme.fontScale).sp,
+                                weight = if (conversation.unreadCount > 0) FontWeight.W800 else FontWeight.W600,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            if (false /* Removed raw '@' mention heuristic. Requires structured current-user mention metadata. */) {
-                                Spacer(Modifier.width(4.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(19.dp)
-                                        .background(
-                                            homePrefs.mentionIndicatorBgColor?.let { Color(it) }
-                                                ?: Color(argbWithAlpha(theme.accentColor, 0.14)),
-                                            CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
+                            // 14 Dec 2026: this branch was already dead (`if (false)`); it is now
+                            // commented rather than deleted, and it was the only reason this file
+                            // imported Material icons. The mention badge needs structured
+                            // current-user mention metadata that the app does not have yet.
+    //                             if (false /* Removed raw '@' mention heuristic. Requires structured current-user mention metadata. */) {
+    //                                 Spacer(Modifier.width(4.dp))
+    //                                 Box(
+    //                                     modifier = Modifier
+    //                                         .size(19.dp)
+    //                                         .background(
+    //                                             homePrefs.mentionIndicatorBgColor?.let { Color(it) }
+    //                                                 ?: Color(argbWithAlpha(theme.accentColor, 0.14)),
+    //                                             CircleShape,
+    //                                         ),
+    //                                     contentAlignment = Alignment.Center,
+    //                                 ) {
 
-//Icon(
-//                                        Icons.Rounded.AlternateEmail,
-//                                        contentDescription = null,
-//                                        tint = homePrefs.mentionIconColor?.let { Color(it) }
-//                                            ?: Color(theme.accentColor),
-//                                        modifier = Modifier.size(12.dp),
-//                                    )
-                                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.atSign, Icons.Rounded.AlternateEmail,
-                                        contentDescription = null,
-                                        tint = homePrefs.mentionIconColor?.let { Color(it) }
-                                            ?: Color(theme.accentColor),
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                            }
+    // //Icon(
+    // //                                        Icons.Rounded.AlternateEmail,
+    // //                                        contentDescription = null,
+    // //                                        tint = homePrefs.mentionIconColor?.let { Color(it) }
+    // //                                            ?: Color(theme.accentColor),
+    // //                                        modifier = Modifier.size(12.dp),
+    // //                                    )
+    //                                     com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.atSign, Icons.Rounded.AlternateEmail,
+    //                                         contentDescription = null,
+    //                                         tint = homePrefs.mentionIconColor?.let { Color(it) }
+    //                                             ?: Color(theme.accentColor),
+    //                                         modifier = Modifier.size(12.dp),
+    //                                     )
+    //                                 }
+    //                             }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -402,8 +401,10 @@ fun ConversationRow(
                         }
                         val subtitleSize = (13.5 * effectiveDensity * textSizeScale * theme.fontScale).sp
                         if (!locked && conversation.draftText.isNotEmpty()) {
-                            Text(
-                                buildAnnotatedString {
+                            // 14 Dec 2026: the kit's annotated text primitive. The two spans,
+                            // their colours and the weight are exactly as they were.
+                            com.example.chat.ui.kit.ChatyAnnotatedText(
+                                text = buildAnnotatedString {
                                     withStyle(SpanStyle(color = Color(theme.dangerColor), fontWeight = FontWeight.W700)) {
                                         append("Draft: ")
                                     }
@@ -413,12 +414,12 @@ fun ConversationRow(
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = subtitleSize,
+                                size = subtitleSize,
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
-                            Text(
-                                rowSubtitle,
+                            com.example.chat.ui.kit.ChatyText(
+                                text = rowSubtitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = when {
@@ -426,8 +427,8 @@ fun ConversationRow(
                                     conversation.unreadCount > 0 -> contactNameColor
                                     else -> messageTextColor
                                 },
-                                fontSize = subtitleSize,
-                                fontWeight = if (subtitleActive) FontWeight.W700 else FontWeight.W400,
+                                size = subtitleSize,
+                                weight = if (subtitleActive) FontWeight.W700 else FontWeight.W400,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -483,9 +484,10 @@ fun ConversationRow(
                             highlightColor = Color(theme.accentColor),
                         )
                             if (!locked && presenceText.isNotEmpty() && presenceText != rowSubtitle && !subtitleActive) {
-                                Text(presenceText, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                com.example.chat.ui.kit.ChatyText(
+                                    text = presenceText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (online) onlineColor else lastSeenColor,
-                                    fontSize = (com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceTextSp * textSizeScale * theme.fontScale).sp,
+                                    size = (com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceTextSp * textSizeScale * theme.fontScale).sp,
                                     modifier = Modifier.widthIn(max = com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceMaxWidthDp.dp))
                             }
                             if (conversation.isPinned) {
