@@ -47,6 +47,7 @@ class ChatyPrimitivesContractTest {
         "ui/kit/ChatySearchField.kt",
         "ui/kit/navigation/ChatyToolbar.kt",
         "ui/kit/navigation/ChatyExpandableHeader.kt",
+        "ui/kit/navigation/ChatyHeaderSpec.kt",
         "ui/kit/navigation/ChatyBottomNavigation.kt",
         "ui/kit/navigation/ChatyPageContainer.kt",
         "ui/kit/navigation/ChatyFloatingAction.kt",
@@ -75,12 +76,22 @@ class ChatyPrimitivesContractTest {
         assertTrue(text.contains("chatyTextColor"))
     }
 
-    @Test fun theHeaderReusesTheTestedScrollMath() {
-        val text = source("ui/kit/navigation/ChatyExpandableHeader.kt")
-        assertTrue(text.contains("referenceHeaderScrollOffset("))
-        // The collapse fraction is derived, never stored independently of the offset.
-        assertTrue(text.contains("val collapse: Float"))
-        assertTrue(text.contains("ChatyDimens"))
+    /**
+     * The header collapse must stay scroll-linked. The first draft of ChatyExpandableHeader
+     * tweened the height, which is the exact bug the frame forensics name, so this guards both
+     * the reuse of the tested clamp and the absence of an independent animation on the height.
+     */
+    @Test fun theHeaderReusesTheTestedScrollMathAndNeverAnimatesItsHeight() {
+        val spec = source("ui/kit/navigation/ChatyHeaderSpec.kt")
+        assertTrue(spec.contains("referenceHeaderScrollOffset("))
+        // The fraction is a function of the scroll, not a stored or animated value.
+        assertTrue(spec.contains("fun collapseFraction("))
+
+        val header = source("ui/kit/navigation/ChatyExpandableHeader.kt")
+        assertFalse("the header animates its collapse", header.contains("animateFloatAsState"))
+        assertFalse("the header tweens its collapse", header.contains("tween("))
+        assertTrue(header.contains("ChatyHeaderSpec.identityAlpha"))
+        assertTrue(header.contains("ChatyHeaderSpec.titleAlpha"))
     }
 
     @Test fun theDockResolvesSelectionByIdNotPosition() {
