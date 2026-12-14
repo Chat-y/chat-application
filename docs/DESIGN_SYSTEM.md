@@ -48,6 +48,18 @@ Type, spacing, radius, elevation, motion and component states live in `ui/kit/`:
 `ChatyComponentState.kt`. Each file carries its own rules at the top, and `ChatyTokenScaleTest` pins the
 values so a scale cannot drift.
 
+### Chrome and content
+
+Any surface that scrolls with user data, or grows as a primary reading surface, scales uncapped to the
+OS limit by growing its container. Anything pinned to a viewport edge, overlaying active content or
+gating navigation is fixed chrome: bounded height, capped at 1.35, single line, with an uncapped
+detail view behind it. The two failure modes are opposite, which is why one rule cannot serve both:
+uncapped chrome breaks the layout it sits in, and capped content with no other route to the text
+breaks the reader.
+
+A capped surface is only compliant while an uncapped view of the same text is reachable from it. For
+the chat header's name (`headerTitle`) that view is the contact info screen.
+
 ## 4. Rules that are not negotiable
 
 1. No `Color(0x...)`, `Color.White` or `Color.Black` outside `core/theme/`.
