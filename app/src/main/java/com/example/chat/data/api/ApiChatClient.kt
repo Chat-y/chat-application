@@ -292,7 +292,9 @@ class ApiChatClient(
                     "POST", "${base()}/api/v1/chat/rooms/$roomPath/messages", authHeaders(json = true), payload,
                 )
             }
-            if (response.first != 200) return null
+            // 201 Created is a success for a POST that creates a message; only
+            // sendMessageResult accepted it, so a 201 here read as a failed send.
+            if (response.first != 200 && response.first != 201) return null
             val body = JSONObject(response.second)
             val raw = if (body.has("data") && !body.isNull("data")) body.get("data") else body
             if (raw !is JSONObject) return null
@@ -328,7 +330,8 @@ class ApiChatClient(
         }
         if (!isCurrent()) throw ApiScopeChangedException()
         return try {
-            if (response.first != 200) return null
+            // Same 201 rule as the other overload and as sendMessageResult.
+            if (response.first != 200 && response.first != 201) return null
             val body = JSONObject(response.second)
             val raw = if (body.has("data") && !body.isNull("data")) body.get("data") else body
             if (raw !is JSONObject) return null
