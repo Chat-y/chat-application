@@ -205,13 +205,16 @@ private fun navIdForLabel(label: String): String? = when (label) {
 }
 @Composable private fun RowScope.Sp() = Spacer(Modifier.weight(1f))
 
+// Audit CHATY-087: both of these were the icon's own size as the touch target, 21-24dp, and
+// CompactIconButton was an explicit 40dp. The preview draws real taps, so the target is 48dp and
+// the glyph keeps the size it was drawn at.
 @Composable
 private fun TapIcon(v: ImageVector, c: Color, size: Dp, onClick: () -> Unit) =
-    Box(Modifier.clickable(onClick = onClick), contentAlignment = Alignment.Center) { Ic(v, c, size) }
+    Box(Modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Ic(v, c, size) }
 
 @Composable
 private fun CompactIconButton(v: ImageVector, c: Color, size: Dp, onClick: () -> Unit) =
-    Box(Modifier.size(40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Ic(v, c, size) }
+    Box(Modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Ic(v, c, size) }
 
 @Composable
 private fun HeaderActionIcon(t: ThemeConfig, v: ImageVector) =
