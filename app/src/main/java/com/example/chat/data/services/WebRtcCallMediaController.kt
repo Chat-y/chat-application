@@ -243,7 +243,12 @@ class WebRtcCallMediaController(
             callFocus = focus
 // Previous implementation retained:             check(focus.acquire()) { "Call audio focus is unavailable. Try again from the call screen." }
             val focusGranted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { focus.acquire() }
-            check(focusGranted) { "Call audio focus is unavailable. Try again from the call screen." }
+            // 14 Dec 2026: a refused focus request is not a reason to fail a call, for the same reason the
+            // audio session stopped being one. Another app can hold exclusive focus, and the call still has a
+            // working audio path on the platform's current routing; the focus state keeps reporting itself to
+            // the UI through the listener above. Before this the whole call died on a focus refusal and the
+            // user saw a call that never connected.
+            if (!focusGranted) CallFailureDiagnostics.report(CallFailureStage.AUDIO_FOCUS)
 
         setupStage = CallFailureStage.NATIVE_FACTORY
         PeerConnectionFactory.initialize(
