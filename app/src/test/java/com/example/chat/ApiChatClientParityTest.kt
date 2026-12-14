@@ -238,11 +238,17 @@ class ApiChatClientParityTest {
         t.calls.forEach { assertEquals("temp_stable-key", org.json.JSONObject(it.body).getString("client_id")) }
     }
 
-    @Test fun malformedCommitResponseKeepsQueuedMessageUnconfirmed() {
+    @Test fun malformedCommitResponseIsAFailureNotAnOutage() {
+        // 14 Dec 2026 (D-21): a 2xx we cannot read used to be reported as Offline, so the outbox
+        // re-sent a message the server had already accepted, indefinitely and with no diagnostic.
+        // The message is still unconfirmed, but now it stops and says so.
         val missingId = FakeTransport { 200 to """{"data":{"content":"hello"}}""" }
-        assertEquals(ApiChatClient.SendResult.Offline, client(missingId).sendMessageResult("room", "hello", "temp_key"))
+        val missing = client(missingId).sendMessageResult("room", "hello", "temp_key")
+        assertTrue(missing is ApiChatClient.SendResult.Rejected)
+        assertEquals(200, (missing as ApiChatClient.SendResult.Rejected).code)
         val wrongRoom = FakeTransport { 200 to """{"data":{"id":"message","room_id":"other-room"}}""" }
-        assertEquals(ApiChatClient.SendResult.Offline, client(wrongRoom).sendMessageResult("room", "hello", "temp_key"))
+        val wrong = client(wrongRoom).sendMessageResult("room", "hello", "temp_key")
+        assertTrue(wrong is ApiChatClient.SendResult.Rejected)
     }
 
 }

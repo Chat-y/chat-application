@@ -264,14 +264,28 @@ class ApiChatClient(
             val code = response.first
             when {
                 code == 200 || code == 201 -> {
-                    val json = JSONObject(response.second)
-                    val raw = if (json.has("data") && !json.isNull("data")) json.get("data") else json
-                    if (raw is JSONObject) {
-                        val confirmed = ChatMessage.fromApi(deepMap(raw))
+                    // 14 Dec 2026 (D-21): a 2xx whose body cannot be read as the committed message is a
+                    // protocol failure, not an outage. Reporting it as Offline made the outbox re-send a
+                    // message the server had already accepted, indefinitely and with nothing recorded.
+                    val confirmed = try {
+                        val json = JSONObject(response.second)
+                        val raw = if (json.has("data") && !json.isNull("data")) json.get("data") else json
+                        if (raw is JSONObject) ChatMessage.fromApi(deepMap(raw)) else null
+                    } catch (malformed: Exception) {
+                        // Same diagnostic path as every other failed background call on this
+                        // branch: the site key and the exception class, throttled, no payload.
+                        NetworkDiagnostics.failure("sendMessageResult.confirmation", malformed)
+                        null
+                    }
+                    when {
+                        confirmed == null ->
+                            SendResult.Rejected(code, "The server accepted the send but its confirmation could not be read.")
                         // Reduced dedup responses can omit content, but must identify the committed message.
-                        if (confirmed.id.isBlank() || (confirmed.conversationId.isNotBlank() && confirmed.conversationId != roomId)) SendResult.Offline
-                        else SendResult.Ok(confirmed)
-                    } else SendResult.Offline
+                        confirmed.id.isBlank() ||
+                            (confirmed.conversationId.isNotBlank() && confirmed.conversationId != roomId) ->
+                            SendResult.Rejected(code, "The server's send confirmation did not identify the committed message.")
+                        else -> SendResult.Ok(confirmed)
+                    }
                 }
                 // 14 Dec 2026: an expired credential is its own outcome, not an outage. Folding 401
                 // into Offline made the outbox retry a dead token until every attempt was spent.
