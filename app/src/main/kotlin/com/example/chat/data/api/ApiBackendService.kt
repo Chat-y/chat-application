@@ -4641,6 +4641,11 @@ class ApiBackendService(
         auth.checkOrganization(workspace)
     }
 
+    /** CHATY-015: the room a resume already fetched, and when. Written only from
+     *  [onAppResumed], which runs on the main thread. */
+    private var lastResumeRoomId: String? = null
+    private var lastResumeRoomFetchMs = 0L
+
     /**
      * Reconnects realtime socket when returning from background and fetches
      * conversations/messages only if dirty, stale, or while WebSocket was offline.
@@ -4662,7 +4667,18 @@ class ApiBackendService(
         // skipped that fetch whenever the socket was up and the room was already synced - exactly the
         // case where the ticks are stale but nothing looks wrong. One room fetch per resume.
         activeConversationId?.takeIf { it.isNotEmpty() }?.let { id ->
-            chatScope.launch { loadMessagesIfNeeded(id, force = true) }
+            // CHATY-015: a foreground/background flap is not a fresh look at the conversation.
+            // Pulling the notification shade, dismissing a permission dialog or coming back from
+            // the photo picker each resume the process, and each one used to force a full room
+            // fetch for the same ticks. One fetch per room per window; a real return still fetches.
+            val resumedAt = System.currentTimeMillis()
+            val alreadyFetched = lastResumeRoomId == id &&
+                resumedAt - lastResumeRoomFetchMs < RESUME_ROOM_MIN_INTERVAL_MS
+            if (!alreadyFetched) {
+                lastResumeRoomId = id
+                lastResumeRoomFetchMs = resumedAt
+                chatScope.launch { loadMessagesIfNeeded(id, force = true) }
+            }
         }
     }
 
@@ -5289,6 +5305,8 @@ class ApiBackendService(
         const val DISCONNECTED_ROOM_LIST_TICKS = 15
         const val TYPING_TTL_MS = 6_000L
         const val RESUME_STALE_MS = 60_000L
+        /** CHATY-015: two resumes inside this window share one forced room fetch. */
+        const val RESUME_ROOM_MIN_INTERVAL_MS = 10_000L
         const val INITIAL_LOGIN_SYNC_TIMEOUT_MS = 2_500L
         /** Upper bound for the Keystore-bearing section of a login/register
          *  adopt. Generous enough for a slow-but-alive Keystore on affected
