@@ -3253,55 +3253,6 @@ private fun AnchoredMessageContextMenu(
 }
 
 
-@Composable
-private fun SelectionHeader(theme: ThemeConfig, count: Int, onCancel: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Color(theme.surfaceColor)).focusGroup(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
-            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = "Cancel selection", color = Color(theme.primaryTextColor))
-        }
-        Text("$count selected", modifier = Modifier.semantics { stateDescription = "$count selected messages" }, color = Color(theme.primaryTextColor), fontWeight = FontWeight.W700, fontSize = 16.sp)
-    }
-}
-
-@Composable
-private fun SelectionActions(
-    theme: ThemeConfig,
-    selectedCount: Int,
-    actions: Set<com.example.chat.ui.chats.detail.SelectionAction>,
-    onCopy: () -> Unit,
-    onForward: () -> Unit,
-    onStar: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Row(Modifier.background(Color(theme.surfaceColor), RoundedCornerShape(14.dp))
-        .horizontalScroll(rememberScrollState()).focusGroup().padding(vertical = 4.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically) {
-        if (com.example.chat.ui.chats.detail.SelectionAction.forward in actions) SelectionActionButton(theme, "Forward", "Forward $selectedCount selected messages", onForward) {
-            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.forward, semanticLabel = null, color = Color(theme.primaryTextColor))
-        }
-        if (com.example.chat.ui.chats.detail.SelectionAction.copy in actions) SelectionActionButton(theme, "Copy", "Copy $selectedCount selected messages", onCopy) {
-            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.copy, semanticLabel = null, color = Color(theme.primaryTextColor))
-        }
-        if (com.example.chat.ui.chats.detail.SelectionAction.delete in actions) SelectionActionButton(theme, "Delete", "Delete $selectedCount selected messages", onDelete) {
-            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.deleteOutline, semanticLabel = null, color = Color(theme.primaryTextColor))
-        }
-        if (com.example.chat.ui.chats.detail.SelectionAction.star in actions) SelectionActionButton(theme, "Star", "Star $selectedCount selected messages", onStar) {
-            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.star, semanticLabel = null, color = Color(theme.primaryTextColor))
-        }
-    }
-}
-
-@Composable
-private fun SelectionActionButton(theme: ThemeConfig, label: String, actionLabel: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-        .semantics(mergeDescendants = true) { contentDescription = actionLabel }) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            icon()
-            Text(label, color = Color(theme.primaryTextColor), fontSize = 11.sp)
-        }
-    }
-}
 
 @Composable
 private fun BannerRow(
