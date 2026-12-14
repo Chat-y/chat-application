@@ -620,12 +620,12 @@ fun ChatEntryBar(
                     .padding(start = 4.dp, top = 0.dp, end = 4.dp, bottom = 6.dp)
                     .shadow(
                         elevation = 10.dp,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = com.example.chat.ui.kit.ChatyRadius.input,
                         clip = false,
                         ambientColor = Color(theme.primaryTextColor).copy(alpha = 0.18f),
                         spotColor = Color(theme.primaryTextColor).copy(alpha = 0.18f),
                     )
-                    .background(colors.inputBg, RoundedCornerShape(18.dp))
+                    .background(colors.inputBg, com.example.chat.ui.kit.ChatyRadius.input)
                     .padding(start = 2.dp, top = 2.dp, end = 6.dp, bottom = 2.dp),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -1589,12 +1589,12 @@ fun ChatEntryBar(
                     .padding(start = 4.dp, top = 0.dp, end = 4.dp, bottom = 6.dp)
                     .shadow(
                         elevation = 10.dp,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = com.example.chat.ui.kit.ChatyRadius.input,
                         clip = false,
                         ambientColor = Color(0x2E000000),
                         spotColor = Color(0x2E000000),
                     )
-                    .background(colors.inputBg, RoundedCornerShape(18.dp))
+                    .background(colors.inputBg, com.example.chat.ui.kit.ChatyRadius.input)
                     .padding(start = 2.dp, top = 2.dp, end = 6.dp, bottom = 2.dp),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {

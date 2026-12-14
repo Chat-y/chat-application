@@ -41,7 +41,7 @@ class DesignSystemGuardTest {
         Rule(
             name = "radius literal",
             regex = Regex("""RoundedCornerShape\(\d+(?:\.\d+)?\.dp\)"""),
-            baseline = 777,
+            baseline = 773,
             fix = "use a ChatyRadius value (tail, innerStacked, modal, media, card, input, bubble, sheet, full)",
         ),
         Rule(
