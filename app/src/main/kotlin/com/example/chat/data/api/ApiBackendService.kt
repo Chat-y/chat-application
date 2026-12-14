@@ -1468,7 +1468,11 @@ class ApiBackendService(
     /** Chat client bound to a captured owner (same construction as the reader in the realtime handler). */
     private fun ownerChatClient(owner: ApiAccountScope) = ApiChatClient(
         baseUrl = { owner.baseUrl }, tenantId = { owner.tenantId }, token = { owner.token },
-        transport = ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests))
+        // Message plane: this client carries read and delivery acknowledgements
+        // (markRoomRead at the receipt flush, markRoomDelivered) and chat settings, not
+        // call signalling. On the call plane's 3 s read a slow link failed the
+        // acknowledgement, which the sender saw as a message that was never read.
+        transport = ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests, TransportProfile.Message))
 
     private fun fireChatListenersIsolated() {
         listeners.toList().forEach { l ->
@@ -2668,7 +2672,10 @@ class ApiBackendService(
         require(emoji.isNotBlank() && emoji.length <= 64) { "Invalid reaction" }
         val key = "${owner.generation}:$roomId:$messageId"
         reactionLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }.withLock {
-            val client = ApiReactionsClient(owner, ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests), { authSnapshot() === owner })
+            // Message plane: a reaction is a message mutation on the same link as the send.
+            val client = ApiReactionsClient(owner,
+                ScopedCallHttpTransport(owner, ::withAuthScope, sendRequests, TransportProfile.Message),
+                { authSnapshot() === owner })
             val reactions = withContext(Dispatchers.IO) { client.capability() }
             check(reactions != Capability.Unsupported) { "Reactions are unavailable on this server." }
             check(reactions != Capability.Unknown) { "Could not reach the server to check reactions. Nothing was changed; try again when you are connected." }
@@ -2712,8 +2719,10 @@ class ApiBackendService(
         }
     }
 
+    // Message plane: this reads and consumes a message body, not call signalling.
     private fun viewOnceTextClient(expected: ApiAccountScope) = ApiViewOnceTextClient(expected,
-        ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests), { authSnapshot() === expected })
+        ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests, TransportProfile.Message),
+        { authSnapshot() === expected })
 
     /** Three states: [Capability.Unknown] means the check could not be made, not that the server lacks it. */
     suspend fun viewOnceTextCapability(expected: ApiAccountScope): Capability = withContext(Dispatchers.IO) {
@@ -2753,8 +2762,11 @@ class ApiBackendService(
 
     /** Captured scheduling session. Retry IDs contain no body, credentials or raw account ID. */
     fun scheduledMessagesClient(expected: ApiAccountScope = authSnapshot()): com.example.chat.ui.automation.ScheduledMessagesPort =
+        // Message plane: create() POSTs a scheduled send. On the call plane's 5 s total and
+        // 3 s read, a slow link failed the schedule and the message the user queued for
+        // later was never created.
         ApiScheduledMessagesClient(expected,
-            ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests), ::withAuthScope,
+            ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests, TransportProfile.Message), ::withAuthScope,
             retryId = { fingerprint ->
                 val key = "schedule_retry_$fingerprint"
                 synchronized(prefs) {
