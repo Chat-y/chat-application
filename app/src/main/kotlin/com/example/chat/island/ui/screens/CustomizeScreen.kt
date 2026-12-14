@@ -264,7 +264,7 @@ private fun PositionSection() {
             IconButton(onClick = {
                 IslandSettings.offsetX.value = (offsetX - 1f).coerceIn(-180f, 180f)
                 IslandSettings.save()
-            }) { Icon(Icons.Outlined.Remove, contentDescription = null) }
+            }) { Icon(Icons.Outlined.Remove, contentDescription = "Move the island left") }
             Text(
                 stringResource(R.string.customize_dp_value, offsetX.roundToInt()),
                 style = MaterialTheme.typography.bodySmall,
@@ -272,11 +272,11 @@ private fun PositionSection() {
             IconButton(onClick = {
                 IslandSettings.offsetX.value = (offsetX + 1f).coerceIn(-180f, 180f)
                 IslandSettings.save()
-            }) { Icon(Icons.Outlined.Add, contentDescription = null) }
+            }) { Icon(Icons.Outlined.Add, contentDescription = "Move the island right") }
             IconButton(onClick = {
                 IslandSettings.offsetX.value = 0f
                 IslandSettings.save()
-            }) { Icon(Icons.Outlined.CenterFocusStrong, contentDescription = null) }
+            }) { Icon(Icons.Outlined.CenterFocusStrong, contentDescription = "Reset the island position") }
         }
         FlowSlider(
             label = stringResource(R.string.customize_offset_x),
