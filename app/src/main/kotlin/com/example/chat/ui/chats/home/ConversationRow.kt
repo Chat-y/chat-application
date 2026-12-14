@@ -275,7 +275,11 @@ fun ConversationRow(
                         if (locked) null
                         else onPreviewAction?.let { action ->
                             CustomAccessibilityAction("Conversation details") {action();true}
-                        })
+                        },
+                        // Audit A-09: clearAndSetSemantics below drops the avatar's own
+                        // "Preview photo" click node, so expose the same action here.
+                        if (locked || selected) null
+                        else CustomAccessibilityAction("Preview photo") { photoCard.value = true; true })
                     onClick(label = "Open conversation") { onTap(); true }
                     onLongClick(label = "Select conversation") { onLongPress(); true }
                 }
