@@ -93,7 +93,7 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
 
     /** Unknown/foreign/stale hint => no-op. No active-account fallback and no inactive destructive queue drain. */
     // true = handled or permanently invalid; false = bounded recovery may retry.
-    suspend fun handle(bindingId: String, callId: String? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun handle(bindingId: String, callId: String? = null, enqueuedAtMs: Long? = null): Boolean = withContext(Dispatchers.IO) {
         if (DemoMode.active || !uuid(bindingId)) return@withContext true
         val key = prefs.getString(bindingId, null)
             ?: api.currentAccountKey()
@@ -126,7 +126,7 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
                 val owner = api.authSnapshot()
                 // Prior source: mismatched active snapshot returned true (silent drop on a concurrent switch/rotation).
                 if (owner.userId != meta.userId || owner.tenantId != meta.tenantId || owner.baseUrl != meta.baseUrl || owner.token != bearer) return@withContext false
-                if (callId == null) return@withContext api.syncFromPushNudge(owner)
+                if (callId == null) return@withContext api.syncFromPushNudge(owner, enqueuedAtMs)
                 else if (callId.isNotBlank()) api.pollCallSignalsAndAwait(owner)
             // Previous unchecked completion: } else if (callId == null) return@withContext inactive(key)
             } else if (callId == null) {

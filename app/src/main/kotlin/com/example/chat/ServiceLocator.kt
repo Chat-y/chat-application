@@ -582,7 +582,8 @@ object ServiceLocator {
     fun hasRetainedPushBindingMapping(bindingId: String): Boolean = accountPushBindings.hasRetainedBindingMapping(bindingId)
 
     /** Durable content-free push recovery. The router re-verifies the binding and retained owner on every attempt. */
-    suspend fun recoverAccountPush(bindingId: String, callId: String?): Boolean = accountPushBindings.handle(bindingId, callId)
+    suspend fun recoverAccountPush(bindingId: String, callId: String?, enqueuedAtMs: Long? = null): Boolean =
+        accountPushBindings.handle(bindingId, callId, enqueuedAtMs)
 
     fun recoverDeletedPushes(context: Context) {
         accountPushBindings.retainedBindingHints().forEach { binding ->
@@ -594,6 +595,9 @@ object ServiceLocator {
         com.example.chat.notifications.PushWakeHolder.handler =
             object : com.example.chat.notifications.PushWakeHandler {
                 override suspend fun onAccountSyncNudgeAndWait(bindingId: String) { accountPushBindings.handle(bindingId) }
+                override suspend fun onAccountSyncNudgeAndWait(bindingId: String, enqueuedAtMs: Long?) {
+                    accountPushBindings.handle(bindingId, null, enqueuedAtMs)
+                }
                 override suspend fun onAccountIncomingCallNudgeAndWait(bindingId: String, callId: String) { accountPushBindings.handle(bindingId, callId) }
                 override fun onSyncNudge() {
                     appScope.launch { apiBackend.syncFromPushNudge(); catchUpInactiveAccounts() }

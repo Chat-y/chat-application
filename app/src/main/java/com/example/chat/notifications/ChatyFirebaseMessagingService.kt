@@ -37,13 +37,16 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val route = PushEnvelope.route(message.data)
         val urgent = message.priority == RemoteMessage.PRIORITY_HIGH
+        // 14 Dec 2026: the moment this push arrived. Both the inline sync below and the durable
+        // continuation carry it, so only one of them does the work.
+        val receivedAt = System.currentTimeMillis()
 
         // Persist continuation before any network work; OS may kill this process after the callback.
         when (route) {
             is PushEnvelope.Route.Sync ->
-                AccountPushRecoveryWorker.enqueue(applicationContext, route.binding, null, urgent)
+                AccountPushRecoveryWorker.enqueue(applicationContext, route.binding, null, urgent, receivedAt)
             is PushEnvelope.Route.IncomingCall ->
-                AccountPushRecoveryWorker.enqueue(applicationContext, route.binding, route.callId, urgent)
+                AccountPushRecoveryWorker.enqueue(applicationContext, route.binding, route.callId, urgent, receivedAt)
             PushEnvelope.Route.Ignore -> return
         }
 
@@ -53,7 +56,7 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
             is PushEnvelope.Route.Sync -> runBlocking {
                 withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                     runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                    handler.onAccountSyncNudgeAndWait(route.binding)
+                    handler.onAccountSyncNudgeAndWait(route.binding, receivedAt)
                 }
             }
             is PushEnvelope.Route.IncomingCall -> {

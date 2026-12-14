@@ -1182,7 +1182,7 @@ class ApiBackendService(
         chatScope.launch(Dispatchers.IO) { syncFromPushNudge() }
     }
 
-    suspend fun syncFromPushNudge(expected: ApiAccountScope = authSnapshot()): Boolean {
+    suspend fun syncFromPushNudge(expected: ApiAccountScope = authSnapshot(), enqueuedAtMs: Long? = null): Boolean {
         // Prior source: if (session.token == null || DemoMode.active || authSnapshot() !== expected) return true
         if (session.token == null || DemoMode.active) return true
         // Credential rotation of this account is retryable, not proof that the push was handled.
@@ -1190,8 +1190,23 @@ class ApiBackendService(
         var completedOwner: ApiAccountScope? = null
         var complete = false
         var messageFetchFailed = false
+        var coveredByEarlierSync = false
         pushSyncMutex.withLock {
             if (expected.token == null || DemoMode.active || authSnapshot() !== expected) return@withLock
+            // 14 Dec 2026: one sync per push. The FCM callback syncs inline so a background
+            // notification appears while the process is alive, and enqueues a durable continuation in
+            // case the OS kills it first. Whichever of the two arrives second now finds that a sync
+            // started after the push was enqueued and stands down instead of repeating the work.
+            val markerKey = currentAccountKey()
+            if (com.example.chat.notifications.PushSyncDedupe.alreadyCovered(
+                    enqueuedAtMs,
+                    com.example.chat.notifications.PushSyncMarker.lastStarted(appContext, markerKey),
+                )
+            ) {
+                coveredByEarlierSync = true
+                return@withLock
+            }
+            com.example.chat.notifications.PushSyncMarker.markStarted(appContext, markerKey)
             // Follow only the owner snapshot returned by our own guarded token refresh.
             // A concurrent account/config transition must never redirect this push.
             val owner = ensureFreshToken(expected) ?: return@withLock
@@ -1269,6 +1284,9 @@ class ApiBackendService(
             completedOwner = owner
             complete = !messageFetchFailed
         }
+        // Already handled by the sync that covered this push: report it as complete so the durable
+        // continuation finishes instead of retrying work that was done.
+        if (coveredByEarlierSync) return true
         completedOwner?.let { owner ->
             if (authSnapshot() === owner) chatScope.launch { flushOutbox() }
         }

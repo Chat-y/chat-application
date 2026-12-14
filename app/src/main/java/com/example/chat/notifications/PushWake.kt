@@ -10,6 +10,11 @@ package com.example.chat.notifications
  */
 interface PushWakeHandler {
     suspend fun onAccountSyncNudgeAndWait(bindingId: String) {}
+
+    /** Same, carrying the moment the push arrived, so the durable continuation can tell that the
+     *  callback already synced for it (14 Dec 2026). Default keeps fakes and older handlers honest. */
+    suspend fun onAccountSyncNudgeAndWait(bindingId: String, enqueuedAtMs: Long?) =
+        onAccountSyncNudgeAndWait(bindingId)
     suspend fun onAccountIncomingCallNudgeAndWait(bindingId: String, callId: String) {}
 
     fun onSyncNudge()
