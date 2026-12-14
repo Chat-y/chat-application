@@ -1,5 +1,6 @@
 package com.example.chat.ui.core.components.auth
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -173,7 +174,7 @@ internal fun FittedAuthText(
                 softWrap = false,
             ).size.width.toFloat()
         }
-        Text(text, color = color, fontSize = size.sp, fontWeight = weight, softWrap = false, maxLines = 1)
+        Text(text, color = color, fontSize = size.sp, fontWeight = weight, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

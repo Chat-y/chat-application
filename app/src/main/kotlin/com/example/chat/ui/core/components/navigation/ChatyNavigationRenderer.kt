@@ -166,7 +166,7 @@ fun ChatyNavigationRenderer(
                                 BadgeAnchor(item.badgeCount) { NavigationItemIcon(item, null, Modifier.size(20.dp), tint = if (item.isSelected) active else inactive) }
                                 Spacer(Modifier.height(2.dp))
                                 Text(item.label, maxLines = 1, color = if (item.isSelected) active else inactive, fontSize = 10.5.sp,
-                                    fontWeight = if (item.isSelected) FontWeight.W700 else FontWeight.W500)
+                                    fontWeight = if (item.isSelected) FontWeight.W700 else FontWeight.W500, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -250,7 +250,7 @@ fun ChatyNavigationRenderer(
                                 BadgeAnchor(item.badgeCount) { NavigationItemIcon(item, null, Modifier.size(22.dp), tint = if (item.isSelected) active else inactive) }
                                 Spacer(Modifier.height(3.dp))
                                 Text(item.label, maxLines = 1, color = if (item.isSelected) active else inactive, fontSize = 11.sp,
-                                    fontWeight = if (item.isSelected) FontWeight.W700 else FontWeight.W500)
+                                    fontWeight = if (item.isSelected) FontWeight.W700 else FontWeight.W500, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(4.dp))
                             }
                         }

@@ -291,7 +291,7 @@ internal fun CurvedRadialDrawerShell(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.absoluteOffset(x = (point.x - half - 28).dp, y = (point.y + half + 3).dp)
                                 .width((RadialMenuGeometry.targetSize + 56).dp)
-                                .graphicsLayer { alpha = progress },
+                                .graphicsLayer { alpha = progress }, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     }
@@ -422,7 +422,7 @@ internal fun RailShell(
                                 color = if (isSel) colors.foreground else colors.foregroundSecondary,
                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 11.sp,
-                                maxLines = 1,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

@@ -1,5 +1,6 @@
 package com.example.chat.ui.kit
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.selected
@@ -259,13 +260,13 @@ fun ChatyChoiceTile(
         if (message == null) {
             Text(label, color = foreground,
                 fontSize = 13.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1, softWrap = false)
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         } else Column {
             Text(label, color = foreground, fontSize = 13.sp,
                 fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1, softWrap = false)
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Text(message, color = if (prominent) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp,
-                maxLines = 1, softWrap = false)
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
     }
 }

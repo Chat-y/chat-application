@@ -1288,7 +1288,7 @@ private fun MessageMetaRow(
             color = Color(timestampColor),
             fontSize = (10.5 * theme.fontScale).sp,
             maxLines = 1,
-            softWrap = false,
+            softWrap = false, overflow = TextOverflow.Ellipsis,
         )
         if (isMe) {
             Box(Modifier.width(4.dp))
@@ -1728,7 +1728,7 @@ private fun DocumentPreview(
                 color = accentColor,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.W800,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         Box(Modifier.width(10.dp))

@@ -982,7 +982,7 @@ private fun BundleEndAction(color: Color, onEnd: () -> Unit, wide: Boolean, avai
             .clickable(onClick = onEnd, onClickLabel = "End call", role = Role.Button))
         Row(verticalAlignment = Alignment.CenterVertically) {
             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callEnd, semanticLabel = null, color = com.example.chat.ui.theme.LocalAppColors.current.onError, modifier = Modifier.size(28.dp))
-            if (wide) { Spacer(Modifier.width(8.dp)); Text("End call", color = com.example.chat.ui.theme.LocalAppColors.current.onError, maxLines = 1) }
+            if (wide) { Spacer(Modifier.width(8.dp)); Text("End call", color = com.example.chat.ui.theme.LocalAppColors.current.onError, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

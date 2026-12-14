@@ -181,7 +181,7 @@ fun LensBrowserSheet(
                 color = colors.foregroundSecondary,
                 // CAM-R4-028 prior small text: fontSize = 11.sp,
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.weight(1f))
             if (!manager.selected.isNoLens) {
@@ -205,7 +205,7 @@ fun LensBrowserSheet(
             style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
             maxLines = 1,
             // CAM-R4-030 previous spacing: modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp), overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
 
@@ -354,7 +354,7 @@ private fun LensFilterChip(
                 color = if (selected) colors.onPrimary else colors.foreground,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.W500,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }

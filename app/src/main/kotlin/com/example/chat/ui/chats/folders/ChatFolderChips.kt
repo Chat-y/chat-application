@@ -1,5 +1,6 @@
 package com.example.chat.ui.chats.folders
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.input.key.Key
@@ -442,7 +443,7 @@ fun ChatFolderChips(
                                     enabled = !writer.locked,
                                     onCheckedChange = { members=if(conversation.id in members) members-conversation.id else members+conversation.id },
                                 )
-                                Text(conversation.title, color = foreground, fontSize = 14.sp, maxLines = 1)
+                                Text(conversation.title, color = foreground, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
