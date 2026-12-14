@@ -85,7 +85,12 @@ object NotificationEducationStore {
  *
  *  It renders nothing until the sheet or the "disabled in settings" snackbar
  *  is needed. [onCompleted] fires after the enable flow, mirroring the Dart
- *  sheet's optional callback. */
+ *  sheet's optional callback.
+ *
+ *  14 Dec 2026: the sheet no longer opens first. When education has not been
+ *  shown and the permission is missing, the host asks Android's own
+ *  POST_NOTIFICATIONS dialog directly (see the LaunchedEffect below). The
+ *  sheet composable is kept, unused, so the explainer can come back. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationPermissionSheetHost(
@@ -96,19 +101,10 @@ fun NotificationPermissionSheetHost(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var showSheet by remember { mutableStateOf(false) }
     var requesting by remember { mutableStateOf(false) }
-
-    // showIfNeeded: skip when education was already shown; when the runtime
-    // permission is already granted, mark shown silently and never display.
-    LaunchedEffect(Unit) {
-        if (NotificationEducationStore.isShown(context)) return@LaunchedEffect
-        if (ChatyPermissions.isGranted(context, ChatyPermissions.notification)) {
-            NotificationEducationStore.markShown(context)
-            return@LaunchedEffect
-        }
-        showSheet = true
-    }
+    // 14 Dec 2026: nothing sets this true any more, because the sheet no longer comes before the request.
+    // Kept, with the sheet render block below commented out, so the explainer can be restored.
+    var showSheet by remember { mutableStateOf(false) }
 
     val requestPermission = rememberPermissionRequester { _, permanentlyDenied ->
         NotificationEducationStore.markShown(context)
@@ -128,21 +124,37 @@ fun NotificationPermissionSheetHost(
         }
     }
 
-    Box(modifier) {
-        if (showSheet) {
-            NotificationPermissionSheet(
-                requesting = requesting,
-                onNotNow = {
-                    // Dart 'Not Now': mark shown, dismiss, no OS prompt.
-                    NotificationEducationStore.markShown(context)
-                    showSheet = false
-                },
-                onEnable = {
-                    requesting = true
-                    requestPermission(ChatyPermissions.notification)
-                },
-            )
+    // showIfNeeded: skip when education was already shown; when the runtime
+    // permission is already granted, mark shown silently and never ask.
+    // 14 Dec 2026: the Chaty explainer used to open here instead of the system dialog. Now Android's own
+    // POST_NOTIFICATIONS prompt is asked directly, with no sheet, tab or modal in front of it. The answer is
+    // handled by the same callback as before (mark shown, and the Settings snackbar when permanently denied).
+    LaunchedEffect(Unit) {
+        if (NotificationEducationStore.isShown(context)) return@LaunchedEffect
+        if (ChatyPermissions.isGranted(context, ChatyPermissions.notification)) {
+            NotificationEducationStore.markShown(context)
+            return@LaunchedEffect
         }
+        requestPermission(ChatyPermissions.notification)
+    }
+
+    Box(modifier) {
+        // 14 Dec 2026: the explainer sheet render is commented out, not deleted, because the system dialog is
+        // now asked directly above. Restore this block to bring the "Stay Connected with Chaty" sheet back.
+        // if (showSheet) {
+        //     NotificationPermissionSheet(
+        //         requesting = requesting,
+        //         onNotNow = {
+        //             // Dart 'Not Now': mark shown, dismiss, no OS prompt.
+        //             NotificationEducationStore.markShown(context)
+        //             showSheet = false
+        //         },
+        //         onEnable = {
+        //             requesting = true
+        //             requestPermission(ChatyPermissions.notification)
+        //         },
+        //     )
+        // }
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),

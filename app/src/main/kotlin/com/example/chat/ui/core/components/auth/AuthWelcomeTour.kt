@@ -27,6 +27,10 @@ fun AuthWelcomeTour(accountKey: String, displayName: String) {
             2 -> authCopy("Open Calls to see your calls. Start a voice or video call from a chat.")
             else -> authCopy("Your settings hold appearance, notifications and privacy controls. You can change them any time.")
         }) },
-        confirmButton = { TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { if(step < 3) step++ else finish() }) { Text(if(step < 3) authCopy("Next") else authCopy("Done")) } },
-        dismissButton = { TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = finish) { Text(authCopy("Skip tour")) } })
+        confirmButton = { TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { if(step < 3) step++ else finish() }) { Text(if(step < 3) authCopy("Next") else authCopy("Done")) } }
+        // 14 Dec 2026: the "Skip tour" button is commented out on Bandi's request, so the tour has no skip
+        // control. Next on the last step ("Done") is now the only control that leaves the dialog, and all four
+        // steps stay reachable, so the tour is not a dead end. Kept here, not deleted, so it can come back.
+        // dismissButton = { TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = finish) { Text(authCopy("Skip tour")) } }
+    )
 }

@@ -3043,7 +3043,9 @@ fun AppRoot() {
         ChatySystemBarScrims(ServiceLocator.preferencesController, resolvedTheme.surfaceColor)
         // App-level calls, locks and notification islands are outside the route
         // container, so they need the same consumed safe-area boundary.
-        var releaseNotesFinished by androidx.compose.runtime.remember(route) { androidx.compose.runtime.mutableStateOf(false) }
+        // 14 Dec 2026: the launch changelog is disabled for now, so nothing holds the app lock behind it.
+        // This starts true (release notes already finished) and goes back to false when the changelog returns.
+        var releaseNotesFinished by androidx.compose.runtime.remember(route) { androidx.compose.runtime.mutableStateOf(true) }
         Box(Modifier.fillMaxSize().windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         )) {
@@ -3051,7 +3053,11 @@ fun AppRoot() {
         // Release notes must be dismissed before app-lock UI is presented.
         if (route == AuthRoute.Home) {
             com.example.chat.ui.onboarding.NotificationPermissionSheetHost(modifier = Modifier.fillMaxSize())
-            com.example.chat.ui.updates.UpdateChangelogHost(onFinished = { releaseNotesFinished = true })
+            // 14 Dec 2026: the changelog is commented out on Bandi's request, because it opened on every launch.
+            // It used to open over Home whenever the release-notes identity differed from the last one seen.
+            // Kept, not deleted, so it can come back: restore this line together with the releaseNotesFinished
+            // initial value above (which is true only because nothing gates the app lock on the changelog now).
+            // com.example.chat.ui.updates.UpdateChangelogHost(onFinished = { releaseNotesFinished = true })
         } else {
             releaseNotesFinished = false
         }
