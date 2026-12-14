@@ -114,7 +114,7 @@ class ConversationsRepository(
     fun forgetDiscardedQueuedMessage(conversationId: String, clientId: String, userId: String, expectedScope: Any?) {
         requireOwner(expectedScope)
         check(withScope(expectedScope) {
-            messagesByChatId[conversationId]?.removeAll { it.id == clientId && it.senderId == userId &&
+            messagesByChatId.removeWhere(conversationId) { it.id == clientId && it.senderId == userId &&
                 (it.deliveryState == DeliveryState.queued || it.deliveryState == DeliveryState.sending) }
             notifyChanged()
         }) { "Account changed while removing discarded optimistic row." }
@@ -130,7 +130,8 @@ class ConversationsRepository(
 
     private val stateLock = Any()
     val conversationsById = LinkedHashMap<String, Conversation>()
-    val messagesByChatId = HashMap<String, MutableList<ChatMessage>>()
+    /** Single owner for the per-conversation message lists (audit D-19); see [ChatMessageMap]. */
+    val messagesByChatId = ChatMessageMap()
     val usersById = HashMap<String, UserProfile>()
 
     /** Clears all in-memory repository state atomically on account switch/sign-out. */
@@ -591,28 +592,25 @@ class ConversationsRepository(
         }
 
         // Retain any optimistic / queued messages currently in memory so they
-        // don't disappear on reload.
+        // don't disappear on reload. The merge is one atomic update on the map's
+        // single owner (audit D-19): reading the list, merging and writing it back
+        // separately dropped any message that landed in between.
         requireOwner(expectedScope)
-        val currentList = messagesByChatId[conversationId] ?: mutableListOf()
-        for (current in currentList) {
-            if (current.deliveryState == DeliveryState.queued ||
-                current.deliveryState == DeliveryState.sending
-            ) {
-                if (messages.none { it.id == current.id }) {
-                    messages.add(current)
-                }
-            }
-        }
-        messages.sortBy { it.createdAt }
         var heldBefore: List<ChatMessage>? = null
         val applied = withScope(expectedScope) {
-            heldBefore = messagesByChatId[conversationId]?.toList()
-            messagesByChatId[conversationId] = messages
-            notifyGone(com.example.chat.data.media.AttachmentRefs.refsGone(conversationId, heldBefore, messages))
+            val merged = messagesByChatId.update(conversationId) { existing ->
+                heldBefore = existing
+                val carried = existing.filter { current ->
+                    (current.deliveryState == DeliveryState.queued || current.deliveryState == DeliveryState.sending) &&
+                        messages.none { it.id == current.id }
+                }
+                (messages + carried).sortedBy { it.createdAt }
+            }
+            notifyGone(com.example.chat.data.media.AttachmentRefs.refsGone(conversationId, heldBefore, merged))
 
             val conversation = conversationsById[conversationId]
-            if (conversation != null && messages.isNotEmpty()) {
-                val latest = messages.last()
+            if (conversation != null && merged.isNotEmpty()) {
+                val latest = merged.last()
                 conversationsById[conversationId] = conversation.copy(
                     lastMessageText = latest.text,
                     lastMessageTime = latest.createdAt,
@@ -620,7 +618,7 @@ class ConversationsRepository(
                 )
             }
             val capturedUser = currentUserId()
-            val snapshotCopy = messages.toList()
+            val snapshotCopy = merged
             // P-03: the fetched page is what changed here, not the whole stored history.
             val changedIds = messages.mapTo(HashSet()) { it.id }
             // Dart: unawaited(_persistMessageSnapshot(conversationId, ..)).
@@ -723,13 +721,9 @@ class ConversationsRepository(
         }
         if (applied.isEmpty()) return
         withScope(expectedScope) {
-            val list = messagesByChatId.getOrPut(conversationId) { mutableListOf() }
-            for (message in applied) {
-                if (list.none { it.id == message.id }) list.add(message)
-            }
-            list.sortBy { it.createdAt }
-            // Previous launch captured a mutable list and ambient account defaults.
-            val snapshotCopy = list.toList()
+            // One atomic append-all: the previous getOrPut handed the same mutable
+            // list to two writers and then appended outside any lock (audit D-19).
+            val snapshotCopy = messagesByChatId.appendAll(conversationId, applied)
             val capturedUser = currentUserId()
             // P-03: catch-up only adds the rows it just applied.
             val changedIds = applied.mapTo(HashSet()) { it.id }
@@ -768,12 +762,10 @@ class ConversationsRepository(
         requireOwner(expectedScope)
         val message = transport.messageFromRow(hydrated, currentUserId())
         withScope(expectedScope) {
-            val list = messagesByChatId.getOrPut(conversationId) { mutableListOf() }
-            if (list.none { it.id == message.id }) {
-                list.add(message)
-                list.sortBy { it.createdAt }
+            val before = messagesByChatId[conversationId]?.size ?: 0
+            val snapshotCopy = messagesByChatId.append(conversationId, message)
+            if (snapshotCopy.size != before) {
                 val capturedUser = currentUserId()
-                val snapshotCopy = list.toList()
                 snapshotScope?.launch {
                     persistMessageSnapshot(conversationId, snapshotCopy, expectedScope, capturedUser, setOf(message.id))
                 }
@@ -806,14 +798,14 @@ class ConversationsRepository(
         requireOwner(expectedScope)
         val message = transport.messageFromRow(hydrated, currentUserId())
         check(withScope(expectedScope) {
-            val list = messagesByChatId[room] ?: return@withScope
-            val index = list.indexOfFirst { it.id == id }
-            if (index >= 0) {
-                list[index] = message.copy(createdAt = existing.createdAt)
-                val snapshot = list.toList(); val uid = currentUserId()
-                snapshotScope?.launch { persistMessageSnapshot(room, snapshot, expectedScope, uid, setOf(id)) }
-                notifyChanged()
-            }
+            val snapshot = messagesByChatId.updateIfPresent(room) { current ->
+                val index = current.indexOfFirst { it.id == id }
+                if (index < 0) current
+                else current.toMutableList().also { it[index] = message.copy(createdAt = existing.createdAt) }
+            } ?: return@withScope
+            val uid = currentUserId()
+            snapshotScope?.launch { persistMessageSnapshot(room, snapshot, expectedScope, uid, setOf(id)) }
+            notifyChanged()
         }) { "Account changed applying revision." }
     }
 
@@ -830,19 +822,20 @@ class ConversationsRepository(
         requireOwner(expectedScope)
         val expectedDeleteScope = expectedScope
         withScope(expectedDeleteScope) {
-            val list = messagesByChatId[conversationId] ?: return@withScope
-            val index = list.indexOfFirst { it.id == id }
-            if (index >= 0) {
-                list[index] = list[index].copy(
-                    text = "",
-                    isDeletedForEveryone = true,
-                    editedAt = null,
-                )
-                val capturedUser = currentUserId()
-                val snapshotCopy = list.toList()
-                snapshotScope?.launch {
-                    persistMessageSnapshot(conversationId, snapshotCopy, expectedDeleteScope, capturedUser, setOf(id))
+            val snapshotCopy = messagesByChatId.updateIfPresent(conversationId) { current ->
+                val index = current.indexOfFirst { it.id == id }
+                if (index < 0) current
+                else current.toMutableList().also {
+                    it[index] = it[index].copy(
+                        text = "",
+                        isDeletedForEveryone = true,
+                        editedAt = null,
+                    )
                 }
+            } ?: return@withScope
+            val capturedUser = currentUserId()
+            snapshotScope?.launch {
+                persistMessageSnapshot(conversationId, snapshotCopy, expectedDeleteScope, capturedUser, setOf(id))
             }
         }
         notifyChanged()
@@ -1225,8 +1218,7 @@ class ConversationsRepository(
 // Previous namespace behavior retained inactive:             val queuedCount = store.read(me).size
             val queuedCount = store.read(me, namespace).size
             check(withScope(expectedScope) {
-                val list = messagesByChatId.getOrPut(conversationId) { mutableListOf() }
-                if (list.none { it.id == pendingSend.clientMessageId }) list.add(optimisticMsg)
+                messagesByChatId.append(conversationId, optimisticMsg)
                 notifyChanged()
                 onQueuedCountChanged(queuedCount)
             }) { "Account changed; queued send belongs to its original account." }
@@ -1336,7 +1328,7 @@ class ConversationsRepository(
                         check(activeBinding["canonical_id"] == null || activeBinding["canonical_id"] == id) { "Own message target changed." }
                         cache.writeJsonStrict(checkNotNull(namespace), bindingKey, activeBinding + mapOf("canonical_id" to id, "held" to false, "accepted_state" to acceptedState))
                         check(withScope(expectedScope) {
-                            messagesByChatId[send.conversationId]?.removeAll { it.id == send.clientMessageId && it.senderId == uid }
+                            messagesByChatId.removeWhere(send.conversationId) { it.id == send.clientMessageId && it.senderId == uid }
                         }) { "Account changed resolving message identity." }
                     })
             } else error("Owner-bound encrypted send storage is unavailable.")
@@ -1537,11 +1529,7 @@ class ConversationsRepository(
      *  reaction change immediately; call [toggleReactionAsync] after it. */
     fun optimisticToggleReaction(conversationId: String, messageId: String, emoji: String) {
         val userId = currentUserId() ?: return
-        val list = messagesByChatId[conversationId] ?: return
-        val msgIndex = list.indexOfFirst { it.id == messageId }
-        if (msgIndex < 0) return
-
-        val msg = list[msgIndex]
+        val msg = messagesByChatId[conversationId]?.firstOrNull { it.id == messageId } ?: return
         val updatedReactions = mutableListOf<MessageReaction>()
         var userHadSameReaction = false
 
@@ -1565,15 +1553,11 @@ class ConversationsRepository(
             }
         }
 
-        list[msgIndex] = msg.copy(reactions = updatedReactions)
+        val snapshotCopy = messagesByChatId.putMessage(conversationId, msg.copy(reactions = updatedReactions))
         notifyChanged()
         // Keep the optimistic reaction in the encrypted offline snapshot too.
         snapshotScope?.launch {
-            persistMessageSnapshot(
-                conversationId,
-                messagesByChatId[conversationId]?.toList(),
-                changedIds = setOf(messageId),
-            )
+            persistMessageSnapshot(conversationId, snapshotCopy, changedIds = setOf(messageId))
         }
     }
 
@@ -1609,10 +1593,14 @@ class ConversationsRepository(
         val cache = snapshotCache ?: return
         val erased = ImmutableMlsRevisions.sweepRetention(cache, checkNotNull(namespace), (secureRpc ?: rpc).forScope(expectedScope), { requireOwner(expectedScope) })
         check(withScope(expectedScope) {
-            for (messages in messagesByChatId.values) {
-                for (index in messages.indices) if (messages[index].id in erased) {
-                    messages[index] = messages[index].copy(text = "Unable to decrypt this message", attachment = null,
-                        metadata = mapOf("decryption_failed" to true), authenticatedMlsSender = null, authenticatedMlsRevision = null)
+            for (conversationId in messagesByChatId.keys.toList()) {
+                messagesByChatId.updateIfPresent(conversationId) { current ->
+                    if (current.none { it.id in erased }) current else current.map { message ->
+                        if (message.id !in erased) message else message.copy(
+                            text = "Unable to decrypt this message", attachment = null,
+                            metadata = mapOf("decryption_failed" to true), authenticatedMlsSender = null,
+                            authenticatedMlsRevision = null)
+                    }
                 }
             }
             if (erased.isNotEmpty()) notifyChanged()
@@ -1709,7 +1697,7 @@ class ConversationsRepository(
             loadMessages(conversationId, expectedScope)
             return
         }
-        list[index] = original.copy(text = text, editedAt = Instant.now())
+        messagesByChatId.putMessage(conversationId, original.copy(text = text, editedAt = Instant.now()))
         notifyChanged()
         try {
             requireOwner(expectedScope)
@@ -1717,7 +1705,7 @@ class ConversationsRepository(
         } catch (error: Throwable) {
             // Restore the exact prior message; no unencrypted fallback write.
             withScope(expectedScope) {
-                list[index] = original
+                messagesByChatId.putMessage(conversationId, original)
                 notifyChanged()
             }
             throw error
