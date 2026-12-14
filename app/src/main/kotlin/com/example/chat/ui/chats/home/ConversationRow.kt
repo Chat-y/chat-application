@@ -361,7 +361,11 @@ fun ConversationRow(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = contactNameColor,
-                                size = (16 * effectiveDensity * textSizeScale * theme.fontScale).sp,
+                                // Type role, not a size: 16 sp with the density folded in was a number
+                                // nobody could reason about. body is 15 sp, which is the scale's reading
+                                // size, and the user's own text size still applies through fontScale.
+                                role = com.example.chat.ui.kit.ChatyTypeRole.body,
+                                fontScale = (textSizeScale * theme.fontScale).toFloat(),
                                 weight = if (conversation.unreadCount > 0) FontWeight.W800 else FontWeight.W600,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
@@ -414,7 +418,7 @@ fun ConversationRow(
                             )
                             Spacer(Modifier.width(ChatySpacing.xs))
                         }
-                        val subtitleSize = (13.5 * effectiveDensity * textSizeScale * theme.fontScale).sp
+                        val subtitleScale = (textSizeScale * theme.fontScale).toFloat()
                         if (!locked && conversation.draftText.isNotEmpty()) {
                             // 14 Dec 2026: the kit's annotated text primitive. The two spans,
                             // their colours and the weight are exactly as they were.
@@ -429,7 +433,8 @@ fun ConversationRow(
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                size = subtitleSize,
+                                role = com.example.chat.ui.kit.ChatyTypeRole.bodySmall,
+                                fontScale = subtitleScale,
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
@@ -442,7 +447,8 @@ fun ConversationRow(
                                     conversation.unreadCount > 0 -> contactNameColor
                                     else -> messageTextColor
                                 },
-                                size = subtitleSize,
+                                role = com.example.chat.ui.kit.ChatyTypeRole.bodySmall,
+                                fontScale = subtitleScale,
                                 weight = if (subtitleActive) FontWeight.W700 else FontWeight.W400,
                                 modifier = Modifier.weight(1f),
                             )
@@ -502,7 +508,9 @@ fun ConversationRow(
                                 com.example.chat.ui.kit.ChatyText(
                                     text = presenceText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (online) onlineColor else lastSeenColor,
-                                    size = (com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceTextSp * textSizeScale * theme.fontScale).sp,
+                                    // 9.5 sp was below any legibility floor. caption is 12 sp.
+                                    role = com.example.chat.ui.kit.ChatyTypeRole.caption,
+                                    fontScale = (textSizeScale * theme.fontScale).toFloat(),
                                     modifier = Modifier.widthIn(max = com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceMaxWidthDp.dp))
                             }
                             if (conversation.isPinned) {

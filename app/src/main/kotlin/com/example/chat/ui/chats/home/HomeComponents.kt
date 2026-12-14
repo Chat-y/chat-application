@@ -173,7 +173,8 @@ fun HomeTimeLabel(text: String, highlight: Boolean, color: Color, highlightColor
         highlighted = highlight,
         color = color,
         highlightColor = highlightColor,
-        size = com.example.chat.ui.kit.ChatyDimens.homeRowTimestampSp.sp,
+        // 11 sp to the 12 sp caption role, so the row timestamp is legible and shares one scale.
+        role = com.example.chat.ui.kit.ChatyTypeRole.caption,
     )
 }
 
