@@ -639,7 +639,7 @@ class ApiBackendService(
                 if (!hadRoomInMemory && !syncedRooms.containsKey(roomId)) {
                     dirtyRooms.add(roomId)
                 }
-                list.sortBy { it.createdAt }
+                com.example.chat.domain.models.MessageOrder.sortInPlace(list)
                 val convIdx = _conversations.indexOfFirst { it.id == roomId }
                 if (convIdx != -1) {
                     val old = _conversations.removeAt(convIdx)
@@ -1548,7 +1548,7 @@ class ApiBackendService(
                     if (m.id.isBlank()) continue
                     byId[m.id] = ApiMessageDeliveryMerge.preserveMonotonicDelivery(byId[m.id], m)
                 }
-                _messages[chatId] = byId.values.sortedBy { it.createdAt }.toMutableList()
+                _messages[chatId] = com.example.chat.domain.models.MessageOrder.sorted(byId.values.toList()).toMutableList()
                 syncedRooms[chatId] = System.currentTimeMillis()
                 dirtyRooms.remove(chatId)
                 hydratedRoomSnapshots.add(chatId)
@@ -1834,7 +1834,7 @@ class ApiBackendService(
         }
         val mergedIds = merged.asSequence().map { it.id }.filter { it.isNotBlank() }.toHashSet()
         val extra = existing.filter { e -> e.id.isBlank() || e.id !in mergedIds }
-        val combined = ApiMessageDeliveryMerge.deduplicateById(merged + extra).sortedBy { it.createdAt }
+        val combined = com.example.chat.domain.models.MessageOrder.sorted(ApiMessageDeliveryMerge.deduplicateById(merged + extra))
         if (combined == existing) return false
         _messages[roomId] = combined.toMutableList()
         return true
@@ -2376,7 +2376,7 @@ class ApiBackendService(
                 val olderTail = if (oldestRemote == null) emptyList() else current.filter { m ->
                     m.id.isNotBlank() && m.createdAt.isBefore(oldestRemote) && merged.none { it.id == m.id }
                 }
-                val combined = (merged + olderTail).sortedBy { it.createdAt }.toMutableList()
+                val combined = com.example.chat.domain.models.MessageOrder.sorted(merged + olderTail).toMutableList()
                 gone = com.example.chat.data.media.AttachmentRefs.refsGone(chatId, current.toList(), combined)
                 _messages[chatId] = combined
                 after = combined.toList()
@@ -3032,7 +3032,7 @@ class ApiBackendService(
                 val olderTail = if (oldestRemote == null) emptyList() else current.filter { m ->
                     m.id.isNotBlank() && m.createdAt.isBefore(oldestRemote) && merged.none { it.id == m.id }
                 }
-                val combined = (merged + olderTail).sortedBy { it.createdAt }.toMutableList()
+                val combined = com.example.chat.domain.models.MessageOrder.sorted(merged + olderTail).toMutableList()
                 val hasChanges = combined != current
                 if (hasChanges) {
                     // Same invalidation as applyLoadedMessages.
@@ -3104,7 +3104,7 @@ class ApiBackendService(
                     } else {
                         list.add(confirmed)
                     }
-                    list.sortBy { it.createdAt }
+                    com.example.chat.domain.models.MessageOrder.sortInPlace(list)
                     touchConversationPreview(conversationId, confirmed)
                 }
             },
@@ -3181,7 +3181,7 @@ class ApiBackendService(
                 synchronized(chatLock) {
                     val list = _messages.getOrPut(conversationId) { mutableListOf() }
                     list.add(confirmed)
-                    list.sortBy { it.createdAt }
+                    com.example.chat.domain.models.MessageOrder.sortInPlace(list)
                     val convIdx = _conversations.indexOfFirst { it.id == conversationId }
                     if (convIdx != -1) {
                         val old = _conversations.removeAt(convIdx)
@@ -3470,7 +3470,7 @@ class ApiBackendService(
                     for (e in restored) {
                         val list = _messages.getOrPut(e.conversationId) { mutableListOf() }
                         if (list.none { it.id == e.tempId }) list.add(e.message)
-                        list.sortBy { it.createdAt }
+                        com.example.chat.domain.models.MessageOrder.sortInPlace(list)
                     }
                 }
             }
@@ -3821,7 +3821,7 @@ class ApiBackendService(
                             } else {
                                 list.add(confirmed)
                             }
-                            list.sortBy { it.createdAt }
+                            com.example.chat.domain.models.MessageOrder.sortInPlace(list)
                             touchConversationPreview(entry.conversationId, confirmed)
                         }
                     }
