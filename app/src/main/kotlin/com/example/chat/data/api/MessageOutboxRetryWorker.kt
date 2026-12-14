@@ -18,9 +18,13 @@ class MessageOutboxRetryWorker(context: Context, params: WorkerParameters) : Cor
             // an uninitialized backend makes the retry read fail and
             // Result.success() would kill the retry chain.
             runCatching { ServiceLocator.apiBackend.initialize() }
-            if (ServiceLocator.apiBackend.retryActiveOutboxFromWorker(hash) && runAttemptCount < 6) Result.retry() else Result.success()
+            // WorkManager's exponential backoff spaces these out; the cap is only a
+            // safety stop. Six attempts stopped retrying after roughly ten minutes,
+            // which left a message typed during a longer outage on the clock until the
+            // user touched the app again.
+            if (ServiceLocator.apiBackend.retryActiveOutboxFromWorker(hash) && runAttemptCount < 40) Result.retry() else Result.success()
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (_: Exception) { if (runAttemptCount < 6) Result.retry() else Result.failure() }
+        catch (_: Exception) { if (runAttemptCount < 40) Result.retry() else Result.failure() }
     }
     companion object {
         private const val ACCOUNT = "account_hash"
