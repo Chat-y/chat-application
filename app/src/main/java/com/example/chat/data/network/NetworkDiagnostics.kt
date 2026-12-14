@@ -55,4 +55,12 @@ object NetworkDiagnostics {
         Log.w(TAG, "$where failed: $kind$tail")
         if (BuildConfig.DEBUG && error != null) Log.w(TAG, Log.getStackTraceString(error))
     }
+
+    /** A state that should not happen but carries no exception, such as a 200
+     *  with an empty page for a room we hold messages for. Same throttle. */
+    fun anomaly(where: String) {
+        val suppressed = throttle.admit("$where|anomaly") ?: return
+        val tail = if (suppressed > 0) " (+$suppressed similar suppressed)" else ""
+        Log.w(TAG, "$where: unexpected state$tail")
+    }
 }

@@ -1064,6 +1064,21 @@ class ApiBackendService(
     /** A chat was opened / read here: its notification can go. */
     @Volatile var onConversationRead: (String) -> Unit = {}
     @Volatile private var lastAdoptEpochMs: Long = 0L
+    /** Rows that will send on their own, for the connection banner. */
+    @Volatile private var lastOutboxQueuedCount = 0
+    /** Wired by the locator so the banner can count the REST outbox beside the secure
+     *  pending store. The setter publishes the current value immediately, so a late
+     *  wiring still shows the right number. */
+    var onOutboxQueuedCountChanged: ((Int) -> Unit)? = null
+        set(value) { field = value; value?.invoke(lastOutboxQueuedCount) }
+
+    private fun publishOutboxCount() {
+        val count = synchronized(outboxLock) {
+            outbox.count { !it.held && !it.failed && !it.requiresReconciliation }
+        }
+        lastOutboxQueuedCount = count
+        onOutboxQueuedCountChanged?.invoke(count)
+    }
 
     fun activeConversationIdOrNull(): String? = activeConversationId
 
@@ -1415,6 +1430,8 @@ class ApiBackendService(
     private val syncedRooms = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** Last bounded fallback poll per room, so the 4 s loop cannot re-fetch a room it just fetched. */
     private val fallbackFetchAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Consecutive empty pages per room; see [EmptyPagePolicy]. */
+    private val emptyPageStrikes = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val dirtyRooms = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // ── 13 Dec 2026: paged history, older pages and after_cursor catch-up ──────────
@@ -2273,6 +2290,11 @@ class ApiBackendService(
     }
 
     private fun applyLoadedMessages(chatId: String, remote: List<ChatMessage>, expected: ApiAccountScope): Boolean {
+        // Same rule as the fallback poll: an empty page does not prove the room is empty,
+        // and applying it would replace the visible conversation with nothing.
+        val held = synchronized(chatLock) { _messages[chatId].orEmpty().count { it.id.isNotBlank() } }
+        if (remote.isEmpty() && refuseEmptyPage(chatId, held)) return true
+        emptyPageStrikes.remove(chatId)
         var gone: List<com.example.chat.data.local.AttachmentRef> = emptyList()
         var before: List<ChatMessage> = emptyList()
         var after: List<ChatMessage> = emptyList()
@@ -2883,6 +2905,24 @@ class ApiBackendService(
 
     */
 
+    /** True when an empty page must not replace what this room already holds.
+     *  Counts consecutive empty answers so a transient one is refused and a real
+     *  remote clear still lands on the next fetch. */
+    private fun refuseEmptyPage(chatId: String, heldMessages: Int): Boolean {
+        if (heldMessages <= 0) {
+            emptyPageStrikes.remove(chatId)
+            return false
+        }
+        val strikes = (emptyPageStrikes[chatId] ?: 0) + 1
+        if (EmptyPagePolicy.mayApply(heldMessages, strikes)) {
+            emptyPageStrikes.remove(chatId)
+            return false
+        }
+        emptyPageStrikes[chatId] = strikes
+        NetworkDiagnostics.anomaly("emptyPageRefused")
+        return true
+    }
+
     private suspend fun syncActiveRoomMessages(chatId: String) {
         val expected = authSnapshot()
         if (authSnapshot() !== expected) return
@@ -2900,6 +2940,11 @@ class ApiBackendService(
         val page = withContext(Dispatchers.IO) { historyReader(expected).listMessagesPage(chatId) } ?: return
         if (authSnapshot() !== expected) return
         val remote = page.messages
+        // An empty page is not proof that the room is empty; never let one wipe a room
+        // this process already holds and then persist the wipe.
+        val held = synchronized(chatLock) { _messages[chatId].orEmpty().count { it.id.isNotBlank() } }
+        if (remote.isEmpty() && refuseEmptyPage(chatId, held)) return
+        emptyPageStrikes.remove(chatId)
         // Keep the paging cursors current so an older page and the cursor catch-up stay
         // usable from a room that was only ever polled.
         page.latestCursor?.let { latestCursorByRoom[chatId] = it }
@@ -3350,6 +3395,7 @@ class ApiBackendService(
         if (!swapped) {
             throw IllegalStateException("Account changed while the outbox was loading; nothing was applied.")
         }
+        publishOutboxCount()
         if (restored.isNotEmpty()) {
             val shouldPublish = withAuthScope(snap) {
                 synchronized(chatLock) {
@@ -3482,6 +3528,7 @@ class ApiBackendService(
             outbox.filter { it.conversationId == conversationId && it.held }.map { it.tempId }
         }
         for (id in heldIds) setLocalDeliveryState(conversationId, id, DeliveryState.failed)
+        publishOutboxCount()
         return count
     }
 
@@ -3532,6 +3579,7 @@ class ApiBackendService(
                 .map { it.tempId }
         }
         for (id in releasedIds) setLocalDeliveryState(conversationId, id, DeliveryState.sending)
+        publishOutboxCount()
     }
 
     /** True while the conversation has REST sends pending or in flight: every
@@ -3584,6 +3632,7 @@ class ApiBackendService(
             }
             guarded = true
         }
+        if (guarded && enqueued) publishOutboxCount()
         return guarded && enqueued
     }
 
@@ -3595,6 +3644,7 @@ class ApiBackendService(
                 throw java.io.IOException("The server may have committed this message, but local confirmation could not be saved. Its original retry key was retained.")
             }
         }
+        publishOutboxCount()
     }
 
     /** True while [tempId] is still waiting in the outbox. */

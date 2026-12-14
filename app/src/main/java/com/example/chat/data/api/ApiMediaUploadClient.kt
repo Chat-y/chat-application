@@ -218,9 +218,8 @@ class ApiMediaUploadClient(
     private fun decodeResponse(response: Response): Map<String, Any> {
         val root = runCatching { org.json.JSONObject(response.body) }.getOrNull()
         if (response.statusCode !in 200..299) {
-            val detail = root?.let { json ->
-                json.optString("detail").takeIf { it.isNotBlank() }
-                    ?: json.optString("message").takeIf { it.isNotBlank() }
+            val detail = ApiErrorDetail.readable(response.body) ?: root?.let { json ->
+                json.optString("message").takeIf { it.isNotBlank() }
                     ?: json.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
                     ?: json.optString("error").takeIf { it.isNotBlank() }
             }

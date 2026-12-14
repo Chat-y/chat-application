@@ -1193,6 +1193,14 @@ object ServiceLocator {
     }
 
     val conversationsRepository: ConversationsRepository by lazy {
+        // The banner counts both queues: the secure-plane pending store, which is dormant
+        // while EXPERIMENTAL_MLS_CHAT_ROUTING is off, and the REST outbox, which is the live
+        // path. Before this the count read only the secure store, so it said zero while
+        // messages sat on the clock.
+        var secureQueuedCount = 0
+        var restQueuedCount = 0
+        val publishQueuedCount = { connectionHealth.updateQueuedCount(secureQueuedCount + restQueuedCount) }
+        apiBackend.onOutboxQueuedCountChanged = { count -> restQueuedCount = count; publishQueuedCount() }
         ConversationsRepository(
             secureRpc = mlsRpcClient,
             // Central routing: routeTextSend sends flagged chats over the MLS
@@ -1251,7 +1259,7 @@ object ServiceLocator {
             mls = { mls },
             currentUserId = currentUserId,
             pendingStore = pendingSends,
-            onQueuedCountChanged = { count -> connectionHealth.updateQueuedCount(count) },
+            onQueuedCountChanged = { count -> secureQueuedCount = count; publishQueuedCount() },
             onSecureSendHeld = { heldSendRevision.value += 1 },
             onPendingEnqueued = { appScope.launch { outgoingQueue.processQueue() } },
             snapshotCache = snapshotCache,

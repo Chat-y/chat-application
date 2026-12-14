@@ -278,9 +278,9 @@ class ApiChatClient(
                 // Prior: code <= 0 || code == 401 || code == 408 || code == 429 || code >= 500 -> Offline
                 code == 401 -> SendResult.Unauthorized
                 code <= 0 || code == 408 || code == 429 || code >= 500 -> SendResult.Offline
-                else -> SendResult.Rejected(code, try {
-                    JSONObject(response.second).optString("detail").ifEmpty { null }
-                } catch (_: Exception) { null })
+                // The server's detail can be a string, a coded object or a validation
+                // array; reading it as a string put raw JSON in the snackbar.
+                else -> SendResult.Rejected(code, ApiErrorDetail.readable(response.second))
             }
         } catch (_: Exception) {
             SendResult.Offline
