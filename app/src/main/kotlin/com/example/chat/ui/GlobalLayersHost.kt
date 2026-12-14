@@ -56,9 +56,26 @@ fun GlobalTypographyScale(content: @Composable () -> Unit) {
             androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(file))
         }.getOrNull()
     }
-    val typography = ChatyTypography.apply(MaterialTheme.typography, appearance.typographyStyle, fontPrefs.fontStyle, customFamily)
+    // One resolution, two readers: the Material slots below and the kit's text primitive, so the
+    // chosen family, weight, italic and letter-spacing delta cannot disagree between them.
+    val resolvedTypography = remember(appearance.typographyStyle, fontPrefs.fontStyle, customFamily) {
+        ChatyTypography.resolve(appearance.typographyStyle, fontPrefs.fontStyle, customFamily)
+    }
+    val typography = ChatyTypography.apply(MaterialTheme.typography, resolvedTypography)
+    val kitTextAppearance = remember(resolvedTypography) {
+        com.example.chat.ui.kit.ChatyTextAppearance(
+            family = resolvedTypography.family,
+            weight = resolvedTypography.spec.weight?.let { androidx.compose.ui.text.font.FontWeight(it) },
+            italic = resolvedTypography.spec.italic,
+            letterSpacingDelta = resolvedTypography.spec.letterSpacingDelta.toFloat(),
+        )
+    }
     MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = typography, shapes = MaterialTheme.shapes) {
-        ChatyTextScaleProvider(appearance.textScale, content)
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.chat.ui.kit.LocalChatyTextAppearance provides kitTextAppearance,
+        ) {
+            ChatyTextScaleProvider(appearance.textScale, content)
+        }
     }
 }
 

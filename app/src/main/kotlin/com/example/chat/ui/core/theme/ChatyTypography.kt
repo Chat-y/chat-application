@@ -89,9 +89,28 @@ object ChatyTypography {
         )
     }
 
-    fun apply(base: Typography, preset: String, universalPreset: String?, customFamily: FontFamily? = null): Typography {
+    /**
+     * The appearance values a typography build produces, so one resolution can feed both the
+     * Material slots and the kit's text primitive.
+     *
+     * The spec is the source of truth for the family name, the weight, the italic flag and the
+     * letter-spacing delta; [apply] writes them into the fifteen Material slots, and the kit reads
+     * the same [ChatyResolvedTypography] through a CompositionLocal. One definition, two readers.
+     */
+    data class ChatyResolvedTypography(val spec: ChatyTypographySpec, val family: FontFamily?)
+
+    /** Resolves the appearance typography once. */
+    fun resolve(preset: String, universalPreset: String?, customFamily: FontFamily? = null): ChatyResolvedTypography {
         val spec = ChatyTypographySpec.resolve(preset, universalPreset)
-        val fam = customFamily ?: familyFor(spec.family)
+        return ChatyResolvedTypography(spec, customFamily ?: familyFor(spec.family))
+    }
+
+    fun apply(base: Typography, preset: String, universalPreset: String?, customFamily: FontFamily? = null): Typography =
+        apply(base, resolve(preset, universalPreset, customFamily))
+
+    fun apply(base: Typography, resolved: ChatyResolvedTypography): Typography {
+        val spec = resolved.spec
+        val fam = resolved.family
         val d = spec.letterSpacingDelta
         var t = Typography(
             displayLarge = base.displayLarge.styled(fam, d, spec.weight, spec.italic), displayMedium = base.displayMedium.styled(fam, d, spec.weight, spec.italic),
