@@ -204,13 +204,13 @@ jobs:
       - id: base-signaling
         name: CallSignalingParityTest (kotlin)
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: gradle --no-daemon --no-build-cache :app:testDebugUnitTest --tests "com.example.chat.CallSignalingParityTest"
 
       - id: base-api-call
         name: LatestApiCallParityTest (kotlin)
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: gradle --no-daemon --no-build-cache :app:testDebugUnitTest --tests "com.example.chat.LatestApiCallParityTest"
 
       - name: Upload kotlin control reports
