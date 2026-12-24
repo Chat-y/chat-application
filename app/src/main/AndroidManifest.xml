@@ -74,6 +74,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.Chaty.Launch"
             android:exported="true"
             android:launchMode="singleTop"
             android:supportsPictureInPicture="true"

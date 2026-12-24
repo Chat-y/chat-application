@@ -40,26 +40,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.chat.ui.settings.SettingsScreenDestination
-import com.example.chat.ui.settings.SettingsSearchEntry
 import com.example.chat.ui.theme.LocalAppColors
 
-/** Compose port of settings_search_delegate.dart (api branch anchor 3bee780).
- *  SearchDelegate has no direct Compose equivalent, so this is a full-screen
- *  search page with the same behavior: back closes the search, a trailing
- *  clear empties the query, results and suggestions are the same filtered
- *  list, an empty query shows every entry, and tapping a row closes the
- *  search and navigates ([onSelect] receives the tapped entry).
- *
- *  Two Dart consumers exist, so the screen is generic over the entry shape:
- *  - settings_screen.dart feeds its own 18-entry index (no keywords); use the
- *    [SettingsSearchEntry] overload below (drop32 contract, consumed
- *    directly - no duplicate type or index here).
- *  - settings_root_screen.dart builds its index from
- *    SettingsRegistry.allSettings (real searchKeywords, canonicalRoute); that
- *    caller uses this generic overload with its own entry type, passing
- *    keywords = { it.searchKeywords } and resolving canonicalRoute in
- *    onSelect. */
+/** Settings search. An empty query lists everything; back closes it; tapping a row hands the entry to [onSelect]. */
 @Composable
 fun <T> SettingsSearchScreen(
     allSettings: List<T>,
@@ -223,33 +206,3 @@ fun <T> SettingsSearchScreen(
         }
     }
 }
-
-// SET-DUP-HIERARCHY: this legacy overload consumes the dead SettingsScreen.kt hierarchy
-// (SettingsSearchEntry / SettingsScreenDestination). Zero call sites as of c639bc4e; the live caller
-// (AppRoot) uses the generic overload with SettingsRegistry.allSettings. Removal pending owner sign-off.
-/** Convenience overload for the root Settings worker's drop32 contract:
- *  consumes [SettingsSearchEntry] directly; [onSelect] receives the entry's
- *  [SettingsScreenDestination] (same value space as
- *  SettingsScreen.onNavigate). The Dart settings_screen index never sets
- *  keywords (all 18 entries use the default []), so the keywords leg is
- *  empty here. */
-@Composable
-fun SettingsSearchScreen(
-    allSettings: List<SettingsSearchEntry>,
-    onSelect: (SettingsScreenDestination) -> Unit,
-    onBack: () -> Unit,
-    initialQuery: String = "",
-) = SettingsSearchScreen(
-    allSettings = allSettings,
-    title = { it.title },
-    category = { it.category },
-    description = { it.description },
-    keywords = { it.keywords },
-    icon = { it.icon },
-    onSelect = { onSelect(it.destination) },
-    onBack = onBack,
-    initialQuery = initialQuery,
-)
-
-// Complete original-line retention for review (inactive).
-                    //                     androidx.compose.material3.TextButton(onClick = { query = "" }) { Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.settings_search_clear_search), color = colors.primary) } // was: "Clear search"

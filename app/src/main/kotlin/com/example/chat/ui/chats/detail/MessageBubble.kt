@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.chat.ui.kit.specOrSnap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -171,6 +174,7 @@ private fun bubbleMaxWidth(theme: ThemeConfig): androidx.compose.ui.unit.Dp {
  *  current model/theme surface. Flutter-plugin-dependent renderers keep the
  *  Dart layout and state machine but delegate playback/loading to injected
  *  slots (remoteImage, onMediaTap, onVoicePlay). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChatMessageBubble(
     message: ChatMessage,
@@ -229,6 +233,8 @@ fun ChatMessageBubble(
     onTaskToggle: (() -> Unit)? = null,
     onTaskMenu: ((Rect) -> Unit)? = null,
     currentUserId: String? = null,
+    /** Opens the quoted message's context. Null leaves the quote part of the bubble tap. */
+    onQuoteTap: (() -> Unit)? = null,
 ) {
     val longPressNow by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val longPressRectNow by androidx.compose.runtime.rememberUpdatedState(onLongPressWithRect)
@@ -254,7 +260,7 @@ fun ChatMessageBubble(
     } else {
         val incoming = colorOverrides?.leftBubbleColor ?: theme.incomingBubbleColor
         // Keep the selected hue, but make white-on-white presets visibly filled.
-        if (Color(incoming).luminance() > 0.97f && Color(theme.surfaceColor).luminance() > 0.97f)
+        if (Color(incoming).luminance() > 0.97f && Color(theme.backgroundColor).luminance() > 0.97f)
             androidx.compose.ui.graphics.lerp(Color(incoming), Color(theme.secondaryTextColor), 0.08f).toArgb().toLong() and 0xFFFFFFFFL
         else incoming
     }
@@ -507,6 +513,7 @@ fun ChatMessageBubble(
                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
             ) {
                 val geometry = BubbleStyleRegistry.getGeometry(theme.bubbleStyle)
+                val form = com.example.chat.ui.theme.LocalChatyForm.current
                 Column(
                     Modifier
                         .widthIn(max = bubbleMaxWidth(theme))
@@ -520,6 +527,24 @@ fun ChatMessageBubble(
                             if (isVisualMedia) {
                                 drawRoundRect(Color(bubbleBg), cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
                                 drawRoundRect(Color(theme.dividerColor).copy(alpha = 0.45f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+                            } else if (theme.bubbleStyle == com.example.chat.core.theme.BubbleStyleId.stock &&
+                                form.id != com.example.chat.ui.theme.ChatyFormId.Classic) {
+                                // Stock bubbles take the theme's form. A named bubble style is always drawn as chosen.
+                                val outer = minOf(form.bubbleOuter.toPx(), size.height / 2f)
+                                val joined = minOf(form.bubbleInner.toPx(), outer)
+                                val tail = minOf(form.bubbleTail.toPx(), outer)
+                                val top = if (senderCluster == SenderClusterPosition.MIDDLE || senderCluster == SenderClusterPosition.LAST) joined else outer
+                                val bottom = if (senderCluster == SenderClusterPosition.MIDDLE || senderCluster == SenderClusterPosition.FIRST) joined else tail
+                                fun c(r: Float) = androidx.compose.ui.geometry.CornerRadius(r)
+                                val path = androidx.compose.ui.graphics.Path().apply {
+                                    addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                                        androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                        topLeft = c(if (isMe) outer else top), topRight = c(if (isMe) top else outer),
+                                        bottomRight = c(if (isMe) bottom else outer), bottomLeft = c(if (isMe) outer else bottom)))
+                                }
+                                drawPath(path, Color(bubbleBg))
+                                if (!isMe) drawPath(path, Color(theme.dividerColor).copy(alpha = 0.14f),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = density))
                             } else if (theme.bubbleStyle == com.example.chat.core.theme.BubbleStyleId.stock &&
                                 message.type == MessageType.text && conversationClassicGroupedShape(senderCluster, colorOverrides?.classicTailLastOnly == true)) {
                                 // Previous/default condition: senderCluster != SenderClusterPosition.SINGLE.
@@ -618,6 +643,17 @@ fun ChatMessageBubble(
                         Column(
                             Modifier
                                 .padding(bottom = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .then(if (onQuoteTap == null) Modifier else Modifier.combinedClickable(
+                                    role = androidx.compose.ui.semantics.Role.Button,
+                                    onClickLabel = "Show replied message",
+                                    onClick = onQuoteTap,
+                                    // The quote must not swallow the bubble's own long press.
+                                    onLongClick = {
+                                        val rect = bubbleRect
+                                        if (longPressRectNow != null && rect != null) longPressRectNow?.invoke(rect) else longPressNow()
+                                    },
+                                ))
                                 .background(
                                     Color(
                                         colorOverrides?.quotedBackgroundColor
@@ -630,7 +666,7 @@ fun ChatMessageBubble(
                                     drawRect(
                                         color = Color(
                                             colorOverrides?.quotedDividerColor
-                                                ?: (if (isMe) 0xB3FFFFFFL else theme.accentColor),
+                                                ?: (if (isMe) argbWithAlpha(textColor, 0.7) else theme.accentColor),
                                         ),
                                         size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height),
                                     )
@@ -642,9 +678,10 @@ fun ChatMessageBubble(
                                 message.replyToSenderName ?: "Reply",
                                 color = Color(
                                     colorOverrides?.quotedNameColor
-                                        ?: (if (isMe) 0xFFFFFFFFL else theme.accentColor),
+                                        ?: (if (isMe) textColor else theme.accentColor),
                                 ),
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
@@ -653,8 +690,9 @@ fun ChatMessageBubble(
                                     colorOverrides?.quotedMessageColor
                                         ?: argbWithAlpha(textColor, 0.8),
                                 ),
-                                fontSize = 11.sp,
-                                maxLines = 1,
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -867,7 +905,9 @@ fun ChatMessageBubble(
                                         fontSize = (messageTextSize * theme.fontScale * com.example.chat.ui.kit.LocalChatFontScale.current).sp,
                                         lineHeight = (messageTextSize * theme.fontScale * com.example.chat.ui.kit.LocalChatFontScale.current * 1.35).sp,
                                     )
-                                    if (linkSpans.isEmpty()) {
+                                    val mentionHandles = LocalMentionHandles.current
+                                    val mentionSpans = remember(message.text, mentionHandles) { MentionPolicy.spans(message.text, mentionHandles) }
+                                    if (linkSpans.isEmpty() && mentionSpans.isEmpty()) {
                                         BasicText(
                                             text = message.text,
                                             style = bodyStyle,
@@ -875,9 +915,12 @@ fun ChatMessageBubble(
                                         )
                                     } else {
                                         // Previous annotation key: remember(message.text, theme.accentColor)
-                                        val linkedText = remember(message.text, resolvedLinkColor) {
+                                        val linkedText = remember(message.text, resolvedLinkColor, mentionSpans) {
                                             buildAnnotatedString {
                                                 append(message.text)
+                                                mentionSpans.forEach { range ->
+                                                    addStyle(SpanStyle(color = Color(resolvedLinkColor), fontWeight = FontWeight.W700), range.first, range.last + 1)
+                                                }
                                                 linkSpans.forEach { span ->
                                                     addLink(
                                                         LinkAnnotation.Url(
@@ -2026,13 +2069,16 @@ private fun SwipeToReplyContainer(
     var dragOffset by remember { mutableStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     val resistedOffset = SwipeReplyMotionPolicy.offset(dragOffset, thresholdPx, maxDragPx)
-    val animatedOffset by animateFloatAsState(
+    val animatedOffset = animateFloatAsState(
         targetValue = resistedOffset,
-        animationSpec = if (dragging || reduceMotion) androidx.compose.animation.core.snap()
-            else androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f),
+        animationSpec = com.example.chat.ui.kit.ChatySprings.swipeReturn.specOrSnap(dragging || reduceMotion),
         label = "swipeReply",
     )
-    val progress = (animatedOffset / thresholdPx).coerceIn(0f, 1f)
+    // Placement and layers read the offset; composition only learns when the cue appears and arms.
+    val cueVisible by remember(thresholdPx) { androidx.compose.runtime.derivedStateOf { animatedOffset.value > thresholdPx * 0.05f } }
+    val armed = dragging && dragOffset >= thresholdPx
+    val cuePop = animateFloatAsState(if (armed) 1.12f else 1f,
+        com.example.chat.ui.kit.ChatySprings.reaction.specOrSnap(reduceMotion), label = "swipeReplyCue")
 
     Box(
         Modifier.pointerInput(thresholdPx, maxDragPx, view) {
@@ -2058,23 +2104,30 @@ private fun SwipeToReplyContainer(
             )
         },
     ) {
-        if (progress > 0.05f) {
+        if (cueVisible) {
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .offset { androidx.compose.ui.unit.IntOffset((animatedOffset * 0.45f - with(density) { 24.dp.toPx() }).toInt(), 0) }
+                    .offset { androidx.compose.ui.unit.IntOffset((animatedOffset.value * 0.45f - with(density) { 24.dp.toPx() }).toInt(), 0) }
                     .size(32.dp)
-                    .background(surfaceColor.copy(alpha = progress), CircleShape),
+                    .graphicsLayer {
+                        val progress = (animatedOffset.value / thresholdPx).coerceIn(0f, 1f)
+                        val s = (0.6f + 0.4f * progress) * cuePop.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = progress
+                    }
+                    .background(surfaceColor, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.reply,
                     semanticLabel = "Reply",
-                    color = accentColor.copy(alpha = progress),
+                    color = accentColor,
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(animatedOffset.toInt(), 0) }) {
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(animatedOffset.value.toInt(), 0) }) {
             content()
         }
     }

@@ -70,6 +70,8 @@ object ServiceLocator {
      *  Called once from ChatyApplication.onCreate. */
     fun init(context: Context) {
         appContext = context.applicationContext
+        com.example.chat.ui.settings.developer.OfflineModeSwitch.restore(context)
+        com.example.chat.ui.settings.developer.DeveloperMode.load(context)
         // Finish crash recovery before UI/staging can be admitted. Never race live files.
         try { sweepSecureAttachmentPartials() }
         catch (_: Exception) {
@@ -629,7 +631,7 @@ object ServiceLocator {
             scope = appScope,
             resolver = attachmentResolver,
             downloader = com.example.chat.data.media.ResumableMediaDownloader(
-                client = okhttp3.OkHttpClient(),
+                client = com.example.chat.data.api.ChatyOkHttp.shared,
                 maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
             ),
             partsRoot = java.io.File(requireContext().noBackupFilesDir, "chaty_dl_parts"),

@@ -1,32 +1,18 @@
 package com.example.chat.ui.auth
 
 import com.example.chat.ui.core.components.auth.OtpCodeCells
+import com.example.chat.ui.core.components.auth.ChatyAuthLink
 import com.example.chat.ui.core.components.auth.ChatyUiTokens
+import com.example.chat.ui.icons.ChatyIconId
+import androidx.compose.foundation.layout.FlowRow
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,28 +25,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.chat.core.theme.ThemeConfig
-import com.example.chat.core.theme.argbWithAlpha
-import com.example.chat.ui.theme.LocalAppColors
 import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.example.chat.ui.kit.ChatyAdaptiveLogic
 
 /** Email OTP entry, reached after registration (VerifyEmail) or after the
  *  forgot-password request (ResetPassword). Layout follows the approved
@@ -111,6 +79,8 @@ fun OtpVerificationScreen(
     com.example.chat.ui.kit.ProtectSensitiveWindow() // A1-14: enabled (FLAG_SECURE lease while this screen is shown)
     val clipboardForCode = androidx.compose.ui.platform.LocalClipboardManager.current
     val feedbackView = androidx.compose.ui.platform.LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var mailAppMissing by remember { mutableStateOf(false) }
     var submittedCode by remember { mutableStateOf<String?>(null) }
     var explicitlyPastedText by remember { mutableStateOf<String?>(null) }
 
@@ -194,128 +164,62 @@ fun OtpVerificationScreen(
     }
 
     val guardedBack = com.example.chat.ui.core.components.auth.rememberAuthBackAction(code.isNotEmpty(), onBack)
-    com.example.chat.ui.core.components.auth.ChatyAuthScreen(theme) {
-        com.example.chat.ui.core.components.auth.AuthOfflineNotice(online,theme)
-                    AuthBackButton(onClick = guardedBack)
-                    AuthIllustration(type = "otp", theme = theme, height = 190)
-                    Spacer(Modifier.height(ChatyUiTokens.space16))
+    AuthScreenFrame(
+        theme,
+        title = when (purpose) { OtpPurpose.VerifyEmail -> authCopy("Verify Your Email"); OtpPurpose.SignIn -> authCopy("Sign in with email code"); OtpPurpose.ResetPassword -> authCopy("Enter Reset Code") },
+        subtitle = authFormat("Code sent to %1\$s.", OtpVerificationLogic.maskEmail(email)),
+        onBack = guardedBack, showLegal = false,
+    ) {
+        AuthOfflineNotice(online, theme)
+        resendMessage?.let { AuthNotice(authCopy(it), theme, AuthNoticeTone.Neutral, icon = ChatyIconId.mail) }
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        OtpCodeCells(
+            code = code,
+            onCodeChange = {
+                val next = OtpVerificationLogic.sanitizeCode(it)
+                if (next.length == code.length + 1) com.example.chat.ui.kit.ChatyHapticsPort.selection(feedbackView)
+                code = next
+                errorMessage = null
+            },
+            theme = theme,
+        )
+        AuthErrorNotice(errorMessage, theme, email)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            ChatyAuthLink(authCopy("Paste email code"), theme, {
+                clipboardForCode.getText()?.text?.let {
+                    explicitlyPastedText = it
+                    code = OtpVerificationLogic.sanitizeCode(it)
+                    errorMessage = null
+                }
+            }, enabled = !isLoading)
+            ChatyAuthLink(authCopy("Open mail app"), theme, {
+                mailAppMissing = runCatching {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_APP_EMAIL))
+                }.isFailure
+            }, enabled = !isLoading)
+        }
+        if (mailAppMissing) AuthNotice(authCopy("No mail app is available. Open your email in your usual app or browser."), theme, AuthNoticeTone.Neutral)
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthPrimaryButton(
+            text = when (purpose) { OtpPurpose.VerifyEmail -> authCopy("Verify and continue"); OtpPurpose.SignIn -> authCopy("Verify and sign in"); OtpPurpose.ResetPassword -> authCopy("Continue") },
+            theme = theme, onClick = { handleContinue() }, isLoading = isLoading, capsule = true, enabled = completeCode,
+        )
+        Column(Modifier.fillMaxWidth().padding(ChatyUiTokens.touchGap / 2), horizontalAlignment = Alignment.CenterHorizontally) {
+            FlowRow(horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = { handleResend() }, enabled = resendAllowed && !isLoading && resendIn <= 0,
+                    modifier = Modifier.heightIn(min = AuthCapsuleTokens.tapTarget)) {
                     Text(
-                        when (purpose) { OtpPurpose.VerifyEmail -> authCopy("Verify Your Email"); OtpPurpose.SignIn -> authCopy("Sign in with email code"); OtpPurpose.ResetPassword -> authCopy("Enter Reset Code") },
-                        modifier = Modifier.semantics { heading() },
-                        color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor),
-                        fontSize = ChatyUiTokens.text26,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp,
+                        if (resendIn > 0) authFormat("Resend code in %1\$ds", resendIn) else authCopy("Resend code"),
+                        color = authReadable(theme, if (resendIn > 0 || !resendAllowed) theme.secondaryTextColor else theme.accentColor),
+                        fontWeight = FontWeight.SemiBold, fontSize = ChatyUiTokens.text13_5,
                     )
-                    Spacer(Modifier.height(ChatyUiTokens.space8))
-                    Text(
-                        authFormat("Code sent to %1\$s.",OtpVerificationLogic.maskEmail(email)),
-                        color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                        fontSize = ChatyUiTokens.text14,
-                        lineHeight = ChatyUiTokens.text19_6,
-                    )
-                    Spacer(Modifier.height(ChatyUiTokens.space24))
-                    com.example.chat.ui.core.components.auth.CheckEmailActions(theme, guardedBack, !isLoading)
-                    OtpCodeCells(
-                        code = code,
-                        onCodeChange = {
-                            val next = OtpVerificationLogic.sanitizeCode(it)
-                            if (next.length == code.length + 1) com.example.chat.ui.kit.ChatyHapticsPort.selection(feedbackView)
-                            code = next
-                            errorMessage = null
-                        },
-                        theme = theme,
-                    )
-                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                    com.example.chat.ui.core.components.auth.ChatyInlineAction(authCopy("Paste email code"), theme, {
-                        clipboard.getText()?.text?.let {
-                            explicitlyPastedText = it
-                            code = OtpVerificationLogic.sanitizeCode(it)
-                            errorMessage = null
-                        }
-                    }, enabled = !isLoading)
-                    errorMessage?.let {
-                        Spacer(Modifier.height(ChatyUiTokens.touchGap))
-                        Text(
-                            it,
-                            color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor),
-                            fontSize = ChatyUiTokens.text13_5,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                    resendMessage?.let {
-                        Spacer(Modifier.height(ChatyUiTokens.touchGap))
-                        Text(
-                            it,
-                            color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                            fontSize = ChatyUiTokens.text13_5,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    Spacer(Modifier.height(ChatyUiTokens.space24))
-                    AuthPrimaryButton(
-                        text = when (purpose) { OtpPurpose.VerifyEmail -> authCopy("Verify and continue"); OtpPurpose.SignIn -> authCopy("Verify and sign in"); OtpPurpose.ResetPassword -> authCopy("Continue") },
-                        theme = theme,
-                        onClick = { handleContinue() },
-                        isLoading = isLoading,
-                        capsule = true,
-                    )
-                    Spacer(Modifier.height(ChatyUiTokens.space8))
-                    androidx.compose.foundation.layout.FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        TextButton(
-                            onClick = { handleResend() },
-                            enabled = resendAllowed && !isLoading && resendIn <= 0,
-                            modifier = Modifier.padding(ChatyUiTokens.touchGap / 2).heightIn(min = AuthCapsuleTokens.tapTarget),
-                        ) {
-                            Text(
-                                if (resendIn > 0) authFormat("Resend code in %1\$ds",resendIn) else authCopy("Resend code"),
-                                color = Color(
-                                    if (resendIn > 0) theme.secondaryTextColor else theme.accentColor,
-                                ),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = ChatyUiTokens.text13_5,
-                            )
-                        }
-                        Text(
-                            "•",
-                            color = Color(argbWithAlpha(theme.secondaryTextColor, 0.6)),
-                            fontSize = ChatyUiTokens.text13_5,
-                        )
-                        TextButton(
-                            onClick = guardedBack,
-                            enabled = !isLoading,
-                            modifier = Modifier.padding(ChatyUiTokens.touchGap / 2).heightIn(min = AuthCapsuleTokens.tapTarget),
-                        ) {
-                            Text(
-                                authCopy("Change email"),
-                                color = com.example.chat.ui.auth.authReadable(theme, theme.accentColor),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = ChatyUiTokens.text13_5,
-                            )
-                        }
-                    }
-                    if (onSkip != null && purpose == OtpPurpose.VerifyEmail) {
-                        TextButton(
-                            onClick = onSkip,
-                            modifier = Modifier.padding(ChatyUiTokens.touchGap / 2).fillMaxWidth().heightIn(min = AuthCapsuleTokens.tapTarget),
-                        ) {
-                            Text(
-                                authCopy("Skip for now"),
-                                color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                                fontSize = ChatyUiTokens.text13_5,
-                            )
-                        }
-                    }
+                }
+                ChatyAuthLink(authCopy("Change email"), theme, guardedBack, !isLoading)
+            }
+            if (onSkip != null && purpose == OtpPurpose.VerifyEmail)
+                TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = AuthCapsuleTokens.tapTarget)) {
+                    Text(authCopy("Skip for now"), color = authReadable(theme, theme.secondaryTextColor), fontSize = ChatyUiTokens.text13_5)
+                }
+        }
     }
 }
-
-/** The approved preview 7 code entry: CODE_LENGTH cells with dash
- *  placeholders over a single transparent input, so typing, paste, autofill
- *  and the numeric keyboard all behave like one field while the cells give
- *  the per-digit readout. Cells are decorative for accessibility; the hidden
- *  field carries the label and the entered-count state. Cell tint animation
- *  honors reduced motion. */

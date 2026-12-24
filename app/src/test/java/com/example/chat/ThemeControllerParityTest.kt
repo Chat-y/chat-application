@@ -39,7 +39,7 @@ class ThemeControllerParityTest {
 
     @Test
     fun presetsRegistryMatchesDartOrderAndFallback() {
-        assertEquals(23, ThemePresets.all.size)
+        assertEquals(25, ThemePresets.all.size)
         assertEquals("whatsapp_ios_light", ThemePresets.all[0].id)
         assertEquals("whatsapp_ios_dark", ThemePresets.all[1].id)
         assertEquals("violet_night", ThemePresets.all[22].id)

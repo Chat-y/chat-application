@@ -46,7 +46,7 @@ internal fun ConversationPerChatColorControls(preferences: ChatyPreferencesContr
     }
     fun write(key:String,color:Long?)=update { old -> when(key) { "header" -> old.copy(header=color);"link" -> old.copy(link=color);else -> old.copy(name=color) } }
     com.example.chat.ui.kit.GbCardContainer(headerText=strings.getString(com.example.chat.R.string.conv_proposal_per_chat_colors)) {
-        androidx.compose.material3.Text(strings.getString(com.example.chat.R.string.conv_proposal_per_chat_colors_scope))
+        com.example.chat.ui.settings.ChatySettingsNote(strings.getString(com.example.chat.R.string.conv_proposal_per_chat_colors_scope))
         com.example.chat.ui.kit.GbSettingRow(title=strings.getString(com.example.chat.R.string.conv_proposal_per_chat_enable),
             switchValue=stored.enabled,onSwitchChanged={ chosen -> if (!chosen) picker=null;update { it.copy(enabled=chosen) } })
         if (stored.enabled) {

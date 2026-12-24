@@ -5,50 +5,28 @@ import com.example.chat.ui.core.components.auth.ChatyUiTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.DomainAdd
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.chat.core.auth.friendlyLoginError
 import com.example.chat.data.api.ApiSessionStorageException
 import com.example.chat.core.theme.ThemeConfig
@@ -56,7 +34,6 @@ import com.example.chat.core.theme.argbWithAlpha
 import com.example.chat.core.validators.ChatyValidators
 import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.launch
-import com.example.chat.ui.kit.ChatyAdaptiveLogic
 
 /** Label for the secure-storage-failure support action. A share chooser is
  *  not customer care, so this is "Share error report" until a verified support
@@ -169,11 +146,7 @@ fun LoginScreen(
         passwordError = AuthInputPolicy.legacyPasswordError(password)?.let(authCopy)
         workspaceError =
             if (useOrganization && workspace.trim().isEmpty()) authCopy("Please enter your Workspace ID") else null
-        if (identifierError != null || passwordError != null || isLoading) return
-        if (useOrganization && workspace.trim().isEmpty()) {
-            errorMessage = authCopy("Please enter your Workspace / Organization ID.")
-            return
-        }
+        if (identifierError != null || passwordError != null || workspaceError != null || isLoading) return
 
         isLoading = true
         errorMessage = null
@@ -222,84 +195,65 @@ fun LoginScreen(
         }
     }
     val guardedBack = com.example.chat.ui.core.components.auth.rememberAuthBackAction(active && (identifier.isNotBlank() || password.isNotEmpty() || workspace.isNotBlank()), onBack)
-    com.example.chat.ui.core.components.auth.ChatyAuthScreen(theme) {
-                com.example.chat.ui.core.components.auth.ChatyBackButton(guardedBack, theme)
-                com.example.chat.ui.core.components.auth.AuthOfflineNotice(online, theme)
-                com.example.chat.ui.core.components.auth.AuthLookupProgress(checkingWorkspace, theme)
-                workspaceName?.let { Text(authCopy(it), color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor), fontWeight = FontWeight.SemiBold) }
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-                com.example.chat.ui.core.components.auth.ChatyAuthReferenceHeading(
-                    authCopy("Welcome back"), authCopy("back"),
-                    authCopy("Sign in to Chaty to continue your conversations"), theme, logo = true)
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-
-                AuthCapsuleModeSelector(
-                    theme = theme,
-                    useOrganization = useOrganization,
-                    onSelect = { tenantSelectionInitialized = true; useOrganization = it; modePrefs.edit().putBoolean("organization", it).apply(); errorMessage = null },
-                )
-                // Prior: AuthPrimaryButton(text = authCopy("Send code"), isLoading = loading, capsule = true, theme = theme, onClick = {
-                    // Prior: error = ChatyValidators.validateEmail(email)
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-
-                if (useOrganization) {
-                    Text(authCopy("Use the Workspace ID shared by your organization. It keeps your account in the right workspace."), color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor))
-                    AuthTextField(
-                        label = authCopy("Workspace ID"),
-                        hintText = authCopy("e.g. acme-corp"),
-                        capsule = true,
-                        theme = theme,
-                        value = workspace,
-                        onValueChange = { tenantSelectionInitialized = true; workspace = it; workspaceError = null; errorMessage = null },
-                        error = workspaceError,
-                        prefixIcon = {
-                            AuthRoleIcon("workspace", theme)
-                        },
-                    )
-                    AuthWorkspaceSuggestions(workspace,theme) {tenantSelectionInitialized=true;workspace=it;workspaceError=null;errorMessage=null}
-                    Spacer(Modifier.height(ChatyUiTokens.space16))
-                }
-
-                AuthTextField(
-                    autofillTypes = listOf("Username", "EmailAddress"),
-                    label = authCopy("Email or username"),
-                    hintText = authCopy("Email or @username"),
-                    capsule = true,
-                    prefixIcon = { AuthRoleIcon("mail", theme) },
-                    theme = theme,
-                    value = identifier,
-                    onValueChange = { identifier = it; identifierError = null; errorMessage = null },
-                    keyboardType = KeyboardType.Email,
-                    error = identifierError,
-                )
-                if (identifier.contains('@')) com.example.chat.ui.core.components.auth.EmailSuggestion(identifier, !isLoading, theme) { identifier = it; identifierError = null }
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                    onDone = { if (!isLoading) handleLogin() },
-                    autofillTypes = listOf("Password"),
-                    keyboardType = KeyboardType.Password,
-                    label = authCopy("Password"),
-                    hintText = authCopy("Enter password"),
-                    capsule = true,
-                    prefixIcon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.lock, size = ChatyUiTokens.space20, color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor)) },
-                    theme = theme,
-                    value = password,
-                    onValueChange = { password = it; passwordError = null; errorMessage = null },
-                    obscureText = obscurePassword,
-                    error = passwordError,
-                    suffixIcon = {
-                        IconButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { obscurePassword = !obscurePassword }) {
-                            AuthRoleIcon(if (obscurePassword) "eyeOff" else "eye", theme,
-                                if (obscurePassword) authCopy("Show password") else authCopy("Hide password"))
+    AuthScreenFrame(theme, title = authCopy("Welcome back"), subtitle = authCopy("Sign in to Chaty."), onBack = guardedBack) {
+        AuthOfflineNotice(online, theme)
+        AuthAccountTypeSelector(useOrganization, onSelect = {
+            tenantSelectionInitialized = true; useOrganization = it
+            modePrefs.edit().putBoolean("organization", it).apply(); errorMessage = null
+        })
+        Spacer(Modifier.height(ChatyUiTokens.space16))
+        if (useOrganization) {
+            AuthTextField(
+                label = authCopy("Workspace ID"), hintText = authCopy("e.g. acme-corp"), capsule = true, theme = theme,
+                value = workspace,
+                onValueChange = { tenantSelectionInitialized = true; workspace = it; workspaceError = null; errorMessage = null },
+                error = workspaceError,
+                supporting = if (checkingWorkspace) authCopy("Checking workspace...") else workspaceName
+                    ?: authCopy("Use the Workspace ID shared by your organization. It keeps your account in the right workspace."),
+                prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.workspace) },
+            )
+            AuthWorkspaceSuggestions(workspace, theme) { tenantSelectionInitialized = true; workspace = it; workspaceError = null; errorMessage = null }
+            Spacer(Modifier.height(ChatyUiTokens.space8))
+        }
+        AuthTextField(
+            autofillTypes = listOf("Username", "EmailAddress"),
+            label = authCopy("Email or username"), hintText = authCopy("Email or @username"), capsule = true, theme = theme,
+            value = identifier,
+            onValueChange = { identifier = it; identifierError = null; errorMessage = null },
+            keyboardType = KeyboardType.Email, error = identifierError,
+            prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.mail) },
+        )
+        if (identifier.contains('@')) com.example.chat.ui.core.components.auth.EmailSuggestion(identifier, !isLoading, theme) { identifier = it; identifierError = null }
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthTextField(
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            onDone = { if (!isLoading) handleLogin() },
+            autofillTypes = listOf("Password"), keyboardType = KeyboardType.Password,
+            label = authCopy("Password"), hintText = authCopy("Enter password"), capsule = true, theme = theme,
+            value = password,
+            onValueChange = { password = it; passwordError = null; errorMessage = null },
+            obscureText = obscurePassword, error = passwordError,
+            prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.lock) },
+            suffixIcon = { AuthPasswordToggle(obscurePassword, authCopy("Show password"), authCopy("Hide password")) { obscurePassword = !obscurePassword } },
+        )
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+            com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Use a saved password"), theme, {
+                if (!isLoading) scope.launch {
+                    when (val saved = credentialSupport.retrieve()) {
+                        is com.example.chat.core.auth.PasswordCredentialStore.RetrieveOutcome.Found -> {
+                            identifier = saved.identifier; password = saved.password; errorMessage = null
                         }
-                    },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-
-                com.example.chat.ui.core.components.auth.AuthValidationSummary(listOf(identifierError, passwordError, workspaceError), theme)
-                com.example.chat.ui.core.components.auth.AuthRetryNotice(retryWait, theme)
-                com.example.chat.ui.core.components.auth.AuthErrorNotice(errorMessage, theme, identifier)
+                        com.example.chat.core.auth.PasswordCredentialStore.RetrieveOutcome.None -> Unit
+                        com.example.chat.core.auth.PasswordCredentialStore.RetrieveOutcome.Unavailable ->
+                            errorMessage = authCopy("Saved passwords are unavailable on this device. You can still sign in below.")
+                    }
+                }
+            }, enabled = !isLoading)
+            com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Forgot Password?"), theme, onForgotPassword)
+        }
+        com.example.chat.ui.core.components.auth.AuthRetryNotice(retryWait, theme)
+        AuthErrorNotice(errorMessage, theme, identifier)
 
                 storageFailure?.let { failure ->
                     // A share chooser is not authCopy("customer care"): this stays
@@ -338,43 +292,11 @@ fun LoginScreen(
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    com.example.chat.ui.core.components.auth.ChatySavedPasswordAction(theme,{
-                    if(!isLoading) scope.launch {
-                        when(val saved=credentialSupport.retrieve()) {
-                            is com.example.chat.core.auth.PasswordCredentialStore.RetrieveOutcome.Found -> {
-                                identifier=saved.identifier;password=saved.password;errorMessage=null
-                            }
-                            com.example.chat.core.auth.PasswordCredentialStore.RetrieveOutcome.None -> Unit
-                            com.example.chat.core.auth.PasswordCredentialStore.RetrieveOutcome.Unavailable -> errorMessage=authCopy("Saved passwords are unavailable on this device. You can still sign in below.")
-                        }
-                    }
-                },enabled=!isLoading)
-                    com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Forgot Password?"), theme, onForgotPassword)
-                }
-                AuthPrimaryButton(enabled = retryWait == 0, text = authCopy("Log In"), theme = theme, onClick = { handleLogin() }, isLoading = isLoading, capsule = true)
-                if (requestEmailCode != null && verifyEmailCode != null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = Color(argbWithAlpha(theme.secondaryTextColor, 0.2)))
-                        com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Use email code instead"), theme, { useEmailCode = true }, !isLoading)
-                        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = Color(argbWithAlpha(theme.secondaryTextColor, 0.2)))
-                    }
-                }
-                Spacer(Modifier.height(ChatyUiTokens.space8))
-                com.example.chat.ui.core.components.auth.ChatyAuthRegistrationLinks(
-                    theme, onRegister, onRegisterOrganization, !isLoading)
-                // Text(
-                // authCopy("New to Chaty? "),
-                // color = com.example.chat.ui.auth.authReadable(theme, theme.accentColor),
-                // fontSize = ChatyUiTokens.text13_5,
-                // )
-                // com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Register"), theme, onRegister, !isLoading)
-                // }
-                // Spacer(Modifier.height(ChatyUiTokens.space16))
-                // androidx.compose.material3.HorizontalDivider(color = Color(argbWithAlpha(theme.secondaryTextColor, 0.2)))
-                // AuthSecondaryButton(authCopy("Register a New Organization"), theme, onRegisterOrganization)
+        AuthPrimaryButton(enabled = retryWait == 0, text = authCopy("Log In"), theme = theme, onClick = { handleLogin() }, isLoading = isLoading, capsule = true)
+        if (requestEmailCode != null && verifyEmailCode != null)
+            AuthSecondaryButton(authCopy("Use email code instead"), theme, { useEmailCode = true }, enabled = !isLoading)
+        Spacer(Modifier.height(ChatyUiTokens.space16))
+        AuthRegisterLinks(theme, onRegister, onRegisterOrganization, !isLoading)
                 // Hidden by owner request. Retain the demo UI source and callback, do not render it.
                 // if (demoLogin != null) {
                 //     AuthTextLink(text = authCopy("Try demo"), theme = theme, enabled = !isLoading, onClick = {
@@ -442,59 +364,20 @@ private fun DemoLoginCard(theme: ThemeConfig, enabled: Boolean, onClick: () -> U
     }
 }
 
+/** The two ways to join, for someone who has no account yet. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RegisterOrgCard(theme: ThemeConfig, onClick: () -> Unit) {
+private fun AuthRegisterLinks(theme: ThemeConfig, onRegister: () -> Unit, onRegisterOrganization: () -> Unit, enabled: Boolean) {
     val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(argbWithAlpha(theme.accentColor, 0.06)), ChatyUiTokens.cardShape)
-            .border(ChatyUiTokens.space1, Color(argbWithAlpha(theme.accentColor, 0.2)), ChatyUiTokens.cardShape)
-            .padding(vertical=ChatyUiTokens.touchGap / 2).clickable(onClick = onClick)
-            .padding(horizontal = ChatyUiTokens.space16, vertical = ChatyUiTokens.space16),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .background(Color(argbWithAlpha(theme.accentColor, 0.15)), ChatyUiTokens.cardShape)
-                .padding(ChatyUiTokens.space8),
-        ) {
-
-//Icon(
-//                Icons.Rounded.DomainAdd,
-//                contentDescription = null,
-//                tint = Color(theme.accentColor),
-//                modifier = Modifier.size(ChatyUiTokens.space20),
-//            )
-            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.organizationAdd, Icons.Rounded.DomainAdd,
-                contentDescription = null,
-                tint = Color(theme.accentColor),
-                modifier = Modifier.size(ChatyUiTokens.space20),
-            )
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+            Text(authCopy("New to Chaty? "), Modifier.align(Alignment.CenterVertically),
+                color = authReadable(theme, theme.secondaryTextColor), fontSize = ChatyUiTokens.text14)
+            com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Register"), theme, onRegister, enabled)
         }
-        Spacer(Modifier.width(ChatyUiTokens.touchGap))
-        Column(Modifier.weight(1f)) {
-            Text(
-                authCopy("Register an Organization"),
-                color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor),
-                fontSize = ChatyUiTokens.text13,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(ChatyUiTokens.space8))
-            Text(
-                authCopy("Set up a custom workspace & team space"),
-                color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                fontSize = ChatyUiTokens.text11_5,
-            )
-        }
-        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight,
-            semanticLabel = null,
-            color = com.example.chat.ui.auth.authReadable(theme, theme.accentColor),
-            modifier = Modifier.size(ChatyUiTokens.space14),
-        )
+        com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Register a New Organization"), theme, onRegisterOrganization, enabled)
     }
 }
-
 
 /** Existing Login route's approved email-code mode. No local success bypass. */
 @Composable
@@ -571,30 +454,22 @@ private fun EmailCodeLoginForm(
         }
         return
     }
-    com.example.chat.ui.core.components.auth.ChatyAuthScreen(theme) {
-                AuthBackButton(onClick = guardedEmailBack)
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    com.example.chat.ui.core.components.auth.ChatyAppAuthIcon()
-                }
-                com.example.chat.ui.core.components.auth.AuthOfflineNotice(codeOnline, theme)
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-                Text(authCopy("Welcome back"), color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor), fontSize = ChatyUiTokens.text28, fontWeight = FontWeight.ExtraBold)
-                Text(authCopy("Sign in with an email code."), color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor))
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-                AuthCapsuleModeSelector(theme, organization) { tenantSelectionInitialized = true; organization = it; error = null }
+    AuthScreenFrame(theme, title = authCopy("Welcome back"), subtitle = authCopy("Sign in with an email code."), onBack = guardedEmailBack) {
+                AuthOfflineNotice(codeOnline, theme)
+                AuthAccountTypeSelector(organization) { tenantSelectionInitialized = true; organization = it; error = null }
+                Spacer(Modifier.height(ChatyUiTokens.space16))
                 if (organization) {
-                    Spacer(Modifier.height(ChatyUiTokens.space16))
                     AuthTextField(label = authCopy("Workspace ID"), hintText = authCopy("e.g. acme-corp"), capsule = true,
-                        // Prior: theme = theme, value = workspace, onValueChange = { workspace = it })
-                        theme = theme, value = workspace, onValueChange = { tenantSelectionInitialized = true; workspace = it; error = null })
+                        theme = theme, value = workspace, onValueChange = { tenantSelectionInitialized = true; workspace = it; error = null },
+                        prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.workspace) })
+                    Spacer(Modifier.height(ChatyUiTokens.space8))
                 }
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                    // Prior: theme = theme, value = email, onValueChange = { email = it }, keyboardType = KeyboardType.Email)
                 AuthTextField(label = authCopy("Email"), hintText = authCopy("you@example.com"), capsule = true,
-                    theme = theme, value = email, onValueChange = { email = it; error = null }, keyboardType = KeyboardType.Email)
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                error?.let { Text(authCopy(it), color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor)); Spacer(Modifier.height(ChatyUiTokens.touchGap)) }
+                    theme = theme, value = email, onValueChange = { email = it; error = null }, keyboardType = KeyboardType.Email,
+                    prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.mail) })
+                AuthErrorNotice(error, theme, email)
                 com.example.chat.ui.core.components.auth.AuthRetryNotice(codeRetryWait, theme)
+                Spacer(Modifier.height(ChatyUiTokens.space8))
                 AuthPrimaryButton(enabled = codeRetryWait == 0, text = authCopy("Send code"), isLoading = loading, capsule = true, theme = theme, onClick = {
                     if (loading || codeRetryWait > 0) return@AuthPrimaryButton
                     error = ChatyValidators.validateEmail(email.trim())
@@ -616,9 +491,9 @@ private fun EmailCodeLoginForm(
                         }
                     }
                 })
-                com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Use password instead"), theme, { onUsePassword(email, workspace, organization) }, !loading)
-                com.example.chat.ui.core.components.auth.ChatyAuthRegistrationLinks(
-                    theme, onRegister, onRegisterOrganization, !loading)
+                AuthSecondaryButton(authCopy("Use password instead"), theme, { onUsePassword(email, workspace, organization) }, enabled = !loading)
+                Spacer(Modifier.height(ChatyUiTokens.space16))
+                AuthRegisterLinks(theme, onRegister, onRegisterOrganization, !loading)
                 // ChatyAuthLink(authCopy("Create account"), theme, onRegister, !loading)
                 // ChatyAuthLink(authCopy("Create a workspace"), theme, onRegisterOrganization, !loading)
                 if (demoLogin != null) {

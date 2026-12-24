@@ -1,8 +1,5 @@
 package com.example.chat.ui.settings
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -12,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import com.example.chat.ServiceLocator
-import com.example.chat.ui.settings.notifications.NotificationToastSettingsScreen
 import com.example.chat.ui.settings.privacy.PrivacyCenterScreen
 import com.example.chat.ui.settings.conversation.*
 import com.example.chat.ui.settings.home.*
@@ -22,8 +18,8 @@ import kotlinx.coroutines.withContext
 import com.example.chat.ui.settings.universal.*
 
 private enum class ConvSub { ActionBar, Bubbles, Entry, More }
-private enum class HomeSub { Header, Rows, Fab, Status }
-private enum class UniversalSub { Colors, Styles, Icons, HideMedia, Backup, General }
+private enum class HomeSub { Header, Rows, Fab }
+private enum class UniversalSub { Colors, Styles, Icons, HideMedia, General }
 
 val hostedSettingsDestinations: Set<SettingsDestination> = setOf(
     SettingsDestination.Privacy, SettingsDestination.Effects, SettingsDestination.Notifications,
@@ -31,8 +27,9 @@ val hostedSettingsDestinations: Set<SettingsDestination> = setOf(
     SettingsDestination.Conversation, SettingsDestination.HomeScreen, SettingsDestination.Calls,
     SettingsDestination.Permissions, SettingsDestination.StorageMedia,
     SettingsDestination.TemplateStudio, SettingsDestination.ThemeEngine,
-    SettingsDestination.HomeShortcuts, SettingsDestination.WasteCleaning,
+    SettingsDestination.WasteCleaning,
     SettingsDestination.DynamicIsland, SettingsDestination.ToastNotifications,
+    SettingsDestination.About, SettingsDestination.PrivacyPolicy, SettingsDestination.Developer,
 )
 
 /**
@@ -50,6 +47,7 @@ fun SettingsSubHost(
     val prefs = ServiceLocator.preferencesController
     val theme = ServiceLocator.themeController
     val context = LocalContext.current
+    com.example.chat.ui.settings.developer.DeveloperMode.load(context)
     val themeConfig = com.example.chat.ui.theme.LocalThemeConfig.current
     val toast: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     when (destination) {
@@ -63,75 +61,14 @@ fun SettingsSubHost(
             saveCallPolicy = { policy, ex -> withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).putCallPolicy(policy, ex) } },
             loadBlocked = { withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).blocks() } },
             unblockUser = { id -> withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).unblock(id) } },
+            onOpenDeveloperOptions = { onSwitch(SettingsDestination.Developer) },
         )
         SettingsDestination.Effects -> NavigationEffectsScreen(preferences = prefs, onBack = onBack)
         SettingsDestination.ToastNotifications, SettingsDestination.Notifications ->
             com.example.chat.ui.settings.notifications.UnifiedNotificationSettingsScreen(
                 preferences = prefs, onBack = onBack,
                 initialActivityTab = destination == SettingsDestination.ToastNotifications,
-                bridge = com.example.chat.ui.island.AndroidDynamicIslandBridge(context),
-                triggerEventNotification = { title, body, accent ->
-                    ServiceLocator.notifications.triggerEventNotification(
-                        title = title, body = body,
-                        icon = com.example.chat.data.realtime.EventNotificationIcon.chatBubble, colorArgb = accent,
-                    )
-                },
             )
-// Prior separate notification routes:         SettingsDestination.ToastNotifications -> NotificationToastSettingsScreen(
-// Prior separate notification routes:             preferences = prefs, onBack = onBack,
-// Prior separate notification routes:         )
-// Prior separate notification routes:         // Dart settings_root_screen '/settings/notifications' => NotificationSettingsPage (the toast-only screen is not
-// Prior separate notification routes:         // instantiated anywhere in Dart). Dynamic Island native bridge has no Kotlin implementation: bridge = null.
-// Prior separate notification routes: // Previous implementation retained:         SettingsDestination.Notifications -> com.example.chat.ui.settings.notifications.NotificationSettingsPage(
-// Prior separate notification routes: // Previous implementation retained:             preferences = prefs, onBack = onBack,
-// Prior separate notification routes: // Previous implementation retained:             bridge = com.example.chat.ui.island.AndroidDynamicIslandBridge(androidx.compose.ui.platform.LocalContext.current),
-// Prior separate notification routes: // Previous implementation retained:             // Dart _previewDynamicIsland fallback: notificationService.triggerEventNotification(chat_bubble_rounded icon).
-// Prior separate notification routes: // Previous implementation retained:             triggerEventNotification = { title, body, accent ->
-// Prior separate notification routes: // Previous implementation retained:                 ServiceLocator.notifications.triggerEventNotification(
-// Prior separate notification routes: // Previous implementation retained:                     title = title, body = body,
-// Prior separate notification routes: // Previous implementation retained:                     icon = com.example.chat.data.realtime.EventNotificationIcon.chatBubble, colorArgb = accent,
-// Prior separate notification routes: // Previous implementation retained:                 )
-// Prior separate notification routes: // Previous implementation retained:             },
-// Prior separate notification routes: // Previous implementation retained:         )
-// Prior separate notification routes:         SettingsDestination.Notifications -> {
-// Prior separate notification routes:             // Dedicated toast customization remains separate; the existing Notifications page is unchanged.
-// Prior separate notification routes:             var showToastSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-// Prior separate notification routes:             BackHandler(enabled = showToastSettings) { showToastSettings = false }
-// Prior separate notification routes:             if (showToastSettings) {
-// Prior separate notification routes:                 NotificationToastSettingsScreen(preferences = prefs, onBack = { showToastSettings = false })
-// Prior separate notification routes:             } else {
-// Prior separate notification routes:                 androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
-// Prior separate notification routes:                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) {
-// Prior separate notification routes:                         com.example.chat.ui.settings.notifications.NotificationSettingsPage(
-// Prior separate notification routes:             preferences = prefs, onBack = onBack,
-// Prior separate notification routes:             bridge = com.example.chat.ui.island.AndroidDynamicIslandBridge(androidx.compose.ui.platform.LocalContext.current),
-// Prior separate notification routes:             // Dart _previewDynamicIsland fallback: notificationService.triggerEventNotification(chat_bubble_rounded icon).
-// Prior separate notification routes:             triggerEventNotification = { title, body, accent ->
-// Prior separate notification routes:                 ServiceLocator.notifications.triggerEventNotification(
-// Prior separate notification routes:                     title = title, body = body,
-// Prior separate notification routes:                     icon = com.example.chat.data.realtime.EventNotificationIcon.chatBubble, colorArgb = accent,
-// Prior separate notification routes:                 )
-// Prior separate notification routes:             },
-// Prior separate notification routes:         )
-// Prior separate notification routes:                     }
-// Prior separate notification routes:                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.navigationBarsPadding()) {
-// Prior separate notification routes:                     com.example.chat.ui.kit.GbSettingRow(
-// Prior separate notification routes:                         title = context.getString(com.example.chat.R.string.call_toast_settings_entry),
-// Prior separate notification routes: // Previous implementation retained:                         subtitle = context.getString(com.example.chat.R.string.call_toast_settings_subtitle),
-// Prior separate notification routes:                         subtitle = buildList {
-// Prior separate notification routes:                             val t = prefs.toasts
-// Prior separate notification routes:                             if (t.onlineToastEnabled) add("Online")
-// Prior separate notification routes:                             if (t.storyToastEnabled) add("Story")
-// Prior separate notification routes:                             if (t.profileToastEnabled) add("Profile")
-// Prior separate notification routes:                             if (t.typingToastEnabled) add("Typing")
-// Prior separate notification routes:                         }.let { enabled -> if (enabled.isEmpty()) "All toast types off" else enabled.joinToString() + " on" },
-// Prior separate notification routes:                         hasSubScreen = true,
-// Prior separate notification routes:                         onTap = { showToastSettings = true },
-// Prior separate notification routes:                     )
-// Prior separate notification routes:                     }
-// Prior separate notification routes:                 }
-// Prior separate notification routes:             }
-// Prior separate notification routes:         }
         SettingsDestination.BackupRestore -> BackupAndRestoreScreen(
             preferences = prefs, onBack = onBack, onMessage = toast,
         )
@@ -148,7 +85,6 @@ fun SettingsSubHost(
                     onOpenStyles = { sub = UniversalSub.Styles },
                     onOpenChatyIcons = { sub = UniversalSub.Icons },
                     onOpenHideMedia = { sub = UniversalSub.HideMedia },
-                    onOpenBackupRestore = { sub = UniversalSub.Backup },
                     onOpenGeneralSettings = { sub = UniversalSub.General },
                 )
                 UniversalSub.Colors -> UniversalColorsScreen(preferences = prefs, onBack = { sub = null })
@@ -158,8 +94,7 @@ fun SettingsSubHost(
                 )
                 UniversalSub.Icons -> UniversalChatyIconsScreen(preferences = prefs, onBack = { sub = null }, onMessage = toast)
                 UniversalSub.HideMedia -> HideMediaScreen(preferences = prefs, themeController = theme, onBack = { sub = null })
-                UniversalSub.Backup -> BackupAndRestoreScreen(preferences = prefs, onBack = { sub = null }, onMessage = toast)
-                UniversalSub.General -> UniversalGeneralSettingsScreen(preferences = prefs, themeController = theme, onBack = { sub = null })
+                UniversalSub.General -> UniversalGeneralSettingsScreen(preferences = prefs, onBack = { sub = null })
             }
                     } // Branch-local predictive presentation.
         }
@@ -194,7 +129,6 @@ fun SettingsSubHost(
                     onOpenHeader = { sub = HomeSub.Header },
                     onOpenRows = { sub = HomeSub.Rows },
                     onOpenFab = { sub = HomeSub.Fab },
-                    onOpenStatus = { sub = HomeSub.Status },
                 )
                 HomeSub.Header -> {
                     var overflow by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -220,7 +154,6 @@ fun SettingsSubHost(
                 }
                 HomeSub.Rows -> HomeRowsSettingsScreen(preferences = prefs, onBack = { sub = null })
                 HomeSub.Fab -> HomeFabSettingsScreen(preferences = prefs, onBack = { sub = null })
-                HomeSub.Status -> StatusSettingsScreen(preferences = prefs, onBack = { sub = null })
             }
                     } // Branch-local predictive presentation.
         }
@@ -473,18 +406,28 @@ fun SettingsSubHost(
             }
                     } // Branch-local predictive presentation.
         }
-        // Dart openWasteCleaning / openHomeShortcuts: modal sheets over the settings root.
         SettingsDestination.WasteCleaning -> com.example.chat.ui.settings.gb.GbStandaloneSheet(onDismiss = onBack) {
             com.example.chat.ui.settings.gb.GbWasteCleaningSheetContent(onDismissSheet = onBack, toast = toast)
         }
-        SettingsDestination.HomeShortcuts -> com.example.chat.ui.settings.gb.GbStandaloneSheet(onDismiss = onBack) {
-            com.example.chat.ui.settings.gb.GbHomeShortcutsSheetContent(
-                onDismissSheet = onBack,
-                onOpenHome = { onSwitch(SettingsDestination.HomeScreen) },
-            )
-        }
         // Dynamic Island: the full island settings UI.
-        SettingsDestination.DynamicIsland -> com.example.chat.island.ui.DynamicIslandHostScreen(onBack = onBack)
+        SettingsDestination.DynamicIsland -> {
+            // Switching the island off here also turns off the in-app pill that an older setting could leave on.
+            val islandOn by com.example.chat.island.core.IslandSettings.enabled.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(islandOn) {
+                com.example.chat.island.core.IslandSettings.init(context.applicationContext)
+                if (!com.example.chat.island.core.IslandSettings.enabled.value && prefs.gbBool("dynamic_island_notifications"))
+                    prefs.updateGbFeature("dynamic_island_notifications", false, "Dynamic Island")
+            }
+            com.example.chat.island.ui.DynamicIslandHostScreen(onBack = onBack)
+        }
+        SettingsDestination.About -> com.example.chat.ui.settings.about.AboutScreen(onBack = onBack)
+        SettingsDestination.PrivacyPolicy -> com.example.chat.ui.settings.about.PrivacyPolicyScreen(onBack = onBack)
+        SettingsDestination.Developer -> {
+            // Turning the mode off, or arriving by an old route while it is off, leaves this page.
+            if (com.example.chat.ui.settings.developer.DeveloperMode.enabled)
+                com.example.chat.ui.settings.developer.DeveloperOptionsScreen(preferences = prefs, onBack = onBack)
+            else androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
+        }
         else -> return false
     }
     return true

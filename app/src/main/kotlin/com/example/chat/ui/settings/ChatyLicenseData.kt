@@ -68,5 +68,5 @@ object ChatyLicenseData {
             "pub.dev package animated_emoji:3.3.0 <https://pub.dev/packages/animated_emoji> (repository: github.com/RoundedInfinity/animated_emoji)\nLicense: BSD 3-Clause, copyright 2026 Clever Tasks.\nNot an APK dependency: the Noto id registry map in ui/chats/detail/AnimatedEmojiAsset.kt is generated from the package's emojis.g.dart, so its copyright notice is retained here.",
             ANIMATED_EMOJI_BSD_3,
         )),
-    )
+    ) + com.example.chat.ui.icons.ChatyIconLicenses.entries
 }

@@ -1,5 +1,6 @@
 package com.example.chat.ui.chats.detail
 
+import com.example.chat.ui.kit.specOrSnap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.EaseOutCubic
@@ -738,7 +739,7 @@ private fun ComposerActionButton(
     val haptics = LocalHapticFeedback.current
     val scale by animateFloatAsState(
         targetValue = if (!reduceMotion && pressed) 0.96f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 380f),
+        animationSpec = com.example.chat.ui.kit.ChatySprings.release.specOrSnap(reduceMotion),
         label = "press-scale",
     )
     val alpha by animateFloatAsState(
@@ -755,8 +756,8 @@ private fun ComposerActionButton(
                 scaleY = scale
                 this.alpha = alpha
             }
-            .background(fillColor ?: Color.Transparent, CircleShape)
-            .clip(CircleShape)
+            .background(fillColor ?: Color.Transparent, if (fillColor != null) com.example.chat.ui.theme.LocalChatyForm.current.actionShape else CircleShape)
+            .clip(if (fillColor != null) com.example.chat.ui.theme.LocalChatyForm.current.actionShape else CircleShape)
             .semantics {
                 contentDescription = semanticsLabel
                 // TalkBack/keyboard activation: the tap path is detectTapGestures,

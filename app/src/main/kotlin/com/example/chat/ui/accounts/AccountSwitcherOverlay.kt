@@ -1,5 +1,6 @@
 package com.example.chat.ui.accounts
 
+import com.example.chat.ui.kit.spec
 import com.example.chat.ui.kit.chatyDepth
 import com.example.chat.ui.kit.chatyPredictiveBack
 
@@ -122,7 +123,7 @@ fun AccountSwitcherOverlay(
         fadeIn(tween(80))
     } else {
         fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-            scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.94f, transformOrigin = TransformOrigin(0.85f, 0.05f))
+            scaleIn(com.example.chat.ui.kit.ChatySprings.arrive.spec(), initialScale = 0.9f, transformOrigin = TransformOrigin(0.85f, 0.05f))
     }
     val exitTransition = if (animationsDisabled) {
         fadeOut(tween(60))

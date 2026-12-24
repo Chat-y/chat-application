@@ -8,8 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.border
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.imePadding
@@ -35,22 +33,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import com.example.chat.ui.icons.ChatyIcon
+import com.example.chat.ui.icons.ChatyIconId
 import com.example.chat.ui.kit.ChatySingleChoiceModal
+import com.example.chat.ui.kit.GbSettingRow
 import com.example.chat.ui.kit.ChatyConfirmationDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.rounded.BubbleChart
-import androidx.compose.material.icons.rounded.Contacts
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PictureInPicture
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.RingVolume
-import androidx.compose.material.icons.rounded.SpeakerGroup
-import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material.icons.rounded.Videocam
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -269,320 +257,132 @@ fun CallSettingsScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-    // was: ChatySettingsPage("Calls", "Incoming call privacy, background audio & visual island", onBack = onBack)
-    ChatySettingsPage("Calls", "Incoming call privacy and call appearance", onBack = onBack) {
-        // CS1-39 / CS4-01: sentence-case section and tile titles.
-        ChatySettingsSection("Incoming call privacy", "Control who is permitted to initiate voice and video calls with you.") {
-// Previous implementation retained:             ChatySettingsTile(
+    val developer = com.example.chat.ui.settings.developer.DeveloperMode.enabled
+    @Composable
+    fun Toggle(title: String, icon: ChatyIconId, value: Boolean, subtitle: String? = null, onChanged: (Boolean) -> Unit) = GbSettingRow(
+        title = title, iconContent = { ChatyIcon(icon, size = 22.dp, color = colors.primary) }, subtitle = subtitle,
+        switchValue = value, onSwitchChanged = onChanged,
+    )
+    ChatySettingsPage("Calls", onBack = onBack) {
+        CallSettingsGroup("Who can call") {
             CallSettingsListTile(
-                title = "Who can call me", // was: "Who Can Call Me"
-                icon = Icons.Rounded.RingVolume,
-                iconColor = colors.primary,
-// Previous implementation retained:                 subtitle = privacy.whoCanCallMe,
-// Previous implementation retained:                 trailing = { CallSettingsChevron() },
-                // Prior: subtitle = "Choose your call audience", trailing row showed privacy.whoCanCallMe + chevron.
-                // CS4-35: keep the stored audience in wrapping supporting text, not a fixed-width trailing slot.
-                // This is the local preference, not a claim about server enforcement.
-                // CS1-10: local choice first; server copy appended only when the host actually loaded it.
-                subtitle = if (serverCallAudience != null) privacy.whoCanCallMe + " \u00b7 On the server: " + serverCallAudience else privacy.whoCanCallMe,
+                title = "Who can call me", icon = ChatyIconId.callPrivacy,
+                subtitle = privacy.whoCanCallMe + if (serverCallAudience != null && serverCallAudience != privacy.whoCanCallMe) "\nSaved on the server: $serverCallAudience" else "",
                 onTap = { dialog = CallSettingsDialog.WhoCanCall },
-                // CS4-33: announce audience changes to TalkBack.
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            // Previous: if (privacy.whoCanCallMe == exceptAudience) {
-            if (PrivacyAudienceValue.parse(privacy.whoCanCallMe) == PrivacyAudienceValue.CONTACTS_EXCEPT) {
-                ChatySettingsRowDivider()
-// Previous implementation retained:                 ChatySettingsTile(
-                CallSettingsListTile(
-                    title = "Excluded contacts", // was: "Excluded Contacts"
-                    icon = Icons.Outlined.PersonOff,
-                    // CS4-27: not an error state; one icon colour family (CS4-26).
-                    iconColor = colors.primary, // was: colors.error
-                    // CS1-01: real count instead of the literal " contacts excluded".
-                    subtitle = excludedContactsLabel(privacy.whoCanCallMeExceptions.size),
-                    onTap = {
-                        audienceBeforeExceptions = null
-                        dialog = CallSettingsDialog.ExcludedContacts
-                    },
-                )
-            }
-            // CS1-42 / CS2-04: blocked accounts live in Privacy Center; the host owns the route.
-            if (onOpenBlockedContacts != null) {
-                ChatySettingsRowDivider()
-                CallSettingsListTile(
-                    title = "Blocked contacts",
-                    icon = Icons.Outlined.Block,
-                    iconColor = colors.primary,
-                    subtitle = "View and manage blocked accounts",
-                    onTap = onOpenBlockedContacts,
-                )
-            }
-        }
-        if (onHideCallHistoryOnLockScreen != null) {
-            ChatySettingsSection("Call notification privacy", "Applies to new missed-call alerts on this device. Existing alerts and incoming-call controls are unchanged. Android lock-screen and channel settings still apply.") {
-                ChatySwitchTile(title = "Hide call history on lock screen",
-                    value = hideCallHistoryOnLockScreen, enabled = !optionSaveBusy && !resetBusy,
-                    subtitle = "Ask Android not to show missed-call alerts until the device is unlocked.",
-                    onChanged = { saveOption(it, onHideCallHistoryOnLockScreen) })
-            }
-        }
-        ChatySettingsSection("Ringing", "Unanswered calls stop ringing on this device after ${com.example.chat.data.services.CallRingPolicy.TIMEOUT_SECONDS} seconds. The server or the caller may end them sooner.") {
-            Text("Unanswered incoming calls appear in Calls and, when allowed, in missed-call notifications.",
-                color = colors.foregroundSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.bodyMedium)
+            if (PrivacyAudienceValue.parse(privacy.whoCanCallMe) == PrivacyAudienceValue.CONTACTS_EXCEPT) CallSettingsListTile(
+                title = "Excluded contacts", icon = ChatyIconId.personOff,
+                subtitle = excludedContactsLabel(privacy.whoCanCallMeExceptions.size),
+                onTap = { audienceBeforeExceptions = null; dialog = CallSettingsDialog.ExcludedContacts },
+            )
+            if (onOpenBlockedContacts != null) CallSettingsListTile(title = "Blocked contacts", icon = ChatyIconId.block, onTap = onOpenBlockedContacts)
         }
 
-        if (onSaveQuietHours != null) {
-            fun saveSchedule(schedule: com.example.chat.ui.calls.CallQuietHours) {
-                if (schedule.startMinute == schedule.endMinute) {
-                    scope.launch { snackbarHostState.showSnackbar("Choose different start and end times for quiet hours.") }
-                } else saveOption(true) { onSaveQuietHours(schedule) }
-            }
-            fun chooseTime(start: Boolean) {
-                val minute = if (start) quietHours.startMinute else quietHours.endMinute
-                android.app.TimePickerDialog(context, { _, hour, pickedMinute ->
-                    if (ownsCallSettings()) saveSchedule(if (start) quietHours.copy(startMinute = hour * 60 + pickedMinute)
-                        else quietHours.copy(endMinute = hour * 60 + pickedMinute))
-                }, minute / 60, minute % 60, android.text.format.DateFormat.is24HourFormat(context)).show()
-            }
-            ChatySettingsSection("Quiet hours", "Silences sound and vibration for new incoming call alerts on this device, using its current time zone. Calls already ringing are unchanged. Notifications and answering remain available. Android channel settings still apply.") {
-                ChatySwitchTile(
-                    title = "Quiet hours for call alerts",
-                    value = quietHours.enabled,
-                    enabled = !optionSaveBusy && !resetBusy,
-                    onChanged = { saveSchedule(quietHours.copy(enabled = it)) },
-                )
-                ChatySettingsRowDivider()
-                CallSettingsListTile(title = "Start time", subtitle = callQuietTimeLabel(quietHours.startMinute),
-                    onTap = { if (!optionSaveBusy) chooseTime(true) })
-                ChatySettingsRowDivider()
-                CallSettingsListTile(title = "End time", subtitle = callQuietTimeLabel(quietHours.endMinute),
-                    onTap = { if (!optionSaveBusy) chooseTime(false) })
-            }
-        }
-        // Prior sections: "Call experience bundles" / "In-app call presentation".
-        // CS4-03: keep the existing appearance controls together without changing their actions.
-        ChatySettingsSection("Appearance", "Call screen style and floating call controls.") {
-            val bundle = com.example.chat.ui.calls.bundles.CallBundleId.fromId(call.callExperienceBundleId)
-            // CS1-18: fromId falls back silently on unknown ids; surface "Default" instead.
-            val knownBundle = com.example.chat.ui.calls.bundles.CallBundleId.all.any { it.id == call.callExperienceBundleId }
-// Previous implementation retained:             ChatySettingsTile(
+        CallSettingsGroup("Call screen") {
             CallSettingsListTile(
-                title = "Call screen style", // CS4-47 plain words (was: "Selected Call Bundle")
-                icon = Icons.Rounded.Style,
-                iconColor = colors.primary,
-                subtitle = if (knownBundle) bundle.displayName else "Default",
-                onTap = onOpenCallBundles,
+                title = "Call screen style", icon = ChatyIconId.style,
+                subtitle = com.example.chat.ui.calls.bundles.CallBundleId.fromId(call.callExperienceBundleId).displayName, onTap = onOpenCallBundles,
             )
-            ChatySettingsRowDivider()
-            ChatySwitchTile(
-                title = "Floating call bubble", // CS1-38 / CS4-02 (was: "Dynamic Call Island")
-                icon = Icons.Rounded.BubbleChart,
-                iconColor = colors.primary,
-                // CS1-35: shorter subtitle; CS1-13/CS1-58: blocked-state reason + deep link (CS2-33 rationale).
-                subtitle = if (overlayAllowed) {
-                    "Show a floating capsule when you leave an active call."
-                } else {
-                    "Android is blocking the bubble. Tap to allow 'Display over other apps'."
-                },
-                value = call.dynamicIslandEnabled && overlayAllowed,
-                enabled = !optionSaveBusy && !resetBusy,
-                onChanged = { wanted ->
-                    // Previous: if (overlayAllowed) onDynamicIsland(wanted) else openOverlaySettings()
-                    if (overlayAllowed) saveOption(wanted, onDynamicIsland) else openOverlaySettings()
-                },
-            )
-            ChatySettingsRowDivider()
-            ChatySwitchTile(
-                title = "Picture-in-picture video", // was: "Picture-in-Picture Video"
-                icon = Icons.Rounded.PictureInPicture,
-                iconColor = colors.primary,
-                subtitle = if (pipSupported) {
-                    "Minimize video into a small window when switching apps."
-                } else {
-                    "Not supported on this device."
-                },
-                // Previous: enabled = pipSupported,
-                enabled = pipSupported && !optionSaveBusy && !resetBusy,
-                value = call.pictureInPictureEnabled && pipSupported,
-                // Previous: onChanged = onPictureInPicture,
-                onChanged = { saveOption(it, onPictureInPicture) },
-            )
-        }
-        // Prior: ChatySettingsSection("Audio & data") {
-        ChatySettingsSection("Quality", "Audio routing and mobile data use.") {
-// Previous implementation retained:             ChatySettingsTile(
-            CallSettingsListTile(
-                title = "Audio & Speakers", // CS1-16: one name with the destination screen (was: "Dual-Speaker & Output Routing")
-                icon = Icons.Rounded.SpeakerGroup,
-                iconColor = colors.primary, // CS4-26 (was: colors.accent)
-                // Previous: subtitle = "Receiver, speaker, Bluetooth and output routing",
-                subtitle = audioPreferenceSummary,
-                onTap = onOpenAudioSettings,
-            )
-            ChatySettingsRowDivider()
-            ChatySwitchTile(
-                title = "Low data usage for calls", // was: "Low Data Usage for Calls"
-                icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.callDataSaver),
-                iconColor = colors.primary, // CS4-26 (was: colors.success)
-                // CS1-14: plain words instead of WebRTC jargon (was: "Optimize WebRTC bandwidth consumption on cellular connections.").
-                subtitle = "Uses less data on mobile networks. Video may look softer.",
-                value = call.lowDataUsageEnabled,
-                enabled = !optionSaveBusy && !resetBusy,
-                // Previous: onChanged = onLowData,
-                onChanged = { saveOption(it, onLowData) },
-            )
-            if (onSaveVideoQuality != null) {
-                ChatySettingsRowDivider()
-                CallSettingsListTile(
-                    title = "Video quality",
-                    subtitle = capturePreferences.videoQuality.label + ". Applies on the next call; actual quality may be lower.",
-                    onTap = { if (!optionSaveBusy && !resetBusy) dialog = CallSettingsDialog.VideoQuality },
-                )
+            Toggle("Floating call bubble", ChatyIconId.bubbleChart, call.dynamicIslandEnabled && overlayAllowed,
+                if (overlayAllowed) "Shows the call when you leave its screen" else "Needs permission to display over other apps") { wanted ->
+                if (overlayAllowed) saveOption(wanted, onDynamicIsland) else openOverlaySettings()
             }
-            if (onSaveCaptureOption != null) {
-                for (option in com.example.chat.ui.calls.CallCaptureOption.entries) {
-                    ChatySettingsRowDivider()
-                    val title = when (option) {
-                        com.example.chat.ui.calls.CallCaptureOption.FRONT_CAMERA -> "Start with front camera"
-                        com.example.chat.ui.calls.CallCaptureOption.MIRROR_PREVIEW -> "Mirror front camera preview"
-                        com.example.chat.ui.calls.CallCaptureOption.NOISE_SUPPRESSION -> "Noise suppression"
-                        com.example.chat.ui.calls.CallCaptureOption.ECHO_CANCELLATION -> "Echo cancellation (advanced)"
-                    }
-                    ChatySwitchTile(
-                        title = title,
-                        subtitle = when (option) {
-                            com.example.chat.ui.calls.CallCaptureOption.MIRROR_PREVIEW -> "Mirrors only your local front-camera preview. Applies on the next call."
-                            com.example.chat.ui.calls.CallCaptureOption.ECHO_CANCELLATION -> "Keep enabled unless troubleshooting echo. Applies on the next call."
-                            else -> "Applies on the next call; does not change an active call."
-                        },
-                        value = option.selected(capturePreferences),
-                        enabled = !optionSaveBusy && !resetBusy,
-                        onChanged = { wanted -> saveOption(wanted) { onSaveCaptureOption(option, it) } },
-                    )
+            if (pipSupported) Toggle("Picture-in-picture video", ChatyIconId.pictureInPicture, call.pictureInPictureEnabled,
+                "Keeps video in a small window over other apps") { saveOption(it, onPictureInPicture) }
+            else CallSettingsListTile(title = "Picture-in-picture video", icon = ChatyIconId.pictureInPicture,
+                subtitle = "Not supported on this phone", trailing = null, onTap = null)
+        }
+
+        CallSettingsGroup("Ringing", "Calls ring for ${com.example.chat.data.services.CallRingPolicy.TIMEOUT_SECONDS} seconds. Missed calls stay in Calls.") {
+            if (onSaveQuietHours != null) {
+                fun saveSchedule(schedule: com.example.chat.ui.calls.CallQuietHours) {
+                    if (schedule.startMinute == schedule.endMinute) {
+                        scope.launch { snackbarHostState.showSnackbar("Choose different start and end times.") }
+                    } else saveOption(true) { onSaveQuietHours(schedule) }
+                }
+                fun chooseTime(start: Boolean) {
+                    val minute = if (start) quietHours.startMinute else quietHours.endMinute
+                    android.app.TimePickerDialog(context, { _, hour, pickedMinute ->
+                        if (ownsCallSettings()) saveSchedule(if (start) quietHours.copy(startMinute = hour * 60 + pickedMinute)
+                            else quietHours.copy(endMinute = hour * 60 + pickedMinute))
+                    }, minute / 60, minute % 60, android.text.format.DateFormat.is24HourFormat(context)).show()
+                }
+                Toggle("Quiet hours", ChatyIconId.shieldMoon, quietHours.enabled, "New calls arrive without sound or vibration") {
+                    saveSchedule(quietHours.copy(enabled = it))
+                }
+                if (quietHours.enabled) {
+                    CallSettingsListTile(title = "Starts", icon = ChatyIconId.moon, subtitle = callQuietTimeLabel(quietHours.startMinute),
+                        onTap = { if (!optionSaveBusy) chooseTime(true) })
+                    CallSettingsListTile(title = "Ends", icon = ChatyIconId.sun, subtitle = callQuietTimeLabel(quietHours.endMinute),
+                        onTap = { if (!optionSaveBusy) chooseTime(false) })
                 }
             }
-            // CS4-49: user-confirmed reset of the presentation options this screen exposes.
-            // Privacy choices (who can call, exceptions) are NOT touched by the host callback.
-            if (onResetCallSettings != null) {
-                ChatySettingsRowDivider()
-                CallSettingsListTile(
-                    title = "Reset call settings",
-                    icon = Icons.Rounded.RestartAlt,
-                    iconColor = colors.primary,
-                    subtitle = "Restore call appearance and data options to their defaults",
-                    onTap = { if (!resetBusy && !optionSaveBusy) dialog = CallSettingsDialog.ResetCallSettings },
-                    trailing = null,
-                )
+            if (onHideCallHistoryOnLockScreen != null) Toggle("Hide missed calls on the lock screen", ChatyIconId.deviceLock,
+                hideCallHistoryOnLockScreen, "Shows them once the phone is unlocked") { saveOption(it, onHideCallHistoryOnLockScreen) }
+        }
+
+        CallSettingsGroup("Sound and video", if (onSaveCaptureOption != null) "Camera, noise and quality changes start with your next call." else null) {
+            CallSettingsListTile(title = "Audio & Speakers", icon = ChatyIconId.speaker, subtitle = audioPreferenceSummary, onTap = onOpenAudioSettings)
+            Toggle("Low data usage for calls", ChatyIconId.callDataSaver, call.lowDataUsageEnabled, "Video may look softer") { saveOption(it, onLowData) }
+            if (onSaveVideoQuality != null) CallSettingsListTile(title = "Video quality", icon = ChatyIconId.hd,
+                subtitle = capturePreferences.videoQuality.label, onTap = { if (!optionSaveBusy && !resetBusy) dialog = CallSettingsDialog.VideoQuality })
+            if (onSaveCaptureOption != null) for (option in com.example.chat.ui.calls.CallCaptureOption.entries) {
+                // Turning echo cancellation off is a troubleshooting step, not an everyday choice.
+                if (option == com.example.chat.ui.calls.CallCaptureOption.ECHO_CANCELLATION && !developer) continue
+                val row = when (option) {
+                    com.example.chat.ui.calls.CallCaptureOption.FRONT_CAMERA -> Triple("Start with the front camera", ChatyIconId.cameraFlip, null)
+                    com.example.chat.ui.calls.CallCaptureOption.MIRROR_PREVIEW -> Triple("Mirror my own picture", ChatyIconId.camera, "Only you see it mirrored")
+                    com.example.chat.ui.calls.CallCaptureOption.NOISE_SUPPRESSION -> Triple("Reduce background noise", ChatyIconId.waveform, null)
+                    com.example.chat.ui.calls.CallCaptureOption.ECHO_CANCELLATION -> Triple("Echo cancellation", ChatyIconId.tune, "Keep this on unless you are testing")
+                }
+                Toggle(row.first, row.second, option.selected(capturePreferences), row.third) { wanted -> saveOption(wanted) { onSaveCaptureOption(option, it) } }
             }
         }
-        val feedbackController = remember { com.example.chat.ServiceLocator.callQualityFeedback }
-        val feedbackState by feedbackController.state.collectAsState()
-        val feedbackOwner = remember { com.example.chat.ServiceLocator.apiBackend.authSnapshot() }
-        ChatySettingsSection("Call quality feedback", "Optional prompt after every 20 completed calls while enabled. Only shared device totals and Good/Poor counts are saved across accounts, with no caller details or uploads.") {
-            ChatySwitchTile(title = "Ask about call quality", value = feedbackState.enabled,
-                enabled = feedbackState.ready && !feedbackState.error && !optionSaveBusy && !resetBusy,
-                subtitle = if (feedbackState.error) "Feedback storage is unavailable." else "Off unless you enable it. Skip any prompt.",
-                onChanged = { enabled -> saveOption(enabled) { feedbackController.setEnabled(it, feedbackOwner) } })
-        }
-        // CS2-15 / CS2-16: permission status rows with a dead-end recovery link.
-        ChatySettingsSection("Permissions") {
-            val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            val contactsGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-            val notificationManager = context.getSystemService(android.app.NotificationManager::class.java)
-            val notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
-            val incomingChannelAllowed = android.os.Build.VERSION.SDK_INT < 26 ||
-                // Previous channel was legacy-only: ChatyNotifications.CHANNEL_CALLS
-                notificationManager?.getNotificationChannel(com.example.chat.notifications.ChatyNotificationPolicy.CH_INCOMING_CALL)
-                    // Null channel is not proof notifications are enabled.
-                    // ?.importance != android.app.NotificationManager.IMPORTANCE_NONE
-                    ?.importance?.let { it != android.app.NotificationManager.IMPORTANCE_NONE } == true
-            val fullScreenAllowed = android.os.Build.VERSION.SDK_INT < 34 ||
-                notificationManager?.canUseFullScreenIntent() == true
-            // A permission summary, not a network/service or delivery guarantee.
-            Text(
-                if (micGranted && camGranted && notificationsAllowed && incomingChannelAllowed)
-                    "Microphone, camera and incoming-call notifications are allowed. This does not check connectivity."
-                else "Some call permissions or notification settings need attention.",
-                color = colors.foregroundSecondary,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 14.dp, top = 2.dp, end = 14.dp, bottom = 6.dp),
-            )
-// Previous summary:             // CS2-51: summary derived only from the three permission checks in this section;
-// Previous summary:             // it is not a call-service, connectivity or "calls are working" guarantee.
-// Previous summary:             Text(
-// Previous summary:                 if (micGranted && camGranted && contactsGranted) "Microphone, camera and contacts are all allowed."
-// Previous summary:                 else "Some permissions below need attention.",
-// Previous summary:                 color = colors.foregroundSecondary,
-// Previous summary:                 fontSize = 12.sp,
-// Previous summary:                 modifier = Modifier.padding(start = 14.dp, top = 2.dp, end = 14.dp, bottom = 6.dp),
-// Previous summary:             )
-// Previous implementation retained:             ChatySettingsTile(
-            CallSettingsListTile(
-                title = "Microphone",
-                icon = Icons.Rounded.Mic,
-                iconColor = colors.primary,
-                subtitle = if (micGranted) "Granted" else "Not granted - calls will have no audio. Tap to open Settings.",
-                onTap = { openAppSettings() },
-            )
-            ChatySettingsRowDivider()
-// Previous implementation retained:             ChatySettingsTile(
-            CallSettingsListTile(
-                title = "Camera",
-                icon = Icons.Rounded.Videocam,
-                iconColor = colors.primary,
-                subtitle = if (camGranted) "Granted" else "Not granted - video calls need it. Tap to open Settings.",
-                onTap = { openAppSettings() },
-            )
-            ChatySettingsRowDivider()
-// Previous implementation retained:             ChatySettingsTile(
-            CallSettingsListTile(
-                title = "Contacts",
-                icon = Icons.Rounded.Contacts,
-                iconColor = colors.primary,
-                subtitle = if (contactsGranted) "Granted" else "Not granted - needed for call exceptions. Tap to open Settings.",
-                onTap = { openAppSettings() },
-            )
-            ChatySettingsRowDivider()
-            CallSettingsListTile(
-                title = "Call notifications",
-                icon = Icons.Rounded.RingVolume,
-                iconColor = colors.primary,
-                subtitle = if (notificationsAllowed && incomingChannelAllowed) "Allowed. Tap to review Android notification settings."
-                    // else "Blocked by Android. Incoming call alerts may not appear. Tap to review notification settings.",
-                    else "Incoming call alerts are blocked or not set up yet. Tap to review notification settings.",
+
+        val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val contactsGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        val notificationManager = context.getSystemService(android.app.NotificationManager::class.java)
+        val notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val incomingChannelAllowed = android.os.Build.VERSION.SDK_INT < 26 ||
+            notificationManager?.getNotificationChannel(com.example.chat.notifications.ChatyNotificationPolicy.CH_INCOMING_CALL)
+                ?.importance?.let { it != android.app.NotificationManager.IMPORTANCE_NONE } == true
+        val fullScreenAllowed = android.os.Build.VERSION.SDK_INT < 34 || notificationManager?.canUseFullScreenIntent() == true
+        CallSettingsGroup("Permissions") {
+            CallSettingsListTile(title = "Microphone", icon = ChatyIconId.microphone,
+                subtitle = if (micGranted) "Allowed" else "Not allowed. Calls will have no sound.", onTap = { openAppSettings() })
+            CallSettingsListTile(title = "Camera", icon = ChatyIconId.callVideo,
+                subtitle = if (camGranted) "Allowed" else "Not allowed. Needed for video calls.", onTap = { openAppSettings() })
+            CallSettingsListTile(title = "Contacts", icon = ChatyIconId.contacts,
+                subtitle = if (contactsGranted) "Allowed" else "Not allowed. Needed to exclude people.", onTap = { openAppSettings() })
+            CallSettingsListTile(title = "Call notifications", icon = ChatyIconId.ringVolume,
+                subtitle = if (notificationsAllowed && incomingChannelAllowed) "Allowed" else "Blocked or not set up. You may miss calls.",
                 onTap = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                     }) }.onFailure { openAppSettings() }
+                })
+            if (android.os.Build.VERSION.SDK_INT >= 34 && !fullScreenAllowed) CallSettingsListTile(
+                title = "Full-screen calls", icon = ChatyIconId.fullscreen, subtitle = "Blocked. Calls arrive as notifications.",
+                onTap = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                        data = android.net.Uri.fromParts("package", context.packageName, null)
+                    }) }.onFailure { openAppSettings() }
                 },
             )
-            if (android.os.Build.VERSION.SDK_INT >= 34 && !fullScreenAllowed) {
-                ChatySettingsRowDivider()
-                CallSettingsListTile(
-                    title = "Full-screen incoming calls",
-                    icon = Icons.Rounded.RingVolume,
-                    iconColor = colors.primary,
-                    subtitle = "Android has blocked full-screen call alerts. Incoming calls use notifications instead. Tap to review access.",
-                    onTap = {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                            data = android.net.Uri.fromParts("package", context.packageName, null)
-                        }) }.onFailure { openAppSettings() }
-                    },
-                )
-            }
         }
-        TextButton(onClick = { dialog = CallSettingsDialog.Help }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("What do these options do?", color = colors.primary)
+
+        val feedbackController = remember { com.example.chat.ServiceLocator.callQualityFeedback }
+        val feedbackState by feedbackController.state.collectAsState()
+        val feedbackOwner = remember { com.example.chat.ServiceLocator.apiBackend.authSnapshot() }
+        CallSettingsGroup("More", "Chaty cannot make emergency calls.") {
+            if (feedbackState.ready && !feedbackState.error) Toggle("Ask about call quality", ChatyIconId.star, feedbackState.enabled,
+                "After every 20 calls. Answers stay on this phone.") { enabled -> saveOption(enabled) { feedbackController.setEnabled(it, feedbackOwner) } }
+            CallSettingsListTile(title = "What these options do", icon = ChatyIconId.help, onTap = { dialog = CallSettingsDialog.Help })
+            if (onResetCallSettings != null) CallSettingsListTile(title = "Reset call settings", icon = ChatyIconId.reset, trailing = null,
+                onTap = { if (!resetBusy && !optionSaveBusy) dialog = CallSettingsDialog.ResetCallSettings })
         }
-        // CS5-46: emergency-calls disclaimer.
-        Text(
-            "Chaty calls can't make emergency calls.",
-            color = colors.foregroundSecondary,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(start = 14.dp, top = 4.dp, end = 14.dp, bottom = 8.dp),
-        )
     }
     // CS1-09 / CS4-18: save feedback lives here.
     SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
@@ -878,36 +678,48 @@ internal fun selectedCallContacts(contacts: List<CallContactOption>, selectedIds
     contacts.filter { it.id in selectedIds }.distinctBy { it.id }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
 
-/** Local Material anatomy only. The host supplies the same existing action and displayed value. */
+/** Heading, joined rows and an optional line of help at full reading contrast. */
+@Composable
+private fun CallSettingsGroup(title: String, help: String? = null, rows: @Composable () -> Unit) {
+    com.example.chat.ui.kit.ConnectedGroupHeading(title)
+    com.example.chat.ui.kit.ConnectedGroup(content = rows)
+    if (help != null) Text(help, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), color = LocalAppColors.current.foregroundSecondary,
+        fontSize = 13.sp, lineHeight = 18.sp)
+    Spacer(Modifier.height(12.dp))
+}
+
+/** Same anatomy as the shared settings row, for a row that opens something. Null [onTap] makes it plain text. */
 @Composable
 internal fun CallSettingsListTile(
     title: String, modifier: Modifier = Modifier,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    iconColor: androidx.compose.ui.graphics.Color? = null,
+    icon: ChatyIconId? = null,
     subtitle: String? = null,
-    // Prior: trailing: (@Composable () -> Unit)? = null,
-    // Consolidated call-site argument: trailing = { CallSettingsChevron() },
-    // CS3-24: all local navigation tiles share this slot; callers keep their existing actions.
     trailing: (@Composable () -> Unit)? = { CallSettingsChevron() },
-    onTap: () -> Unit,
+    onTap: (() -> Unit)?,
 ) {
     val colors = LocalAppColors.current
-    var focused by remember { mutableStateOf(false) }
-    androidx.compose.material3.ListItem(
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (focused) Modifier.border(2.dp, colors.primary,
-                androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) else Modifier)
-            // Prior: .clickable(role = Role.Button, onClickLabel = "Change $title", onClick = onTap),
-            .clickable(role = Role.Button, onClickLabel = title, onClick = onTap),
-        headlineContent = { Text(title, color = colors.foreground) },
-// Previous implementation retained:         supportingContent = subtitle?.let { value -> { Text(value, color = colors.foregroundSecondary) } },
-// Previous implementation retained:         leadingContent = icon?.let { glyph -> { Icon(glyph, null, Modifier.size(24.dp), tint = iconColor ?: colors.primary) } },
-        supportingContent = { if (subtitle != null) Text(subtitle, color = colors.foregroundSecondary) },
-        leadingContent = { if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = iconColor ?: colors.primary) },
-        trailingContent = trailing,
-        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = colors.surface),
-    )
+    Row(
+        modifier.fillMaxWidth()
+            .then(if (onTap != null) Modifier.clickable(role = Role.Button, onClick = onTap) else Modifier)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(
+                Modifier.size(42.dp).background(colors.primary.copy(alpha = 0.15f), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(42.dp)),
+                contentAlignment = Alignment.Center,
+            ) { ChatyIcon(icon, size = 22.dp, color = colors.primary) }
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = colors.foreground, fontSize = 16.sp, fontWeight = FontWeight.W600, letterSpacing = (-0.1).sp)
+            if (!subtitle.isNullOrEmpty()) {
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, color = colors.foregroundSecondary, fontSize = 13.sp, lineHeight = 17.sp)
+            }
+        }
+        if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
+    }
 }
 
 /** Matching/sorting presentation helper; never changes selected IDs or contact identity. */
@@ -1053,22 +865,24 @@ private fun CallSettingsManyContactsPreview() = CallSettingsContactPreviewFixtur
 /** Device-local help, deliberately no claim that the server has accepted a local choice. */
 internal val callSettingsHelpText = """
 Who can call me
-Your choice is saved on this device. The server value shown on the page is the value loaded when this page opened, not a live confirmation after every change. Open Privacy Center to review the server policy. Excluded contacts are people selected under My Contacts Except.
+Choose who may reach you by voice or video. The page also shows the choice stored on the server when the two differ. Privacy Center has the full list.
 
-Call experience
-A call experience bundle selects a complete call screen design. Floating call bubble needs Android's Display over other apps permission. Picture-in-picture needs device support and can be blocked in Android Settings.
+Call screen
+The style changes how ringing, talking and ended calls look. The floating bubble needs Android's permission to display over other apps.
 
-Audio and data
-Audio & Speakers opens output-routing controls. Low data usage reduces mobile data use; video may look softer. This is not a promise about data charges or network quality.
+Quiet hours
+New calls still arrive and can be answered, without sound or vibration. A call that is already ringing is not changed.
+
+Low data usage
+Uses less mobile data. Video may look softer.
 
 Permissions
-Microphone is needed for call audio; camera is needed for video. Permission checks do not prove that calls will connect. Android can also restrict notifications and background activity.
+Calls need the microphone, and video needs the camera. Android can also limit notifications and background work.
 
-During a call
-Preparing means the call is being set up. Ringing means an answer is still awaited. Connected means the call session connected; mute, route and video controls remain subject to device permissions and available media. A failed or ended call is no longer connected. Check the call screen for the current state.
+Reset
+Puts the call screen, data and camera options back to their defaults. It does not change who can call you.
 
-Reset and safety
-Reset restores call appearance and data choices, not who can call you. Chaty cannot make emergency calls. Call recording does not start from this settings page.
+Chaty cannot make emergency calls.
 """.trimIndent()
 
 internal fun callAudioPreferenceSummary(mode: com.example.chat.core.audio.AudioPreferenceMode, saveFailed: Boolean): String {

@@ -22,6 +22,7 @@ enum class Trigger(val key: String, @StringRes val label: Int) {
     Tracking("track", R.string.trigger_tracking),
     Downloads("download", R.string.trigger_downloads),
     Quiet("quiet", R.string.trigger_quiet),
+    Recording("recording", R.string.isl_trigger_recording),
 }
 
 enum class IslandKind(val key: String, @StringRes val label: Int, val popup: Boolean) {
@@ -65,11 +66,11 @@ fun kindOf(m: IslandMode): IslandKind? = when (m) {
     }
     is IslandMode.Call -> IslandKind.Call
     is IslandMode.Media -> IslandKind.Media
-    is IslandMode.Timer -> IslandKind.Timer
+    is IslandMode.Timer, is IslandMode.Recording -> IslandKind.Timer
     is IslandMode.Live -> when (m.kind) {
         LiveKind.Navigation -> IslandKind.Navigation
         LiveKind.Tracking -> IslandKind.Tracking
-        LiveKind.Download -> IslandKind.Download
+        LiveKind.Download, LiveKind.Upload -> IslandKind.Download
     }
     IslandMode.Idle -> null
 }
@@ -84,7 +85,8 @@ enum class SwipeAction(val key: String, @StringRes val label: Int) {
     OpenApp("open", R.string.swipe_act_open),
     NextTrack("next", R.string.swipe_act_next),
     PrevTrack("prev", R.string.swipe_act_prev),
-    PlayPause("playpause", R.string.swipe_act_playpause);
+    PlayPause("playpause", R.string.swipe_act_playpause),
+    Switch("switch", R.string.isl_swipe_switch);
 
     companion object {
         fun from(key: String?, def: SwipeAction) = entries.firstOrNull { it.key == key } ?: def
@@ -133,14 +135,21 @@ object IslandSettings {
     val animSpeed = setting("speed", 1f)
     val glow = setting("glow", true)
     val haptics = setting("haptics", true)
-    val theme = setting("theme", 0)
-    val accentSource = setting("accentSource", 0)
+    /** Index into IslandMotionStyle: natural, bouncy, calm. */
+    val motionStyle = setting("motionStyle", 0)
+    /** False: a tap opens the card and a hold opens the app. True: the other way round. */
+    val expandOnHold = setting("expandOnHold", false)
+    /** Seconds a message stays wide. Zero leaves it to the kind of message. */
+    val alertSec = setting("alertSec", 0)
+    /** Index into IslandMessageDetail: name and text, name only, neither. */
+    val messageDetail = setting("messageDetail", 0)
+    /** Buttons and the position bar on the music card. */
+    val musicControls = setting("musicControls", true)
     val accentSeed = setting("accentSeed", 0xFF7B3DF5.toInt())
-    val bgStyle = setting("bgStyle", 0)
-    val bgColor = setting("bgColor", 0xFF14121C.toInt())
     val islandAppAccent = setting("islandAppAccent", false)
     val autoCollapseSec = setting("autoCollapse", 6)
     val idlePill = setting("idlePill", true)
+    /** Older installs could switch track swipes off here. Read once, to pick the swipe defaults. */
     val swipeSkip = setting("swipeSkip", true)
     val stickyNotif = setting("stickyNotif", false)
     val onboarded = setting("onboarded", false)
@@ -150,8 +159,8 @@ object IslandSettings {
     val blockedApps = MutableStateFlow<Set<String>>(emptySet())
     val swipeUp = MutableStateFlow(SwipeAction.Dismiss)
     val swipeDown = MutableStateFlow(SwipeAction.None)
-    val swipeLeft = MutableStateFlow(SwipeAction.NextTrack)
-    val swipeRight = MutableStateFlow(SwipeAction.PrevTrack)
+    val swipeLeft = MutableStateFlow(SwipeAction.Switch)
+    val swipeRight = MutableStateFlow(SwipeAction.Switch)
 
     fun swipeFlow(d: SwipeDir): MutableStateFlow<SwipeAction> = when (d) {
         SwipeDir.Left -> swipeLeft
@@ -165,6 +174,9 @@ object IslandSettings {
         val source = ctx.applicationContext.getSharedPreferences("chaty_island", Context.MODE_PRIVATE)
         storage = source
         stored.forEach { it.read(source) }
+        // The island is on only when it was turned on in Chaty. This copy never says otherwise.
+        if (!com.example.chat.DynamicIslandNotificationListener.isEnabled(ctx.applicationContext)) enabled.value = false
+        (ctx.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(IslandAccessWatch)
         val all = Trigger.entries.map { it.key }.toSet()
         val saved = source.getStringSet("triggers", null)
         val known = source.getStringSet("triggersSeen", setOf("notif", "media", "call", "charge", "timer", "device")).orEmpty()
@@ -214,12 +226,14 @@ object IslandSettings {
     }
     fun kindDurationMs(m: IslandMode): Long? {
         val category = kindOf(m) ?: return null
-        val seconds = kindStyle(category).durationSec
-        return if (seconds > 0) seconds.toLong() * 1000 else null
+        val seconds = kindStyle(category).durationSec.takeIf { it > 0 }
+            ?: alertSec.value.takeIf { it > 0 && m is IslandMode.Notification && !m.brief }
+        return seconds?.let { it * 1000L }
     }
     fun setTrigger(t: Trigger, on: Boolean) {
         triggers.value = triggers.value.toMutableSet().apply { if (on) add(t.key) else remove(t.key) }
         save()
+        IslandControl.triggersChanged()
     }
     fun setBlocked(pkg: String, blocked: Boolean) {
         blockedApps.value = blockedApps.value.toMutableSet().apply { if (blocked) add(pkg) else remove(pkg) }
@@ -231,26 +245,18 @@ object IslandSettings {
         heightScale.value = h.coerceIn(0.7f, 1.6f)
         save()
     }
-    fun resetShape() { preset(1f, 1f, 1f) }
     fun resetKinds() { kindStyles.value = emptyMap(); save() }
-    fun resetLook() {
-        corner.value = 1f; animSpeed.value = 1f
-        glow.value = true; haptics.value = true
-        save()
-    }
-    fun reset() {
-        offsetX.value = 0f; offsetY.value = 10f
-        resetShape()
-    }
     fun resetAll() {
-        // Keep activation, setup completion, trigger choices and blocked apps.
+        // Keep activation, setup completion, trigger choices, blocked apps and what messages reveal.
+        val revealed = messageDetail.value
         val wasEnabled = enabled.value
         val setupComplete = onboarded.value
         stored.forEach { it.restore() }
         enabled.value = wasEnabled; onboarded.value = setupComplete
+        messageDetail.value = revealed
         kindStyles.value = emptyMap()
         swipeUp.value = SwipeAction.Dismiss; swipeDown.value = SwipeAction.None
-        swipeLeft.value = SwipeAction.NextTrack; swipeRight.value = SwipeAction.PrevTrack
+        swipeLeft.value = SwipeAction.Switch; swipeRight.value = SwipeAction.Switch
         save()
     }
 }

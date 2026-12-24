@@ -1,196 +1,103 @@
 package com.example.chat.island.ui
 
-import com.example.chat.ui.kit.chatyPredictiveBack
-
-import com.example.chat.island.ui.components.IslandIcon as Icon
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.chat.R
 import com.example.chat.island.core.IslandControl
-import com.example.chat.island.engine.IslandService
 import com.example.chat.island.core.IslandSettings
 import com.example.chat.island.core.Perms
-import com.example.chat.island.ui.onboarding.OnboardingScreen
-import com.example.chat.island.ui.screens.AboutScreen
-import com.example.chat.island.ui.screens.ActivitiesScreen
-import com.example.chat.island.ui.screens.AppsScreen
-import com.example.chat.island.ui.screens.CustomizeScreen
-import com.example.chat.island.ui.screens.HomeScreen
+import com.example.chat.island.engine.IslandController
+import com.example.chat.island.ui.theme.IslandLocale
+import com.example.chat.ui.kit.ChatyPredictiveBackHandler
+import com.example.chat.ui.kit.ChatyPredictiveBackSurface
+import com.example.chat.ui.settings.developer.DeveloperMode
+import com.example.chat.ui.theme.LocalAppColors
 
-private enum class IslandTab(val labelRes: Int, val icon: ImageVector) {
-    Home(R.string.island_tab_home, Icons.Outlined.Home),
-    Activities(R.string.island_tab_activities, Icons.Outlined.Bolt),
-    Customize(R.string.island_tab_customize, Icons.Outlined.Tune),
-    Apps(R.string.island_tab_apps, Icons.Outlined.Apps),
-    About(R.string.island_tab_about, Icons.Outlined.Info),
+private enum class IslandPage { Setup, Settings, Apps, Advanced }
+
+/** What Android allows right now. Read again every time the person comes back from its settings. */
+internal data class IslandAccess(
+    val overlay: Boolean, val accessibility: Boolean, val notifications: Boolean,
+    val bluetooth: Boolean, val battery: Boolean,
+) {
+    val canDraw: Boolean get() = overlay || accessibility
 }
 
+/** Dynamic Island in Settings: setup the first time, the options after that. */
 @Composable
 fun DynamicIslandHostScreen(onBack: () -> Unit) {
-    com.example.chat.island.ui.theme.IslandLocale {
-        com.example.chat.island.ui.theme.AppTheme { IslandSettingsContent(onBack) }
+    val context = LocalContext.current.applicationContext
+    remember(context) {
+        IslandSettings.init(context)
+        IslandControl.loadNotice(context)
+        IslandController.attach(context)
+        DeveloperMode.load(context)
+        true
     }
-}
-
-@Composable
-private fun IslandSettingsContent(onBack: () -> Unit) {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) { IslandSettings.init(context.applicationContext) }
-
-    // Bumped on every ON_RESUME so permission checks re-run after the user
-    // returns from a system settings screen.
-    var tick by remember { mutableIntStateOf(0) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) tick++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    var visit by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) visit++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val access = remember(visit) {
+        IslandAccess(Perms.overlay(context), Perms.accessibility(context), Perms.listener(context),
+            Perms.bluetooth(context), Perms.battery(context))
+    }
+    // Asked from here and not from a page: a page may run in another language, whose context cannot start a request.
+    val askBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { visit++ }
+    val requestBluetooth: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= 31) askBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT)
     }
 
-    val onboarded by IslandSettings.onboarded.collectAsState()
     val enabled by IslandSettings.enabled.collectAsState()
-    val running by IslandService.running.collectAsState()
+    val first = if (IslandSettings.onboarded.value || enabled) IslandPage.Settings else IslandPage.Setup
+    var pageName by rememberSaveable { mutableStateOf(first.name) }
+    val saved = IslandPage.valueOf(pageName)
+    // Leaving developer mode also closes the page that belongs to it.
+    val page = if (saved == IslandPage.Advanced && !DeveloperMode.enabled) IslandPage.Settings else saved
 
-    val coreOk = remember(tick) { Perms.coreOk(context) }
-    val ready = onboarded && coreOk
-
-    LaunchedEffect(ready, enabled, running) {
-        if (ready && enabled && !running) {
-            IslandControl.start(context)
-        }
+    val back: () -> Unit = {
+        if (page == IslandPage.Settings || (page == IslandPage.Setup && !IslandSettings.onboarded.value)) onBack()
+        else pageName = IslandPage.Settings.name
     }
-
-    if (!ready) {
-        com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = ready) {
-            // Previous registration retained inactive: BackHandler { onBack() }
-            com.example.chat.ui.kit.ChatyPredictiveBackHandler { onBack() }
-            OnboardingScreen(tick = tick)
-        }
-        return
-    }
-
-    var selectedTabName by rememberSaveable { mutableStateOf(IslandTab.Home.name) }
-    val selectedTab = IslandTab.valueOf(selectedTabName)
-    val haptics = LocalHapticFeedback.current
-
-    // Back from any secondary tab returns to Home first; Home backs out.
-    val islandBack = com.example.chat.ui.kit.rememberChatyBackPresentation(selectedTabName)
-    // Previous registration retained inactive: BackHandler {
-    com.example.chat.ui.kit.ChatyPredictiveBackHandler(presentation = islandBack) {
-        if (selectedTab != IslandTab.Home) {
-            selectedTabName = IslandTab.Home.name
-        } else {
-            onBack()
-        }
-    }
-
-    val selectTab: (IslandTab) -> Unit = { tab ->
-        if (tab.name != selectedTabName) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            selectedTabName = tab.name
-        }
-    }
-
-    BoxWithConstraints(Modifier.chatyPredictiveBack(islandBack).fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
-
-        Row(Modifier.fillMaxSize()) {
-            if (useRail) {
-                NavigationRail {
-                    IslandTab.entries.forEach { tab ->
-                        NavigationRailItem(
-                            selected = tab == selectedTab,
-                            onClick = { selectTab(tab) },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(stringResource(tab.labelRes)) },
-                        )
+    Box(Modifier.fillMaxSize().background(LocalAppColors.current.background)) {
+        ChatyPredictiveBackSurface(resetKey = page) {
+            ChatyPredictiveBackHandler(onBack = back)
+            IslandLocale {
+                when (page) {
+                    IslandPage.Setup -> IslandSetupPage(access, requestBluetooth, back) {
+                        IslandSettings.onboarded.value = true
+                        IslandControl.start(context)
+                        pageName = IslandPage.Settings.name
                     }
-                }
-            }
-
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                bottomBar = {
-                    if (!useRail) {
-                        NavigationBar {
-                            IslandTab.entries.forEach { tab ->
-                                NavigationBarItem(
-                                    selected = tab == selectedTab,
-                                    onClick = { selectTab(tab) },
-                                    icon = { Icon(tab.icon, contentDescription = null) },
-                                    label = { Text(stringResource(tab.labelRes)) },
-                                )
-                            }
-                        }
-                    }
-                },
-            ) { padding ->
-                AnimatedContent(
-                    targetState = selectedTab,
-                    modifier = Modifier
-                        .padding(padding)
-                        .fillMaxSize(),
-                    transitionSpec = {
-                        if (targetState.ordinal > initialState.ordinal) {
-                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
-                                (slideOutHorizontally { -it / 3 } + fadeOut())
-                        } else {
-                            (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
-                                (slideOutHorizontally { it / 3 } + fadeOut())
-                        }
-                    },
-                    label = "islandTab",
-                ) { tab ->
-                    when (tab) {
-                        IslandTab.Home -> HomeScreen(tick = tick)
-                        IslandTab.Activities -> ActivitiesScreen()
-                        IslandTab.Customize -> CustomizeScreen()
-                        IslandTab.Apps -> AppsScreen()
-                        IslandTab.About -> AboutScreen(tick = tick)
-                    }
+                    IslandPage.Settings -> IslandSettingsPage(
+                        access, requestBluetooth, back,
+                        onSetup = { pageName = IslandPage.Setup.name },
+                        onApps = { pageName = IslandPage.Apps.name },
+                        onAdvanced = { pageName = IslandPage.Advanced.name },
+                    )
+                    IslandPage.Apps -> IslandAppsPage(back)
+                    IslandPage.Advanced -> IslandAdvancedPage(back)
                 }
             }
         }

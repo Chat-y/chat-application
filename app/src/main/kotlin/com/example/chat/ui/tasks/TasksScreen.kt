@@ -64,6 +64,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.chat.ui.kit.specOrSnap
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -490,7 +492,7 @@ private fun TaskListView(
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + com.example.chat.ui.theme.LocalDockClearance.current),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Stable keys keep per-item state (expand, swipe, animations) attached
@@ -528,17 +530,16 @@ private fun TaskListCard(
     val zone = ZoneId.systemDefault()
     val due = task.dueAt?.atZone(zone)
     // TAS-UI-4 (revised): card radius from the theme, shadow color from tokens (Bandi 2026-11-17).
-    val cardShape = RoundedCornerShape(LocalThemeConfig.current.cornerRadius.toFloat().dp)
+    val cardShape = com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, cardShape, ambientColor = colors.shadow, spotColor = colors.shadow)
             .clip(cardShape)
-            .background(colors.surfaceElevated)
+            .background(com.example.chat.ui.kit.chatyTileColor())
             .border(
                 width = 1.dp,
-                color = if (isOverdue) colors.error.copy(alpha = 0.4f) else colors.borderSubtle,
+                color = if (isOverdue) colors.error.copy(alpha = 0.4f) else Color.Transparent,
                 shape = cardShape,
             )
             // Prior: .shadow(4.dp, RoundedCornerShape(18.dp)) .clip(RoundedCornerShape(18.dp)) border shape 18.dp
@@ -658,6 +659,26 @@ private fun KanbanBoard(
     val groupedByStatus = remember(filtered) { filtered.groupBy { it.status } }
     val columnBounds = remember { mutableStateOf(mapOf<TaskStatus, Rect>()) }
     val density = LocalDensity.current
+    val boardReduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val boardScroll = rememberScrollState()
+    var boardWidth by remember { mutableStateOf(0) }
+    // Holding a card at either side brings the next stage into reach.
+    val dragging = draggedTask != null
+    LaunchedEffect(dragging) {
+        if (!dragging) return@LaunchedEffect
+        val edge = with(density) { 56.dp.toPx() }
+        val fastest = with(density) { 14.dp.toPx() }
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            val x = pointerRoot.x - boardOrigin.x
+            val pull = when {
+                x < edge -> -(1f - (x / edge).coerceIn(0f, 1f))
+                x > boardWidth - edge -> 1f - ((boardWidth - x) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (pull != 0f) boardScroll.scrollTo((boardScroll.value + pull * fastest).toInt().coerceIn(0, boardScroll.maxValue))
+        }
+    }
 
     BoxWithConstraintsCompat { maxWidthPx, maxHeightPx ->
         val columnWidthDp = with(density) {
@@ -675,10 +696,10 @@ private fun KanbanBoard(
         }
 
         // Prior: Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().onGloballyPositioned { boardOrigin = it.positionInRoot() }) {
+        Box(Modifier.fillMaxSize().padding(bottom = com.example.chat.ui.theme.LocalDockClearance.current).onGloballyPositioned { boardOrigin = it.positionInRoot(); boardWidth = it.size.width }) {
             Row(
                 modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(boardScroll)
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -698,16 +719,10 @@ private fun KanbanBoard(
                         modifier = Modifier
                             // Prior: .heightIn(min = with(density) { (maxHeightPx - 24).toDp() })
                             .width(columnWidthDp)
-                            .height(with(density) { (maxHeightPx - 24).coerceAtLeast(0f).toDp() }) // TAS-025: bounded so the stage list can be a LazyColumn
-                            // TAS-UI-6: soft shadow on the kanban column that holds the cards.
-                            .shadow(3.dp, columnShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                            .height((with(density) { (maxHeightPx - 24).coerceAtLeast(0f).toDp() } - com.example.chat.ui.theme.LocalDockClearance.current).coerceAtLeast(0.dp)) // TAS-025: bounded so the stage list can be a LazyColumn
                             .clip(columnShape)
                             .background(targetBg)
-                            .border(
-                                width = if (isDropTarget) 1.5.dp else 1.dp,
-                                color = if (isDropTarget) colors.primary else colors.border,
-                                shape = columnShape,
-                            )
+                            .border(1.5.dp, if (isDropTarget) colors.primary else Color.Transparent, columnShape)
                             // Prior: .shadow(3.dp, RoundedCornerShape(18.dp)) .clip(RoundedCornerShape(18.dp)) border shape 18.dp
                             .onGloballyPositioned { coords ->
                                 columnBounds.value = columnBounds.value + (status to coords.boundsInRoot())
@@ -756,6 +771,7 @@ private fun KanbanBoard(
                         // TAS-025: bounded LazyColumn with stable task IDs (was a for loop).
                         LazyColumn(Modifier.weight(1f)) {
                         items(columnTasks, key = { it.id }) { task ->
+                            Column(Modifier.animateItem(placementSpec = com.example.chat.ui.kit.ChatySprings.expand.specOrSnap(boardReduceMotion))) {
                             KanbanCard(
                                 task = task,
                                 colors = colors,
@@ -796,6 +812,7 @@ private fun KanbanBoard(
                                 },
                             )
                             Spacer(Modifier.height(8.dp))
+                            }
                         }
                         }
                     }
@@ -887,14 +904,12 @@ private fun KanbanCardBody(
     val previous = TaskWorkflow.previous(task.status)
     val next = TaskWorkflow.next(task.status)
     // TAS-UI-5 (revised): card radius from the theme, shadow color from tokens (Bandi 2026-11-17).
-    val cardShape = RoundedCornerShape(LocalThemeConfig.current.cornerRadius.toFloat().dp)
+    val cardShape = com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, cardShape, ambientColor = colors.shadow, spotColor = colors.shadow)
             .clip(cardShape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, cardShape)
+            .background(com.example.chat.ui.kit.chatyTileColor())
             // Prior: .shadow(3.dp, RoundedCornerShape(12.dp)) .clip(RoundedCornerShape(12.dp)) border shape 12.dp
             .clickable(enabled = showActions, onClick = onOpenDetail)
             .padding(12.dp),

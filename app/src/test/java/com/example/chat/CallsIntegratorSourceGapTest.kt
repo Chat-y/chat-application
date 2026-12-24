@@ -10,10 +10,10 @@ class CallsIntegratorSourceGapTest {
     private fun source(relative: String): String =
         listOf(java.io.File("src/main/$relative"), java.io.File("app/src/main/$relative")).first { it.isFile }.readText()
         .lineSequence().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
-    @Test fun iosDeclineAndNextcloudCopyMatchRealActions() {
+    @Test fun slidesKeepDeclineAndCompactUsesPlainButtons() {
         val body = source("kotlin/com/example/chat/ui/calls/bundles/BundleIncomingCallView.kt")
-        assertTrue(body.contains("onConfirmed, onDecline, Modifier.fillMaxWidth()"))
-        assertTrue(body.contains("text = \"Swipe up to answer\""))
+        assertTrue(body.contains("AnswerSlider(p, choice.enabled, choice.onAccept, choice.onDecline)"))
+        assertTrue(body.contains("private fun CompactAnswer("))
         assertFalse(body.contains("color = Color.White"))
     }
     @Test fun keypadChecksSystemPolicyAtEachTapAndWaitsForInitiation() {

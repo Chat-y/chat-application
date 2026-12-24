@@ -1,115 +1,90 @@
 package com.example.chat.ui.settings.universal
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.PhotoSizeSelectSmall
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chat.core.preferences.ChatyPreferencesController
 import com.example.chat.ui.icons.ChatyIcon
 import com.example.chat.ui.icons.ChatyIconId
-import com.example.chat.ui.icons.ChatyIconPackCatalog
 import com.example.chat.ui.icons.ChatyIconThemeId
+import com.example.chat.ui.kit.ChatyChoiceTile
 import com.example.chat.ui.kit.ChatyHapticsPort
+import com.example.chat.ui.kit.ChatyModalShape
+import com.example.chat.ui.kit.ChatySprings
+import com.example.chat.ui.kit.ChatyTaskField
+import com.example.chat.ui.kit.ChatyTextButton
+import com.example.chat.ui.kit.ConnectedGroup
+import com.example.chat.ui.kit.ConnectedGroupHeading
+import com.example.chat.ui.kit.chatyTileColor
+import com.example.chat.ui.kit.rememberChatyReduceMotion
+import com.example.chat.ui.kit.spec
+import com.example.chat.ui.kit.specOrSnap
+import com.example.chat.ui.kit.springInteractiveScale
+import com.example.chat.ui.settings.ChatySettingsPage
+import com.example.chat.ui.settings.developer.DeveloperMode
 import com.example.chat.ui.settings.rememberPreferencesVersion
-import com.example.chat.ui.theme.LocalThemeConfig
+import com.example.chat.ui.theme.LocalAppColors
+import com.example.chat.ui.theme.LocalChatyForm
+import kotlinx.coroutines.launch
 
-// Exact Flutter material color constants used by the Dart screen.
-private val White10 = Color(0x1AFFFFFF)
-private val White12 = Color(0x1FFFFFFF)
-// White24 was the fixed dark-theme radio/handle tint; chrome now uses theme tokens.
-// private val White24 = Color(0x3DFFFFFF)
-private val White70 = Color(0xB3FFFFFF)
-private val Black12 = Color(0x1F000000)
-private val Black38 = Color(0x61000000)
-private val Black87 = Color(0xDD000000)
-private val SignalGreen = Color(0xFF10B981)
+/** The nine icons on every pack card. */
+private val SampleIcons = listOf(
+    ChatyIconId.chats, ChatyIconId.callAudio, ChatyIconId.camera,
+    ChatyIconId.microphone, ChatyIconId.send, ChatyIconId.gallery,
+    ChatyIconId.notifications, ChatyIconId.lock, ChatyIconId.settings,
+)
+private val CardWidth = 156.dp
+private val CardGap = 10.dp
 
-/** Dart grid delegates (shrinkWrap inside the page ListView) replayed as
- *  weighted rows so no lazy grid nests inside the scrolling page. */
-@Composable
-private fun <T> FixedGrid(
-    items: List<T>,
-    columns: Int,
-    horizontalSpacing: Dp,
-    verticalSpacing: Dp,
-    cellAspectRatio: Float,
-    cell: @Composable (T) -> Unit,
-) {
-    items.chunked(columns).forEachIndexed { rowIndex, row ->
-        if (rowIndex > 0) Spacer(Modifier.height(verticalSpacing))
-        Row {
-            row.forEachIndexed { index, item ->
-                Box(Modifier.weight(1f).aspectRatio(cellAspectRatio)) { cell(item) }
-                if (index < row.lastIndex) Spacer(Modifier.width(horizontalSpacing))
-            }
-            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-        }
-    }
-}
-
-/** Port of lib/features/settings/universal/universal_chaty_icons_screen.dart:
- *  active-theme live preview with dark/light + micro-size toggles, the ten
- *  theme selection cards, the 14-icon contact sheet, and the searchable
- *  individual catalogue with the multi-theme detail modal. Applying a theme
- *  writes universal.iconTheme = theme.title (Dart _applyTheme) and reports
- *  the Dart snackbar text via [onMessage] (2s snackbar in Dart).
- *
- *  UNCOMPILED (Compose) - CI is the compiler check. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Choose the icon pack. Tapping a card changes every icon in the app at once and saves the choice. */
 @Composable
 fun UniversalChatyIconsScreen(
     preferences: ChatyPreferencesController,
@@ -117,612 +92,211 @@ fun UniversalChatyIconsScreen(
     onMessage: (String) -> Unit = {},
 ) {
     rememberPreferencesVersion(preferences)
-    val config = LocalThemeConfig.current
+    val colors = LocalAppColors.current
     val view = LocalView.current
-    val prefs = preferences.universal
-    val activeTheme = ChatyIconThemeId.fromString(prefs.iconTheme)
+    val still = rememberChatyReduceMotion()
+    val active = ChatyIconThemeId.fromString(preferences.universal.iconTheme)
+    val variants = preferences.universal.iconVariants
+    val step = with(LocalDensity.current) { (CardWidth + CardGap).roundToPx() }
+    val row = rememberScrollState(initial = (active.ordinal * step - step / 2).coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
 
-    var showThemeSelector by remember { mutableStateOf(false) }
-    var resetTheme by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("All") }
-    var previewIsDark by remember { mutableStateOf(true) }
-    var microSizePreview by remember { mutableStateOf(false) }
-    var detailIcon by remember { mutableStateOf<ChatyIconId?>(null) }
-
-    val previewSize = UniversalIconsLogic.previewSize(microSizePreview).dp
-    val filtered = UniversalIconsLogic.filteredIcons(selectedCategory, searchQuery)
-
-    val accent = Color(config.accentColor)
-    val surface = Color(config.surfaceColor)
-    val primaryText = Color(config.primaryTextColor)
-    val secondaryText = Color(config.secondaryTextColor)
-    val previewIconColor = if (previewIsDark) Color.White else Black87
-
-    fun applyTheme(theme: ChatyIconThemeId) {
-        if (!ChatyIconPackCatalog.isSelectable(theme)) return
+    fun usePack(pack: ChatyIconThemeId) {
+        // Leaves the card before the chosen one in view, so there is always something to go back to.
+        scope.launch { row.animateScrollTo((pack.ordinal * step - step / 2).coerceAtLeast(0), ChatySprings.expand.specOrSnap(still)) }
+        if (pack == active && variants.isEmpty()) return
         ChatyHapticsPort.selection(view)
-        // A whole-pack selection replaces prior per-icon choices. Later per-icon edits still override it.
-        preferences.updateUniversal(preferences.universal.copy(iconTheme = theme.title, iconVariants = emptyMap()))
-        // Dart snackbar: '<title> icon theme applied across Chaty', 2s.
-        onMessage("${theme.title} icon theme applied across Chaty")
+        // One pack for every icon: choosing a pack clears earlier choices for single icons.
+        preferences.updateUniversal(preferences.universal.copy(iconTheme = pack.storedId, iconVariants = emptyMap()))
     }
 
-    UniversalScaffold(
-        title = "Universal Chaty Icons",
-        onBack = onBack,
-        actions = {
-            TextButton(onClick = { resetTheme = true; showThemeSelector = true }) {
-
-//Icon(Icons.Rounded.Refresh, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.refresh, Icons.Rounded.Refresh, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Reset", color = accent, fontSize = 12.5.sp)
-            }
-        },
-    ) {
-        // SECTION 1: active live preview with light/dark and size toggles.
-        Column(
-            Modifier.fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(accent.copy(alpha = 0.18f), surface),
-                    ),
-                    RoundedCornerShape(18.dp),
-                )
-                .border(1.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                .padding(16.dp),
+    ChatySettingsPage(title = "Icons", subtitle = "One style for every icon in Chaty", onBack = onBack) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(row).height(IntrinsicSize.Min).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
+            ChatyIconThemeId.entries.forEach { pack ->
+                PackCard(pack, applied = pack == active, onClick = { usePack(pack) }, modifier = Modifier.width(CardWidth).fillMaxHeight())
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        PackPreview(active)
+        if (variants.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            ConnectedGroup {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "ACTIVE THEME",
-                        color = accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.W800,
-                        letterSpacing = 1.1.sp,
+                        if (variants.size == 1) "1 icon uses a different pack" else "${variants.size} icons use a different pack",
+                        Modifier.weight(1f), color = colors.foreground, fontSize = 14.sp,
                     )
-                    Spacer(Modifier.height(2.dp))
-//                    Text(activeTheme.title, color = primaryText, fontSize = 18.sp, fontWeight = FontWeight.W800)
-                    Text(iconPackDisplayLabel(activeTheme, activeTheme), color = primaryText, fontSize = 18.sp, fontWeight = FontWeight.W800)
-                }
-                Row(
-                    Modifier.background(accent, RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // On-accent text/icon come from the theme token, not a fixed color.
-                    val onAccent = Color(config.onAccentColor)
-                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = null, color = onAccent, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Applied", color = onAccent, fontSize = 11.sp, fontWeight = FontWeight.W800)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(activeTheme.description, color = secondaryText, fontSize = 12.5.sp)
-            Spacer(Modifier.height(12.dp))
-            Row {
-                FilterChip(
-                    selected = previewIsDark,
-                    onClick = { previewIsDark = !previewIsDark },
-                    label = { Text(if (previewIsDark) "Dark Preview" else "Light Preview", fontSize = 11.sp) },
-                    leadingIcon = {
-                        Icon(
-                            if (previewIsDark) Icons.Filled.DarkMode else Icons.Filled.LightMode,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    },
-                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accent.copy(alpha = 0.2f),
-                    ),
-                )
-                Spacer(Modifier.width(8.dp))
-                FilterChip(
-                    selected = microSizePreview,
-                    onClick = { microSizePreview = !microSizePreview },
-                    label = { Text(if (microSizePreview) "20px Micro" else "26px Standard", fontSize = 11.sp) },
-                    leadingIcon = {
-                        Icon(com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.aspectRatio), contentDescription = null, modifier = Modifier.size(14.dp))
-                    },
-                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accent.copy(alpha = 0.2f),
-                    ),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(
-                        if (previewIsDark) Color.Black.copy(alpha = 0.8f) else Color.White,
-                        RoundedCornerShape(14.dp),
+                    ChatyTextButton(
+                        onClick = { preferences.updateUniversal(preferences.universal.copy(iconVariants = emptyMap())) },
+                        label = "Use one pack",
                     )
-                    .border(1.dp, if (previewIsDark) White12 else Black12, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ChatyIcon(ChatyIconId.chats, size = previewSize, color = accent, themeOverride = activeTheme)
-                ChatyIcon(ChatyIconId.search, size = previewSize, color = previewIconColor, themeOverride = activeTheme)
-                ChatyIcon(ChatyIconId.camera, size = previewSize, color = previewIconColor, themeOverride = activeTheme)
-                ChatyIcon(ChatyIconId.calls, size = previewSize, color = previewIconColor, themeOverride = activeTheme)
-                ChatyIcon(ChatyIconId.signal, size = previewSize * 0.9f, color = SignalGreen, themeOverride = activeTheme)
-                ChatyIcon(ChatyIconId.more, size = previewSize, color = previewIconColor, themeOverride = activeTheme)
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-
-        // Available families share the same selector. Owner decision (2026-11-04):
-        // unavailable packs are removed from the picker, so only selectable themes are counted.
-        Text(
-//            "${ChatyIconThemeId.entries.size} ICON PACK OPTIONS",
-            "ICON PACK",
-            color = secondaryText,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.W800,
-            letterSpacing = 0.8.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        // Previous enum order retained: ChatyIconThemeId.entries.forEachIndexed { index, itemTheme ->
-        // Previous expanded pack list retained in full; only the applied pack row is shown initially.
-//        iconPackDisplayOrder(activeTheme).forEachIndexed { index, itemTheme ->
-//            if (index > 0) Spacer(Modifier.height(10.dp))
-//            val isSelected = activeTheme == itemTheme
-//            val packInfo = ChatyIconPackCatalog.info(itemTheme)
-//            val selectable = packInfo?.available ?: true
-//            val groupIconColor = if (isSelected) accent else if (previewIsDark) Color.White else Color.Black
-//            Column(
-//                Modifier.fillMaxWidth()
-//                    .clip(RoundedCornerShape(16.dp))
-//                    .clickable(enabled = selectable) { resetTheme = false; showThemeSelector = true }
-//                    .background(
-//                        if (isSelected) accent.copy(alpha = 0.12f) else surface,
-//                        RoundedCornerShape(16.dp),
-//                    )
-//                    .border(
-//                        width = if (isSelected) 2.dp else 1.dp,
-//                        color = if (isSelected) accent else secondaryText.copy(alpha = 0.25f),
-//                        shape = RoundedCornerShape(16.dp),
-//                    )
-//                    .padding(14.dp),
-//            ) {
-//                Row(verticalAlignment = Alignment.CenterVertically) {
-//                    Row(
-//                        Modifier.background(
-//                            if (previewIsDark) Color.Black.copy(alpha = 0.45f) else Color.White,
-//                            RoundedCornerShape(12.dp),
-//                        )
-//                            .border(1.dp, if (previewIsDark) White10 else Black12, RoundedCornerShape(12.dp))
-//                            .padding(horizontal = 10.dp, vertical = 8.dp),
-//                        verticalAlignment = Alignment.CenterVertically,
-//                    ) {
-//                        if (packInfo == null || com.example.chat.ui.icons.ChatyAssetIcons.hasPreview(itemTheme)) {
-//                            ChatyIcon(ChatyIconId.chats, size = previewSize * 0.9f, color = groupIconColor, themeOverride = itemTheme)
-//                            Spacer(Modifier.width(8.dp))
-//                            ChatyIcon(ChatyIconId.settings, size = previewSize * 0.9f, color = groupIconColor, themeOverride = itemTheme)
-//                        } else {
-//                            Text("No verified preview", color = secondaryText, fontSize = 10.sp)
-//                        }
-//                    }
-//                    Spacer(Modifier.width(14.dp))
-//                    Column(Modifier.weight(1f)) {
-//                        Row(verticalAlignment = Alignment.CenterVertically) {
-//                            Text(
-//                                // Previous label: itemTheme.title
-//                                iconPackDisplayLabel(itemTheme, activeTheme),
-//                                color = primaryText,
-//                                fontSize = 15.sp,
-//                                fontWeight = if (isSelected) FontWeight.W800 else FontWeight.W600,
-//                            )
-////                            // Previous factory-default badge: itemTheme == ChatyIconThemeId.hugeiconsFree
-////                            if (itemTheme == activeTheme) {
-////                                Spacer(Modifier.width(6.dp))
-////                                Text(
-////                                    // Preserve the actual pack name beside its Default display label.
-////                                    itemTheme.title,
-////                                    Modifier.background(secondaryText.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-////                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-////                                    fontSize = 9.5.sp,
-////                                    color = secondaryText,
-////                                    fontWeight = FontWeight.W600,
-////                                )
-////                            }
-//                        }
-//                        Spacer(Modifier.height(2.dp))
-//                        Text(
-//                            itemTheme.description,
-//                            color = secondaryText,
-//                            fontSize = 12.sp,
-//                            maxLines = 2,
-//                            overflow = TextOverflow.Ellipsis,
-//                        )
-//                        if (packInfo?.reason != null) {
-//                            Spacer(Modifier.height(2.dp))
-//                            Text(packInfo.reason, color = secondaryText, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-//                        }
-//                    }
-//                    Spacer(Modifier.width(8.dp))
-//                    if (isSelected) {
-//
-////Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
-//                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.checkCircle, Icons.Rounded.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
-//                    } else if (!selectable) {
-//                        Text("Unavailable", color = secondaryText, fontSize = 10.sp, fontWeight = FontWeight.W700)
-//                    } else {
-//                        Icon(com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.radioOff), contentDescription = null, tint = secondaryText.copy(alpha = 0.45f), modifier = Modifier.size(24.dp))
-//                    }
-//                }
-//            }
-//        }
-        listOf(activeTheme).forEachIndexed { index, itemTheme ->
-            if (index > 0) Spacer(Modifier.height(10.dp))
-            val isSelected = activeTheme == itemTheme
-            val packInfo = ChatyIconPackCatalog.info(itemTheme)
-            val selectable = packInfo?.available ?: true
-            val groupIconColor = if (isSelected) accent else if (previewIsDark) Color.White else Color.Black
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(enabled = selectable) { resetTheme = false; showThemeSelector = true }
-                    .background(
-                        if (isSelected) accent.copy(alpha = 0.12f) else surface,
-                        RoundedCornerShape(16.dp),
-                    )
-                    .border(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) accent else secondaryText.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(16.dp),
-                    )
-                    .padding(14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.background(
-                            if (previewIsDark) Color.Black.copy(alpha = 0.45f) else Color.White,
-                            RoundedCornerShape(12.dp),
-                        )
-                            .border(1.dp, if (previewIsDark) White10 else Black12, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (packInfo == null || com.example.chat.ui.icons.ChatyAssetIcons.hasPreview(itemTheme)) {
-                            ChatyIcon(ChatyIconId.chats, size = previewSize * 0.9f, color = groupIconColor, themeOverride = itemTheme)
-                            Spacer(Modifier.width(8.dp))
-                            ChatyIcon(ChatyIconId.settings, size = previewSize * 0.9f, color = groupIconColor, themeOverride = itemTheme)
-                        } else {
-                            Text("No verified preview", color = secondaryText, fontSize = 10.sp)
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                // Previous label: itemTheme.title
-                                iconPackDisplayLabel(itemTheme, activeTheme),
-                                color = primaryText,
-                                fontSize = 15.sp,
-                                fontWeight = if (isSelected) FontWeight.W800 else FontWeight.W600,
-                            )
-//                            // Previous factory-default badge: itemTheme == ChatyIconThemeId.hugeiconsFree
-//                            if (itemTheme == activeTheme) {
-//                                Spacer(Modifier.width(6.dp))
-//                                Text(
-//                                    // Preserve the actual pack name beside its Default display label.
-//                                    itemTheme.title,
-//                                    Modifier.background(secondaryText.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-//                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-//                                    fontSize = 9.5.sp,
-//                                    color = secondaryText,
-//                                    fontWeight = FontWeight.W600,
-//                                )
-//                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            itemTheme.description,
-                            color = secondaryText,
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (packInfo?.reason != null) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(packInfo.reason, color = secondaryText, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    if (isSelected) {
-
-//Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
-                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.checkCircle, Icons.Rounded.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
-                    } else if (!selectable) {
-                        Text("Unavailable", color = secondaryText, fontSize = 10.sp, fontWeight = FontWeight.W700)
-                    } else {
-                        Icon(com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.radioOff), contentDescription = null, tint = secondaryText.copy(alpha = 0.45f), modifier = Modifier.size(24.dp))
-                    }
                 }
             }
         }
-        // Owner decision (2026-11-04): unavailable packs are removed from the picker and
-        // replaced with more free packs, so the blocked list is no longer displayed. The
-        // provenance data stays in ChatyIconPackCatalog.blockedPacks for the audit trail.
-        // Prior honest-status section (kept for reference, not shown):
-        // if (ChatyIconPackCatalog.blockedPacks.isNotEmpty()) {
-        //     Spacer(Modifier.height(20.dp))
-        //     Text("REQUESTED PACKS - UNAVAILABLE", ...)
-        //     ChatyIconPackCatalog.blockedPacks.forEachIndexed { ... row with title/reason ... }
-        // }
-        Spacer(Modifier.height(24.dp))
-
-        // SECTION 3: 14 core actions contact sheet.
         Text(
-            "CORE ACTIONS CONTACT SHEET (DIRECT COMPARISON)",
-            color = secondaryText,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.W800,
-            letterSpacing = 0.8.sp,
+            "Chaty is not connected to the apps and companies named here. They only inspired the style.",
+            Modifier.padding(horizontal = 4.dp, vertical = 14.dp),
+            color = colors.foregroundSecondary, fontSize = 12.sp, lineHeight = 17.sp,
         )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Direct side-by-side comparison of the 14 core actions in the active theme.",
-            color = secondaryText,
-            fontSize = 12.5.sp,
-        )
-        Spacer(Modifier.height(12.dp))
-        Column(
-            Modifier.fillMaxWidth()
-                .background(surface, RoundedCornerShape(16.dp))
-                .border(1.dp, secondaryText.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                .padding(12.dp),
-        ) {
-            FixedGrid(
-                items = UniversalIconsLogic.coreContactIcons,
-                columns = 7,
-                horizontalSpacing = 8.dp,
-                verticalSpacing = 10.dp,
-                cellAspectRatio = 0.8f,
-            ) { iconId ->
-                Column(
-                    Modifier.clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            ChatyHapticsPort.light(view)
-                            detailIcon = iconId
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        Modifier.size(38.dp)
-                            .background(if (previewIsDark) Black38 else White70, RoundedCornerShape(10.dp))
-                            .border(1.dp, secondaryText.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChatyIcon(iconId, size = previewSize * 0.85f, color = primaryText, themeOverride = activeTheme)
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(iconId.name, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-
-        // SECTION 4: individual icon catalogue.
-        Text(
-            "INDIVIDUAL ICON CATALOGUE",
-            color = secondaryText,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.W800,
-            letterSpacing = 0.8.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Search and tap any icon to preview it across all 10 themes in the multi-theme modal.",
-            color = secondaryText,
-            fontSize = 12.5.sp,
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = TextStyle(color = primaryText),
-            placeholder = {
-                Text("Search icons by name (e.g. camera, calls)…", color = secondaryText)
-            },
-            leadingIcon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.search, semanticLabel = null, color = secondaryText) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = surface,
-                unfocusedContainerColor = surface,
-                focusedBorderColor = secondaryText.copy(alpha = 0.25f),
-                unfocusedBorderColor = secondaryText.copy(alpha = 0.25f),
-            ),
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            UniversalIconsLogic.categories.forEach { cat ->
-                val isSelected = selectedCategory == cat
-                FilterChip(
-                    selected = isSelected,
-                    onClick = {
-                        ChatyHapticsPort.light(view)
-                        selectedCategory = cat
-                    },
-                    label = {
-                        Text(
-                            cat,
-                            color = if (isSelected) Color(config.onAccentColor) else primaryText,
-                            fontWeight = if (isSelected) FontWeight.W700 else FontWeight.W500,
-                            fontSize = 12.5.sp,
-                        )
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = surface,
-                        selectedContainerColor = accent,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = secondaryText.copy(alpha = 0.25f),
-                        selectedBorderColor = accent,
-                    ),
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        FixedGrid(
-            items = filtered,
-            columns = 4,
-            horizontalSpacing = 12.dp,
-            verticalSpacing = 12.dp,
-            cellAspectRatio = 0.95f,
-        ) { iconId ->
-            Column(
-                Modifier.fillMaxSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        ChatyHapticsPort.light(view)
-                        detailIcon = iconId
-                    }
-                    .background(surface, RoundedCornerShape(14.dp))
-                    .border(1.dp, secondaryText.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                ChatyIcon(iconId, size = previewSize, color = primaryText, themeOverride = activeTheme)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    UniversalIconsLogic.iconDisplayName(iconId),
-                    Modifier.padding(horizontal = 4.dp),
-                    color = secondaryText,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.W500,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-        Spacer(Modifier.height(30.dp))
+        if (DeveloperMode.enabled) SingleIconSection(preferences, active, onMessage)
+        Spacer(Modifier.navigationBarsPadding().height(24.dp))
     }
+}
 
-    if (showThemeSelector) {
-        com.example.chat.ui.kit.ChatySingleChoiceModal(
-            title = if (resetTheme) "Reset icons" else "Select icons", value = activeTheme,
-            options = if (resetTheme) listOf(ChatyIconThemeId.hugeiconsFree) else iconPackDisplayOrder(activeTheme).filter(ChatyIconPackCatalog::isSelectable),
-            labelBuilder = { iconPackDisplayLabel(it, activeTheme) }, onDismiss = { showThemeSelector = false },
-            onApply = { chosen -> applyTheme(chosen); showThemeSelector = false },
-            previewBuilder = { theme ->
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                    UniversalIconsLogic.filteredIcons("All", "").take(4).forEach { iconId ->
-                        ChatyIcon(iconId, size = 24.dp, color = accent, themeOverride = theme)
+@Composable
+private fun PackCard(pack: ChatyIconThemeId, applied: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalAppColors.current
+    val still = rememberChatyReduceMotion()
+    val tile = chatyTileColor()
+    val fill by animateColorAsState(
+        if (applied) colors.primary.copy(alpha = 0.2f).compositeOver(tile) else tile,
+        ChatySprings.release.specOrSnap(still), label = "iconPackCard",
+    )
+    val mark by animateFloatAsState(if (applied) 1f else 0f, ChatySprings.toggle.specOrSnap(still), label = "iconPackMark")
+    Column(
+        modifier.springInteractiveScale(0.97f, enableHaptic = false)
+            .clip(LocalChatyForm.current.tileShape(first = true, last = true)).background(fill)
+            .selectable(applied, role = Role.RadioButton, onClick = onClick)
+            .padding(16.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            SampleIcons.chunked(3).forEachIndexed { line, icons ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    icons.forEachIndexed { column, icon ->
+                        val first = line == 0 && column == 0
+                        ChatyIcon(icon, size = 26.dp, color = if (first) colors.primary else colors.foreground, themeOverride = pack, selected = first)
                     }
                 }
-            },
-        )
+            }
+        }
+        Spacer(Modifier.heightIn(min = 16.dp).weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pack.title, Modifier.weight(1f), color = colors.foreground, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.W700)
+            Box(
+                Modifier.size(22.dp).graphicsLayer { scaleX = mark; scaleY = mark; alpha = mark.coerceIn(0f, 1f) }
+                    .clip(CircleShape).background(colors.primary),
+                contentAlignment = Alignment.Center,
+            ) { ChatyIcon(ChatyIconId.check, size = 14.dp, color = colors.onPrimary, themeOverride = pack) }
+        }
     }
-    // Dart _showIconDetailModal: bottom sheet, top radius 24, one icon across
-    // all ten themes.
-    detailIcon?.let { iconId ->
-        val scheme = MaterialTheme.colorScheme
-        val selectedVariant = preferences.universal.iconVariants[iconId.name]
-            ?.let(ChatyIconThemeId::fromString) ?: activeTheme
-        ModalBottomSheet(tonalElevation = 0.dp,
-            onDismissRequest = { detailIcon = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = scheme.surface,
-            shape = com.example.chat.ui.kit.ChatyModalShape,
-            dragHandle = null,
-        ) {
-            Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp)) {
-                Box(
-                    Modifier.align(Alignment.CenterHorizontally)
-                        .size(40.dp, 4.dp)
-                        .background(scheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.background(scheme.primary.copy(alpha = 0.15f), CircleShape).padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChatyIcon(iconId, size = 28.dp, color = scheme.primary)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            UniversalIconsLogic.iconDisplayName(iconId),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.W700,
-                        )
-                        Text(
-                            "Unique ID: ChatyIconId.${iconId.name}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.W600,
-                            color = scheme.primary,
-                        )
-                        Text(
-                            "Side-by-side preview across the available icon themes. Applying a theme updates this icon everywhere it is displayed.",
-                            fontSize = 12.5.sp,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
+}
+
+/** A small Chaty screen drawn with [pack]. It settles with a spring each time the pack changes. */
+@Composable
+private fun PackPreview(pack: ChatyIconThemeId) {
+    val colors = LocalAppColors.current
+    val form = LocalChatyForm.current
+    val still = rememberChatyReduceMotion()
+    val pop = remember { Animatable(1f) }
+    var shown by remember { mutableStateOf(pack) }
+    LaunchedEffect(pack) {
+        if (shown == pack) return@LaunchedEffect
+        shown = pack
+        if (!still) { pop.snapTo(0.8f); pop.animateTo(1f, ChatySprings.arrive.spec()) }
+    }
+    val icon: @Composable (ChatyIconId, Boolean) -> Unit = { id, on ->
+        ChatyIcon(id, size = 24.dp, color = if (on) colors.primary else colors.foreground, themeOverride = pack, selected = on,
+            modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+    }
+    Column(Modifier.fillMaxWidth().clip(form.tileShape(first = true, last = true)).background(chatyTileColor()).padding(16.dp)) {
+        Text(pack.title, color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.W800)
+        Spacer(Modifier.height(2.dp))
+        Text(pack.description, color = colors.foregroundSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        Column(Modifier.fillMaxWidth().padding(top = 20.dp).clearAndSetSemantics {}) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text("Chats", Modifier.weight(1f), color = colors.foreground, fontSize = 17.sp, fontWeight = FontWeight.W700, maxLines = 1)
+                icon(ChatyIconId.camera, false); icon(ChatyIconId.search, false); icon(ChatyIconId.moreOptions, false)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(form.wellShape(42.dp)).background(colors.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                    icon(ChatyIconId.notifications, false)
                 }
-                Spacer(Modifier.height(20.dp))
-                FixedGrid(
-                    // Previous enum order: ChatyIconThemeId.entries.filter(ChatyIconPackCatalog::isSelectable)
-                    items = iconPackDisplayOrder(activeTheme).filter(ChatyIconPackCatalog::isSelectable),
-                    columns = 5,
-                    horizontalSpacing = 10.dp,
-                    verticalSpacing = 12.dp,
-                    cellAspectRatio = 0.85f,
-                ) { theme ->
-                    val isApplied = selectedVariant == theme
-                    Column(
-                        modifier = Modifier.clickable {
-                            val updated = preferences.universal.iconVariants + (iconId.name to theme.name)
-                            preferences.updateUniversal(preferences.universal.copy(iconVariants = updated))
-                            onMessage("${UniversalIconsLogic.iconDisplayName(iconId)} uses ${theme.title}")
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier.size(48.dp)
-                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                .border(if (isApplied) 2.dp else 1.dp, if (isApplied) scheme.primary else scheme.outlineVariant, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ChatyIcon(iconId, size = 24.dp, color = scheme.primary, themeOverride = theme)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            // Previous title: if (isApplied) "${theme.title} ✓" else theme.title
-                            if (isApplied) "${iconPackDisplayLabel(theme, activeTheme)} ✓" else iconPackDisplayLabel(theme, activeTheme),
-                            color = if (isApplied) scheme.primary else scheme.onSurfaceVariant,
-                            fontSize = 9.5.sp,
-                            fontWeight = if (isApplied) FontWeight.W700 else FontWeight.W500,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("Notifications", color = colors.foreground, fontSize = 15.sp, fontWeight = FontWeight.W600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Sounds and alerts", color = colors.foregroundSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(20.dp))
+                icon(ChatyIconId.chevronRight, false)
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                listOf(ChatyIconId.chats, ChatyIconId.groups, ChatyIconId.calls, ChatyIconId.tasks, ChatyIconId.settings)
+                    .forEachIndexed { index, id -> icon(id, index == 0) }
             }
         }
     }
 }
 
-/** Display only. Persistence retains the original theme name/title and all overrides. */
-// Prior applied-pack presentation retained; clarified request names the factory-default pack instead.
-//internal fun iconPackDisplayOrder(applied: ChatyIconThemeId): List<ChatyIconThemeId> =
-//    listOf(applied) + ChatyIconThemeId.entries.filter { it != applied }
-//
-//internal fun iconPackDisplayLabel(theme: ChatyIconThemeId, applied: ChatyIconThemeId): String =
-//    if (theme == applied) "Default" else theme.title
-internal fun iconPackDisplayOrder(@Suppress("UNUSED_PARAMETER") applied: ChatyIconThemeId): List<ChatyIconThemeId> =
-    listOf(ChatyIconThemeId.hugeiconsFree) + ChatyIconThemeId.entries.filter { it != ChatyIconThemeId.hugeiconsFree }
+/** Developer mode only: give one icon a different pack. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SingleIconSection(preferences: ChatyPreferencesController, active: ChatyIconThemeId, onMessage: (String) -> Unit) {
+    val colors = LocalAppColors.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("Navigation") }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val searching = query.isNotBlank()
+    val found = UniversalIconsLogic.filteredIcons(if (searching) "All" else category, query).take(SHOWN_ICONS)
 
-internal fun iconPackDisplayLabel(theme: ChatyIconThemeId, @Suppress("UNUSED_PARAMETER") applied: ChatyIconThemeId): String =
-    if (theme == ChatyIconThemeId.hugeiconsFree) "Default" else theme.title
+    ConnectedGroupHeading("Change one icon")
+    ChatyTaskField(query, { query = it }, placeholder = "Search icon names", leadingIcon = { ChatyIcon(ChatyIconId.search, size = 20.dp) })
+    if (!searching) Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        UniversalIconsLogic.categories.filter { it != "All" }.forEach { name ->
+            ChatyChoiceTile(name, onClick = { category = name }, selected = category == name)
+        }
+    } else Spacer(Modifier.height(10.dp))
+    if (found.isEmpty()) Text("No icon with that name", Modifier.padding(4.dp), color = colors.foregroundSecondary, fontSize = 13.sp)
+    found.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth()) {
+            row.forEach { icon ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { editing = icon.name }
+                        .heightIn(min = 72.dp).padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    ChatyIcon(icon, size = 26.dp, color = colors.foreground)
+                    Spacer(Modifier.height(6.dp))
+                    Text(UniversalIconsLogic.iconDisplayName(icon), color = colors.foregroundSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+
+    val icon = ChatyIconId.entries.firstOrNull { it.name == editing } ?: return
+    val chosen = preferences.universal.iconVariants[icon.name]?.let(ChatyIconThemeId::fromString) ?: active
+    ModalBottomSheet(
+        onDismissRequest = { editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.background, tonalElevation = 0.dp, shape = ChatyModalShape, dragHandle = null,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
+            Text(UniversalIconsLogic.iconDisplayName(icon), Modifier.padding(4.dp), color = colors.foreground, fontSize = 20.sp, fontWeight = FontWeight.W800)
+            Spacer(Modifier.height(10.dp))
+            ConnectedGroup {
+                ChatyIconThemeId.entries.forEach { pack ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(pack == chosen, role = Role.RadioButton) {
+                            val current = preferences.universal
+                            preferences.updateUniversal(current.copy(
+                                iconVariants = if (pack == active) current.iconVariants - icon.name else current.iconVariants + (icon.name to pack.name)))
+                            onMessage("${UniversalIconsLogic.iconDisplayName(icon)} uses ${pack.title}")
+                        }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ChatyIcon(icon, size = 24.dp, color = colors.foreground, themeOverride = pack)
+                        Text(pack.title, Modifier.weight(1f).padding(horizontal = 16.dp), color = colors.foreground, fontSize = 15.sp)
+                        if (pack == chosen) ChatyIcon(ChatyIconId.check, size = 20.dp, color = colors.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val SHOWN_ICONS = 48

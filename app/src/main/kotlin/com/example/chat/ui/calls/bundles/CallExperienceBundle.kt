@@ -3,63 +3,81 @@ package com.example.chat.ui.calls.bundles
 import androidx.compose.ui.graphics.Color
 
 /**
- * The selectable Call Experience Bundles for Chaty.
+ * The ten call designs a person can choose. IDs are saved, so they never change; constant names
+ * date from the first version of each design and may differ from the name shown. The default is
+ * [CallBundleId.APPLE_IOS]. An unknown ID falls back to it.
  */
 enum class CallBundleId(
     val id: String,
     val displayName: String,
     val subtitle: String,
     val badge: String? = null,
+    /** False for designs that keep their own light or dark whatever the theme. */
+    val followsTheme: Boolean = true,
 ) {
     CHATY_DEFAULT(
         id = "chaty_default",
-        displayName = "Apple iOS Call Experience",
-        subtitle = "Speaker-focused video, participant grid, invitation screen & compact call cards",
+        displayName = "Immersive",
+        subtitle = "The caller fills the screen. End sits inside the button grid.",
+        followsTheme = false,
     ),
     APPLE_IOS(
         id = "apple_ios",
-        displayName = "Chaty Default",
-        subtitle = "Lock-screen slider, incoming/outgoing screens, active call controls & iOS layout",
+        displayName = "Chaty default",
+        subtitle = "Name first, a large portrait, and End on its own below.",
         badge = "Default",
     ),
     SAMSUNG_ONE_UI(
         id = "samsung_one_ui",
-        displayName = "Samsung One UI",
-        subtitle = "Full-screen calls, pop-up, mini-pop-up & Samsung reachable active call controls",
+        displayName = "One UI",
+        subtitle = "Swipe out of a circle to answer. Controls sit in one bottom card.",
     ),
     GOOGLE_PHONE_LATEST(
         id = "google_phone_latest",
-        displayName = "Google Phone Latest",
-        subtitle = "Modern Pixel-style call experience and reachable Material 3 bottom-sheet controls",
+        displayName = "Material Expressive",
+        subtitle = "Swipe one pill left or right. Pill buttons square off when on.",
     ),
     GOOGLE_PHONE_CLASSIC(
         id = "google_phone_classic",
-        displayName = "Google Phone Classic",
-        subtitle = "Legacy Google incoming-call gestures, classic dialer style & circular swipe controls",
+        displayName = "Classic Android",
+        subtitle = "One full colour. Swipe up to answer, down to decline.",
     ),
     VIVO_IQOO(
         id = "vivo_iqoo",
-        displayName = "Vivo / iQOO Native Style",
-        subtitle = "OriginOS & FuntouchOS-inspired incoming calls, outgoing calls & vibrant active controls",
+        displayName = "Gradient",
+        subtitle = "Their colour fades into yours. Two joined answer tiles, large widgets.",
+        followsTheme = false,
     ),
     AZURE_RING_VERTICAL(
         id = "azure_ring_vertical",
-        displayName = "Azure Ring Vertical",
-        subtitle = "Deep-blue incoming screen with a central pulse ring; drag the ring up to decline or down to answer (reference-clustered, brand unverified)",
+        displayName = "Portrait focus",
+        subtitle = "Pull the portrait down to answer. Controls curve around End.",
+        followsTheme = false,
     ),
     MONO_CHEVRON_DARK(
         id = "mono_chevron_dark",
-        displayName = "Mono Chevron Dark",
-        subtitle = "Minimal dark incoming screen; drag the center puck down to answer or up to decline (reference-clustered, brand unverified)",
+        displayName = "Minimal",
+        subtitle = "Black, mostly words. Swipe along the arrows.",
+        followsTheme = false,
     ),
     NEXTCLOUD_TALK(
         id = "nextcloud_talk",
-        displayName = "Nextcloud Talk Style",
-        subtitle = "Teal-header incoming & active call screens inspired by the Nextcloud Talk reference",
+        displayName = "Compact",
+        subtitle = "Name, state and every control in one strip at the bottom.",
+    ),
+    LIQUID_GLASS(
+        id = "liquid_glass",
+        displayName = "Liquid glass",
+        subtitle = "Clear controls that bend the picture behind them.",
+        followsTheme = false,
     );
 
     companion object {
-        val all: List<CallBundleId> = listOf(APPLE_IOS) + entries.filter { it != APPLE_IOS }
+        /** Order in the picker. */
+        val all: List<CallBundleId> = listOf(
+            APPLE_IOS, GOOGLE_PHONE_CLASSIC, MONO_CHEVRON_DARK, GOOGLE_PHONE_LATEST, SAMSUNG_ONE_UI,
+            CHATY_DEFAULT, NEXTCLOUD_TALK, VIVO_IQOO, AZURE_RING_VERTICAL, LIQUID_GLASS,
+        )
 
         fun fromId(rawId: String?): CallBundleId =
             entries.firstOrNull { it.id == rawId } ?: APPLE_IOS
@@ -229,6 +247,22 @@ object CallBundleRegistry {
         isGlassmorphic = false,
     )
 
+    val LiquidGlassTokens = CallBundleThemeTokens(
+        bundleId = CallBundleId.LIQUID_GLASS,
+        primaryAccent = Color(0xFFDCE6F2),
+        acceptColor = Color(0xFF34C759),
+        declineColor = Color(0xFFFF3B30),
+        surfaceBackground = Color(0xFF0B0F14),
+        cardBackground = Color(0xFF18202A),
+        primaryText = Color(0xFFFFFFFF),
+        secondaryText = Color(0xFFC3CCD6),
+        controlBarBackground = Color(0x5918202A),
+        pillCornerRadiusDp = 36,
+        cardCornerRadiusDp = 32,
+        iconButtonSizeDp = 64,
+        isGlassmorphic = true,
+    )
+
     fun getTokens(bundleId: CallBundleId): CallBundleThemeTokens = when (bundleId) {
         CallBundleId.CHATY_DEFAULT -> ChatyDefaultTokens
         CallBundleId.APPLE_IOS -> AppleIosTokens
@@ -239,6 +273,7 @@ object CallBundleRegistry {
         CallBundleId.AZURE_RING_VERTICAL -> AzureRingVerticalTokens
         CallBundleId.MONO_CHEVRON_DARK -> MonoChevronDarkTokens
         CallBundleId.NEXTCLOUD_TALK -> NextcloudTalkTokens
+        CallBundleId.LIQUID_GLASS -> LiquidGlassTokens
     }
 }
 

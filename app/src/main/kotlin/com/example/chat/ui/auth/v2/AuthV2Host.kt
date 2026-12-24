@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.chat.data.auth.v2.*
 import com.example.chat.ui.auth.*
+import com.example.chat.ui.auth.AuthErrorNotice
 import com.example.chat.ui.core.components.auth.*
 import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.launch

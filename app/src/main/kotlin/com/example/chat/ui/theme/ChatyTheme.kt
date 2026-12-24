@@ -129,13 +129,14 @@ fun ChatyTheme(config: ThemeConfig, content: @Composable () -> Unit) {
         LocalThemeConfig provides config,
         LocalAppColors provides appColors,
         LocalChatColors provides chatColors,
+        LocalChatyForm provides chatyFormOf(config, LocalHomeStyle.current),
     ) {
         // User asked for modal corner radius 10 ("10px"; implemented as 10dp pending
         // unit confirmation). Material3 AlertDialog and ModalBottomSheet defaults read
         // Shapes.extraLarge.
         MaterialTheme(
             colorScheme = scheme,
-            typography = com.example.chat.ui.core.theme.ChatyTypography.base(config.fontScale),
+            typography = com.example.chat.ui.core.theme.ChatyTypography.base(config.fontScale, chatyFormIdFor(config.id)),
             shapes = Shapes(extraLarge = RoundedCornerShape(10.dp)),
             content = content,
         )

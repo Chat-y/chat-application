@@ -99,7 +99,7 @@ internal fun ConversationHeaderAppearanceControls(preferences: ChatyPreferencesC
         GbSettingRow(title = strings.getString(com.example.chat.R.string.conv_proposal_header_alpha),
             subtitle = strings.getString(com.example.chat.R.string.conv_proposal_header_alpha_value,appearance.alphaPercent,translucency.percent),
             onTap = { target = ConversationHeaderAppearance.ALPHA_PERCENT })
-        androidx.compose.material3.Text(strings.getString(com.example.chat.R.string.conv_proposal_header_alpha_scope))
+        com.example.chat.ui.settings.ChatySettingsNote(strings.getString(com.example.chat.R.string.conv_proposal_header_alpha_scope))
         GbSettingRow(subtitleMaxLines = 1, title = strings.getString(com.example.chat.R.string.conv_proposal_auto_contrast),
             subtitle = strings.getString(com.example.chat.R.string.conv_proposal_auto_contrast_scope),
             switchValue = appearance.autoContrast, onSwitchChanged = { preferences.updateGbFeature(ConversationHeaderAppearance.AUTO_CONTRAST, it) })

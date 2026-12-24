@@ -1,5 +1,6 @@
 package com.example.chat.ui.chats.detail
 
+import com.example.chat.ui.kit.specOrSnap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -39,7 +40,7 @@ internal fun Modifier.viewerImageDismissGesture(
     var dismissed by remember(identity) { mutableStateOf(false) }
     val shownDistance by animateFloatAsState(
         targetValue = if (dragging || dismissed) distance else 0f,
-        animationSpec = if (dragging || dismissed || reduceMotion) snap() else spring(),
+        animationSpec = com.example.chat.ui.kit.ChatySprings.swipeReturn.specOrSnap(dragging || dismissed || reduceMotion),
         label = "Viewer dismiss spring return",
     )
     this.pointerInput(identity) {

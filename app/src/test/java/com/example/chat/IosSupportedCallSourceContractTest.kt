@@ -10,27 +10,20 @@ class IosSupportedCallSourceContractTest {
         val p = "app/src/main/kotlin/com/example/chat/ui/calls/$name"
         return listOf(File(p), File("../$p")).first { it.exists() }.readText()
     }
-    @Test fun bothStableIncomingRoutesUseTheRealSliderWithoutKeyguardBranch() {
-        val s = source("bundles/BundleIncomingCallView.kt")
-        val body = s.substringAfter("private fun ChatyDefaultIncomingCall(")
-            .substringBefore("private fun IosSecondaryAction")
-        assertTrue(body.contains("AppleIosIncomingCall(tokens, session, onAccept, onDecline)"))
-        assertTrue(body.contains("IosSlideToAnswerPill(tokens.acceptColor, onAccept)"))
-        assertFalse(body.contains("isKeyguardLocked"))
-        assertFalse(body.contains("BundleActionButton("))
-        for (label in listOf("Message", "Voicemail", "FaceTime", "Keypad"))
-            assertFalse(label, body.contains("\"$label\""))
-    }
-    @Test fun productionAudioSelectsSupportedControlsWithoutFakeVideo() {
+    @Test fun controlsExistOnlyWithTheirCallbacks() {
         val s = source("OngoingCallScreen.kt")
-        assertTrue(s.contains("if (!session.isVideo && iosLayout)"))
-        val body = s.substringAfter("private fun IosSupportedAudioControls(")
-            .substringBefore("/** Exactly four primary audio controls.")
-        assertTrue(body.contains("video?.let"))
-        assertTrue(body.contains("more?.let"))
-        for (label in listOf("Speaker", "Mute", "End")) assertTrue(body.contains("CallControlAction(\"$label\""))
-        for (label in listOf("Voicemail", "FaceTime", "Keypad", "Translation")) assertFalse(body.contains("\"$label\""))
-        assertTrue(body.contains("Modifier.size(60.dp)"))
+        val body = s.substringAfter("private fun callControls(").substringBefore("/** Top or bottom furniture over video.")
+        for (label in listOf("Mute", "Camera", "Flip")) assertTrue(label, body.contains("CallControlItem(\"$label\""))
+        assertTrue(body.contains("if (onRequestVideo != null) add(CallControlItem(\"Video\""))
+        assertTrue(body.contains("if (onToggleHold != null) add(CallControlItem(\"Hold\""))
+        assertTrue(body.contains("if (onCallTools != null) add(CallControlItem(\"React\""))
+        for (label in listOf("Voicemail", "FaceTime", "Keypad", "Translation", "Add call", "Record")) assertFalse(body.contains("\"$label\""))
+    }
+    @Test fun everyDesignEndsTheCallThroughTheSameCallback() {
+        val s = source("bundles/BundleOngoingCallView.kt")
+        assertEquals(1, Regex("private fun RoundEnd\\(call: ActiveCall, diameter: Dp = ").findAll(s).count())
+        assertTrue(s.contains("call.palette.onDecline, call.onEnd"))
+        assertFalse(s.contains("onClick = {}"))
     }
     @Test fun changedSurfacesRemainTokenized() {
         for (name in listOf("OngoingCallScreen.kt", "bundles/BundleIncomingCallView.kt")) {

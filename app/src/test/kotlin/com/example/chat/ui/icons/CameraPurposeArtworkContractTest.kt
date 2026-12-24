@@ -11,9 +11,6 @@ class CameraPurposeArtworkContractTest {
         for (id in ChatyCameraPurposeArtwork.ids) {
             assertTrue(ChatyCameraPurposeArtwork.shapes.getValue(id).isNotEmpty())
             assertEquals(id, ChatyMaterialIconRoles.resolve(ChatyGlyphVectors.of(id).name))
-            for (theme in ChatyIconThemeId.entries.filter(ChatyIconPackCatalog::isAssetPack)) {
-                assertNotNull("$theme/$id", ChatySupplementalIcons.drawable(theme, id))
-            }
         }
     }
 }

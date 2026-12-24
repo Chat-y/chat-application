@@ -70,19 +70,7 @@ fun SettingsPage(
 ) {
     val colors = LocalAppColors.current
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            com.example.chat.ui.kit.ChatyBackButton(onPressed = onBack)
-            Spacer(Modifier.width(4.dp))
-            Column {
-                Text(title, color = colors.foreground, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                if (!subtitle.isNullOrEmpty()) {
-                    Text(subtitle, color = colors.foregroundSecondary, fontSize = 12.5.sp)
-                }
-            }
-        }
+        com.example.chat.ui.kit.ChatyAppBar(title = title, subtitle = subtitle, onBack = onBack)
         SettingsSaveFailedRow()
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 36.dp)) {
             content()
@@ -127,29 +115,17 @@ fun SettingsSection(
 ) {
     val colors = LocalAppColors.current
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) {
-        if (title != null) {
-            Text(
-                title,
-                color = colors.primary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (description == null) 8.dp else 2.dp),
-            )
-        }
+        if (title != null) com.example.chat.ui.kit.ConnectedGroupHeading(title)
         if (description != null) {
             Text(
                 description,
                 color = colors.foregroundSecondary,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             )
         }
-        Column(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .border(BorderStroke(1.dp, colors.borderSubtle), RoundedCornerShape(24.dp)),
-        ) { content() }
+        com.example.chat.ui.kit.ConnectedGroup(content = content)
     }
 }
 
@@ -164,7 +140,7 @@ fun SettingsDivider() {
 @Composable
 fun SettingsIconSlot(glyph: String, tint: Color) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).border(BorderStroke(1.5.dp, tint), CircleShape),
+        Modifier.size(42.dp).background(tint.copy(alpha = 0.15f), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(42.dp)),
         contentAlignment = Alignment.Center,
     ) { Text(glyph, color = tint, fontSize = 18.sp) }
 }
@@ -173,7 +149,7 @@ fun SettingsIconSlot(glyph: String, tint: Color) {
 private fun RowText(title: String, subtitle: String?, modifier: Modifier) {
     val colors = LocalAppColors.current
     Column(modifier) {
-        Text(title, color = colors.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = colors.foreground, fontSize = 16.sp, fontWeight = FontWeight.W600)
         if (!subtitle.isNullOrEmpty()) {
             Spacer(Modifier.height(2.dp))
             Text(subtitle, color = colors.foregroundSecondary, fontSize = 13.sp, lineHeight = 16.sp)

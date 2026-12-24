@@ -8,14 +8,13 @@ class AuthSharedUiWiringTest {
  private fun t(p:String)=File(root,"kotlin/com/example/chat/"+p).readText()
  @Test fun bothScreensUseTopScrollScaffoldAndSharedToggle() {
   for(n in listOf("LoginScreen.kt","RegisterScreen.kt")) {
-   val s=t("ui/auth/"+n);assertTrue(s.contains("ChatyAuthScreen(theme)"))
+   val s=t("ui/auth/"+n);assertTrue(s.contains("AuthScreenFrame(theme,"));assertTrue(s.contains("AuthAccountTypeSelector("))
    assertFalse(Regex("[0-9]+\\.(dp|sp)\\b").containsMatchIn(s))
   }
-  val c=t("ui/core/components/auth/ChatyAuthComponents.kt")
-  assertTrue(c.contains("verticalScroll(rememberScrollState())"));assertTrue(c.contains("Alignment.TopCenter"))
-  assertTrue(c.contains("auth-mode-slide"));assertTrue(c.contains("rememberChatyReduceMotion"))
-  val toggle=c.substringAfter("fun ChatyModeToggle").substringBefore("fun ChatyBackButton")
-  assertFalse(toggle.contains("Column("));assertTrue(toggle.contains("FittedAuthText(authCopy(label)"))
+  val c=t("ui/auth/AuthSurface.kt")
+  assertTrue(c.contains("verticalScroll(rememberScrollState())"));assertTrue(c.contains("Alignment.TopCenter"));assertTrue(c.contains("WindowInsets.safeDrawing"))
+  val toggle=c.substringAfter("fun AuthAccountTypeSelector").substringBefore("enum class AuthNoticeTone")
+  assertTrue(toggle.contains("Role.Tab"));assertTrue(toggle.contains("rememberChatyReduceMotion"));assertTrue(toggle.contains("heightIn(min = 48.dp)"))
  }
  @Test fun credentialsHaveAutofillAndDoneUsesExistingHandlers() {
   val login=t("ui/auth/LoginScreen.kt");val register=t("ui/auth/RegisterScreen.kt")

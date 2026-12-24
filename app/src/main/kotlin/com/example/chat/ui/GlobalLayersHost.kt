@@ -93,8 +93,9 @@ fun GlobalRouteLayers(content: @Composable () -> Unit) {
         else -> false
     }
     val islandEnabled = ServiceLocator.templateController.calls.enableFloatingIsland
+    val islandCalls = com.example.chat.ui.island.rememberIslandShowsCalls()
     val capsule = if (live && session != null && !presentation.isFullScreen &&
-        !(presentation.isInAppVideoPip || (presentation.isInAppIsland && islandEnabled))
+        !(presentation.isInAppVideoPip || (presentation.isInAppIsland && islandEnabled && islandCalls))
     ) {
         ChatyActivity("call_capsule") {
             ChatyCallActivityCapsule(

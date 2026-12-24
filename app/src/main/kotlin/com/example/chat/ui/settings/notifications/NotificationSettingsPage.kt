@@ -1,703 +1,153 @@
 package com.example.chat.ui.settings.notifications
 
-import android.view.SoundEffectConstants
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.MotionPhotosOn
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.KeyboardAlt
-import androidx.compose.material.icons.rounded.AccountBox
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FilterNone
-import androidx.compose.material.icons.rounded.FormatColorText
-import androidx.compose.material.icons.rounded.FormatPaint
-import androidx.compose.material.icons.rounded.HistoryEdu
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.MicNone
-import androidx.compose.material.icons.rounded.MusicNote
-// Duplicate import retained inactive: import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.OnlinePrediction
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.ToggleOn
-import androidx.compose.material.icons.rounded.VerticalAlignTop
-import androidx.compose.material.icons.rounded.Visibility
-import com.example.chat.ui.kit.ChatyConfirmationDialog as AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.chat.core.preferences.ChatyPreferencesController
+import com.example.chat.ui.icons.ChatyGlyphVectors
+import com.example.chat.ui.icons.ChatyIcon
+import com.example.chat.ui.icons.ChatyIconId
+import com.example.chat.ui.kit.ChatyPredictiveBackHandler
+import com.example.chat.ui.kit.ChatyPredictiveBackSurface
+import com.example.chat.ui.kit.ConnectedGroup
+import com.example.chat.ui.kit.ConnectedGroupHeading
 import com.example.chat.ui.kit.GbSettingRow
-import com.example.chat.ui.kit.GbSliderTile
-import com.example.chat.ui.kit.GbSwitchTile
-import com.example.chat.ui.kit.rememberGbPickers
 import com.example.chat.ui.settings.ChatySettingsPage
-import com.example.chat.ui.settings.ChatySettingsSection
 import com.example.chat.ui.settings.ChatySwitchTile
+import com.example.chat.ui.settings.rememberPreferencesVersion
 import com.example.chat.ui.theme.LocalAppColors
-import com.example.chat.ui.theme.LocalThemeConfig
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
-/**
- * Contract for the Android Dynamic Island bridge. The production implementation
- * lives in ui.island.AndroidDynamicIslandBridge and reads actual OS overlay and
- * notification-listener permissions; it does not infer permission from service
- * declaration. Platform failures are surfaced as [DynamicIslandException].
- */
-class DynamicIslandException(message: String?) : Exception(message)
-
-interface DynamicIslandBridge {
-    /** getPermissionState -> map with "overlay" and "notificationAccess". */
-    suspend fun getPermissionState(): Map<String, Boolean>?
-    suspend fun setEnabled(enabled: Boolean)
-    suspend fun openNotificationAccessSettings()
-    suspend fun openOverlaySettings()
-    suspend fun showPreview()
-    suspend fun openNotificationChannelSettings()
-}
-
-/** Dart ChatyNotificationService.triggerEventNotification fallback used by the island preview. */
-typealias TriggerEventNotification = (title: String, body: String, accentColor: Long) -> Unit
-
-/** Dart _buildToastPreview. UNCOMPILED (Compose). */
+/** Notification settings and, one level down, the look of online and typing alerts. */
 @Composable
-private fun ToastPreview(text: String, hasAvatar: Boolean, hasElevation: Boolean, radius: Double, bgColor: Long?, textColor: Long?, defaultBg: Color) {
-    val previewColors = LocalAppColors.current
-    val bg = bgColor?.let { Color(it) } ?: defaultBg
-    // val fg = textColor?.let { Color(it) } ?: Color.White
-    // Explicitly selected colors are kept; fallbacks use theme tokens.
-    val fg = textColor?.let { Color(it) } ?: previewColors.foreground
-    val shape = RoundedCornerShape(radius.toFloat().dp)
-    Row(
-        // Modifier.let { if (hasElevation) it.shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f)) else it }
-        Modifier.let { if (hasElevation) it.shadow(8.dp, shape, ambientColor = previewColors.shadow.copy(alpha = 0.25f), spotColor = previewColors.shadow.copy(alpha = 0.25f)) else it }
-            .background(bg, shape).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (hasAvatar) {
-            // Box(Modifier.size(24.dp).background(Color.White.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(24.dp).background(previewColors.foreground.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
-                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.profile, semanticLabel = null, color = previewColors.foreground, modifier = Modifier.size(14.dp))
-            }
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, color = fg, fontWeight = FontWeight.W600, fontSize = 13.sp)
-    }
-}
-
-/**
- * Port of NotificationSettingsPage (ChatySettingsPage layout). Dart aliases are mapped to Kotlin real field
- * names. Dynamic Island native calls go through [bridge] and the event-toast fallback through
- * [triggerEventNotification]; both are owner wiring. The permission dialog result is awaited like Dart's showDialog.
- * UNCOMPILED (Compose), no pixel check; Material TextButton/OutlinedButton styling is not yet compared to Flutter's.
- */
-@Composable
-fun NotificationSettingsPage(
+fun UnifiedNotificationSettingsScreen(
     preferences: ChatyPreferencesController,
     onBack: () -> Unit,
-    bridge: DynamicIslandBridge? = null,
-    triggerEventNotification: TriggerEventNotification = { _, _, _ -> },
+    initialActivityTab: Boolean = false,
 ) {
-    val config = LocalThemeConfig.current
-    val colors = LocalAppColors.current
-    var version by remember { mutableIntStateOf(0) }
-    DisposableEffect(preferences) {
-        val l: () -> Unit = { version += 1 }
-        preferences.addListener(l)
-        onDispose { preferences.removeListener(l) }
+    var activity by rememberSaveable(preferences.scopeGeneration, initialActivityTab) { mutableStateOf(initialActivityTab) }
+    ChatyPredictiveBackSurface(resetKey = activity) {
+        ChatyPredictiveBackHandler(enabled = activity && !initialActivityTab) { activity = false }
+        if (activity) NotificationToastSettingsScreen(preferences, onBack = { if (initialActivityTab) onBack() else activity = false })
+        else NotificationSettingsPage(preferences, onOpenActivityAlerts = { activity = true }, onBack = onBack)
     }
-    @Suppress("UNUSED_VARIABLE") val v = version
-    val notif = preferences.notification
-    val p = preferences.toasts
-    val pickers = rememberGbPickers()
+}
+
+/** Android's page for this app: sounds, vibration, lock screen and the main permission. */
+private fun androidNotificationSettings(packageName: String): Intent =
+    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+@Composable
+private fun NotificationSettingsPage(preferences: ChatyPreferencesController, onOpenActivityAlerts: () -> Unit, onBack: () -> Unit) {
+    rememberPreferencesVersion(preferences)
+    val colors = LocalAppColors.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val view = LocalView.current
-    var overlayGranted by remember { mutableStateOf(false) }
-    var notificationAccessGranted by remember { mutableStateOf(false) }
-    var dialogFor by remember { mutableStateOf<Pair<Boolean, CompletableDeferred<Boolean>>?>(null) }
-    val recordingAlert = preferences.gbBool("notify_recording_started", false)
-    val isIslandEnabled = preferences.gbBool("dynamic_island_notifications", false)
-    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
-    var currentFcmToken by remember { mutableStateOf<String?>(com.example.chat.ServiceLocator.fcmRegistrar.currentToken) }
-    var isFetchingToken by remember { mutableStateOf(false) }
+    val notif = preferences.notification
+    val toasts = preferences.toasts
+    val master = notif.enableGlobalNotifications
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { resumes++; onPauseOrDispose { } }
+    val allowed = remember(resumes) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
 
-    LaunchedEffect(Unit) {
-        if (currentFcmToken.isNullOrEmpty()) {
-            isFetchingToken = true
-            com.example.chat.ServiceLocator.fcmRegistrar.getOrFetchToken { token ->
-                currentFcmToken = token
-                isFetchingToken = false
+    fun openAndroidSettings() {
+        try { context.startActivity(androidNotificationSettings(context.packageName)) }
+        catch (_: Exception) { scope.launch { snackbar.showSnackbar("Could not open Android settings. Open them yourself and look for Chaty.") } }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        ChatySettingsPage("Notifications", "What Chaty tells you and what it shows", onBack = onBack) {
+            if (!allowed) ConnectedGroup {
+                GbSettingRow(
+                    title = "Notifications are blocked", subtitle = "Android is stopping every Chaty notification. Tap to allow them.", hasSubScreen = true,
+                    iconContent = { ChatyIcon(ChatyIconId.warning, size = 20.dp, color = colors.error) }, onTap = ::openAndroidSettings,
+                )
             }
-        }
-    }
-
-    fun pickColor(title: String, current: Long?, apply: (Long) -> Unit) =
-        pickers.showColor(title, current ?: config.accentColor) { apply(it) }
-    fun showPositionModal(current: String, onSelected: (String) -> Unit) = pickers.showRadio(
-        "Position of Toast", com.example.chat.domain.models.NotificationToastContract.positions, current, onSelected = onSelected,
-    )
-    fun showRingtoneModal(current: String, onSelected: (String) -> Unit) = pickers.showRadio(
-        // Prior labels retained: Default Chaty Tone, Soft Ping, Pop Bubble, Chime Bell, Silent
-        "Ringtone", com.example.chat.domain.models.NotificationToastContract.ringtoneLabels,
-        com.example.chat.domain.models.NotificationToastContract.knownTone(current)?.label ?: current, onSelected = onSelected,
-    )
-
-    suspend fun refreshPermissions() {
-        try {
-            val state = bridge?.getPermissionState() ?: return
-            overlayGranted = state["overlay"] == true
-            notificationAccessGranted = state["notificationAccess"] == true
-        } catch (_: DynamicIslandException) {
-        }
-    }
-    LaunchedEffect(bridge) { refreshPermissions() }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, bridge) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) scope.launch { refreshPermissions() } }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
-
-    // Dart _openDynamicIslandPermission: await the dialog, then (if accepted) open system settings.
-    suspend fun openPermission(notificationAccess: Boolean) {
-        val result = CompletableDeferred<Boolean>()
-        dialogFor = notificationAccess to result
-        val accepted = result.await()
-        dialogFor = null
-        if (!accepted) return
-        val b = bridge
-        if (b == null) {
-            snackbar.showSnackbar("System-wide Dynamic Island is available on Android only.")
-            return
-        }
-        try {
-            if (notificationAccess) b.openNotificationAccessSettings() else b.openOverlaySettings()
-        } catch (error: DynamicIslandException) {
-            snackbar.showSnackbar("Could not open Android settings: ${error.message ?: "Please open Settings manually."}")
-        }
-    }
-
-    fun fallbackPreview() {
-        view.playSoundEffect(SoundEffectConstants.CLICK)
-        triggerEventNotification("Dynamic Island preview", "New message \u00B7 Tap the pill to expand", config.accentColor)
-    }
-    // Dart _previewDynamicIsland, same order: permission dialog awaited, state re-read, then system preview or fallback.
-    suspend fun previewDynamicIsland() {
-        if (!overlayGranted) {
-            openPermission(false)
-            if (!overlayGranted) {
-                fallbackPreview()
-                return
-            }
-        }
-        try {
-            if (overlayGranted && bridge != null) {
-                bridge.showPreview()
-                return
-            }
-        } catch (e: DynamicIslandException) {
-            snackbar.showSnackbar("Could not show system preview: ${e.message ?: "Unknown error"}")
-        }
-        fallbackPreview()
-    }
-    suspend fun setDynamicIslandEnabled(value: Boolean) {
-        preferences.updateGbFeature("dynamic_island_notifications", value, "Dynamic Island Notifications")
-        try {
-            bridge?.setEnabled(value)
-            if (value && !notificationAccessGranted) openPermission(true)
-            else if (value && !overlayGranted) openPermission(false)
-        } catch (_: DynamicIslandException) {
-        }
-    }
-
-    val missing = !notificationAccessGranted || !overlayGranted
-    val chipTone = when { !isIslandEnabled -> colors.foregroundSecondary; missing -> colors.warning; else -> colors.success }
-
-    dialogFor?.let { (na, result) ->
-        AlertDialog(shape = com.example.chat.ui.kit.ChatyModalShape,
-            onDismissRequest = { result.complete(false) },
-            title = { Text(if (na) "Allow notification access" else "Allow display over other apps") },
-            text = { Text(if (na) "Optional notification access lets Chaty read other apps' notification text and actions and media-session information for the cross-app island and perform actions you choose. Ordinary messaging still works without it. Turn the island off in Chaty; revoke special access in Android Settings." else "Optional overlay access lets the island float above other apps. The accessibility host is an alternative. Ordinary messaging still works without either. Turn the island off in Chaty; revoke special access in Android Settings.") },
-            dismissButton = { TextButton(onClick = { result.complete(false) }) { Text("Not now") } },
-            confirmButton = { Button(onClick = { result.complete(true) }) { Text("Open Settings") } },
-        )
-    }
-
-    Box(Modifier.fillMaxWidth()) {
-        ChatySettingsPage(
-            title = "Notification settings",
-            subtitle = "General notification privacy and optional Dynamic Island",
-            onBack = onBack,
-            trailingHeaderWidget = {
-                Row(
-                    Modifier.clickable {
-                        when {
-                            !isIslandEnabled -> scope.launch { setDynamicIslandEnabled(true) }
-                            !notificationAccessGranted -> scope.launch { openPermission(true) }
-                            !overlayGranted -> scope.launch { openPermission(false) }
-                            else -> scope.launch { previewDynamicIsland() }
-                        }
-                    }
-                        .background(if (!isIslandEnabled) colors.surface else chipTone.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
-                        .border(1.dp, if (!isIslandEnabled) colors.borderSubtle else chipTone, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(8.dp).background(chipTone, CircleShape))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when {
-                            !isIslandEnabled -> "Island Off"
-                            !notificationAccessGranted && !overlayGranted -> "Missing Perms"
-                            !notificationAccessGranted -> "No Access"
-                            !overlayGranted -> "No Overlay"
-                            else -> "Island Ready"
-                        },
-                        fontSize = 11.sp, fontWeight = FontWeight.W700, color = chipTone,
-                    )
-                }
-            },
-        ) {
-            Column {
-            com.example.chat.bubbles.ChatBubbleSettings()
-            ChatySettingsSection(
-                title = "In-app event notifications",
-                description = "Display non-intrusive toasts for incoming live state transitions without interrupting chats.",
-            ) {
-                Column {
+            ConnectedGroupHeading("Messages")
+            ConnectedGroup {
                 ChatySwitchTile(
-                    icon = Icons.Rounded.NotificationsActive, iconColor = colors.primary, title = "Enable in-app notifications", subtitle = "Allow Chaty to show realtime event banners while the app is open", value = notif.enableGlobalNotifications,
-                    onChanged = { preferences.updateNotification(preferences.notification.copy(enableGlobalNotifications = it), "In-App Notifications") },
+                    title = "Message notifications", value = master, icon = ChatyGlyphVectors.of(ChatyIconId.notifications),
+                    subtitle = "Turning this off stops message and activity alerts, inside Chaty and on your phone",
+                    onChanged = { preferences.updateNotification(preferences.notification.copy(enableGlobalNotifications = it), "Notifications") },
                 )
                 ChatySwitchTile(
-                    icon = Icons.Rounded.AccountCircle, title = "Show sender avatar", subtitle = "Display user avatar icon in event toast notifications", value = notif.showSenderAvatar,
+                    title = "Show message text", value = notif.showMessagePreview, enabled = master, icon = ChatyGlyphVectors.of(ChatyIconId.subtitles),
+                    subtitle = "Off shows only that something arrived",
+                    onChanged = { preferences.updateNotification(preferences.notification.copy(showMessagePreview = it), "Show Message Preview") },
+                )
+                GbSettingRow(
+                    title = "Sound, vibration and lock screen", subtitle = "Set for each kind of notification in Android", hasSubScreen = true,
+                    iconContent = { ChatyIcon(ChatyIconId.speaker, size = 20.dp, color = colors.primary) }, onTap = ::openAndroidSettings,
+                )
+            }
+            ConnectedGroupHeading("While Chaty is open")
+            ConnectedGroup {
+                ChatySwitchTile(
+                    title = "Pop-up alerts", value = !preferences.universal.disableHeadsUpNotification, enabled = master, icon = ChatyGlyphVectors.of(ChatyIconId.badge),
+                    subtitle = "Short alerts that slide over the screen",
+                    onChanged = { preferences.updateUniversal(preferences.universal.copy(disableHeadsUpNotification = !it), "Pop-up alerts") },
+                )
+                val popUps = master && !preferences.universal.disableHeadsUpNotification
+                ChatySwitchTile(
+                    title = "Show photo", value = notif.showSenderAvatar, enabled = popUps, icon = ChatyGlyphVectors.of(ChatyIconId.profile),
+                    subtitle = "The person's photo next to the alert",
                     onChanged = { preferences.updateNotification(preferences.notification.copy(showSenderAvatar = it), "Notification Avatar") },
                 )
                 ChatySwitchTile(
-                    icon = Icons.Rounded.Badge, title = "Show sender name", subtitle = "Include the contact name in the toast title", value = notif.showSenderName,
+                    title = "Show name", value = notif.showSenderName, enabled = popUps, icon = ChatyGlyphVectors.of(ChatyIconId.contactLabel),
+                    subtitle = "Who the alert is about",
                     onChanged = { preferences.updateNotification(preferences.notification.copy(showSenderName = it), "Notification Name") },
                 )
-                ChatySwitchTile(
-                    icon = Icons.Rounded.Subtitles, title = "Show event detail", subtitle = "Include the online, typing or recording detail text", value = notif.showMessagePreview,
-                    onChanged = { preferences.updateNotification(preferences.notification.copy(showMessagePreview = it), "Show Message Preview") },
+                GbSettingRow(
+                    title = "Online and typing alerts",
+                    subtitle = when {
+                        toasts.onlineToastEnabled && toasts.typingToastEnabled -> "Both on"
+                        toasts.onlineToastEnabled -> "Online on"
+                        toasts.typingToastEnabled -> "Typing on"
+                        else -> "Off"
+                    },
+                    hasSubScreen = true, iconContent = { ChatyIcon(ChatyIconId.online, size = 20.dp, color = colors.primary) }, onTap = onOpenActivityAlerts,
                 )
-                }
-            }
-            ChatySettingsSection(
-                title = "Push notifications & FCM token",
-                description = "Your device Firebase Cloud Messaging (FCM) registration token. Use this to manually test push delivery with curl or API calls.",
-            ) {
-                Column(
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
-                        .background(colors.surface, RoundedCornerShape(14.dp))
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
-                        .padding(14.dp),
-                ) {
-                    Text(
-                        "Device FCM Token",
-                        color = colors.foreground,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .background(colors.surfaceElevated, RoundedCornerShape(8.dp))
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                    ) {
-                        Text(
-                            text = when {
-                                !currentFcmToken.isNullOrEmpty() -> currentFcmToken!!
-                                isFetchingToken -> "Fetching token from Firebase..."
-                                else -> "FCM token not available yet"
-                            },
-                            color = if (!currentFcmToken.isNullOrEmpty()) colors.foreground else colors.foregroundSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            maxLines = 4,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                val token = currentFcmToken
-                                if (!token.isNullOrEmpty()) {
-                                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(token))
-                                    scope.launch { snackbar.showSnackbar("FCM token copied to clipboard!") }
-                                } else {
-                                    scope.launch { snackbar.showSnackbar("No FCM token available to copy") }
-                                }
-                            },
-                            enabled = !currentFcmToken.isNullOrEmpty(),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy Token", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                isFetchingToken = true
-                                com.example.chat.ServiceLocator.fcmRegistrar.fetchAndRegisterToken()
-                                com.example.chat.ServiceLocator.fcmRegistrar.getOrFetchToken { token ->
-                                    currentFcmToken = token
-                                    isFetchingToken = false
-                                    scope.launch {
-                                        snackbar.showSnackbar(if (token != null) "FCM token refreshed & registered!" else "Failed to get FCM token")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Refresh", fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-            ChatySettingsSection(
-                title = "Dynamic Island notifications",
-                description = "Show notifications from across your phone in a floating island. Android requires two explicit permissions; you can revoke either at any time in system settings.",
-            ) {
-                Column {
-                    ChatySwitchTile(
-                        icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.animation), iconColor = colors.primary, title = "Enable Dynamic Island",
-                        subtitle = "Turn on the island for supported notifications across apps", value = isIslandEnabled,
-                        onChanged = { scope.launch { setDynamicIslandEnabled(it) } },
-                    )
-                    Column(
-                        Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth()
-                            .background(colors.surface, RoundedCornerShape(16.dp)).border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
-                            .padding(14.dp),
-                    ) {
-                        PermissionRow(
-                            granted = notificationAccessGranted, idleIcon = Icons.Rounded.NotificationsActive,
-                            title = "Notification access",
-                            subtitle = if (notificationAccessGranted) "Granted \u00B7 system notifications can be read" else "Required \u00B7 allow Chaty in Android Settings",
-                            onClick = { scope.launch { openPermission(true) } },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
-                        Spacer(Modifier.height(10.dp))
-                        PermissionRow(
-                            granted = overlayGranted, idleIcon = Icons.Rounded.Layers,
-                            title = "Display over other apps",
-                            subtitle = if (overlayGranted) "Granted \u00B7 island can float above apps" else "Required \u00B7 permit the floating pill",
-                            onClick = { scope.launch { openPermission(false) } },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { scope.launch { refreshPermissions() } }) {
-
-//Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(18.dp))
-                            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.refresh, Icons.Rounded.Refresh, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Refresh permission status")
-                        }
-                    }
-                    Row(Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 14.dp).fillMaxWidth()) {
-                        OutlinedButton(onClick = { scope.launch { previewDynamicIsland() } }, modifier = Modifier.weight(1f)) {
-
-//Icon(Icons.Rounded.PlayCircleOutline, null)
-                            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.playCircle, Icons.Rounded.PlayCircleOutline, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Preview island + tone")
-                        }
-                    }
-                    Text(
-                        "The island maintains a persistent multi-item notification stack. Tap the pill or swipe down to expand all messages. Swipe horizontally to dismiss an individual notification, or tap Clear All to clear the stack. Collapsing the island never deletes your messages.",
-                        color = colors.foregroundSecondary, fontSize = 12.sp, lineHeight = 16.2.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                    )
-                    Column(
-                        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).fillMaxWidth()
-                            .background(colors.surface, RoundedCornerShape(14.dp)).border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
-                            .padding(12.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.tune, semanticLabel = null, color = colors.primary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Reduce duplicate heads-up banners", fontSize = 13.sp, fontWeight = FontWeight.W700, color = colors.foreground)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text("To make Dynamic Island your preferred preview without losing notification history, Android lets you set notifications to \"Silent\" or disable \"Pop on screen\" in the source app channel settings. Tap below to manage settings for Chaty or other apps.", fontSize = 11.5.sp, color = colors.foregroundSecondary, lineHeight = 15.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { scope.launch { try { bridge?.openNotificationChannelSettings() } catch (_: DynamicIslandException) {} } }) {
-                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.openInNew, semanticLabel = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("App Notification Settings")
-                            }
-                        }
-                    }
-                }
-            }
-            ChatySettingsSection(
-                title = "Realtime contact events",
-                description = "Additional supported event alerts. Online and typing controls are in Activity toasts.",
-            ) {
-                Column {
-// Prior duplicate event switch:                 ChatySwitchTile(
-// Prior duplicate event switch:                     icon = Icons.Rounded.OnlinePrediction, iconColor = colors.success, title = "Contact online alert", subtitle = "Show a toast when a conversation contact changes from offline to online", value = notif.notifyContactOnline,
-// Prior duplicate event switch:                     onChanged = { preferences.updateNotification(preferences.notification.copy(notifyContactOnline = it), "Contact Online Alert") },
-// Prior duplicate event switch:                 )
-
-// Prior duplicate event switch:                 ChatySwitchTile(
-// Prior duplicate event switch:                     icon = Icons.Outlined.KeyboardAlt, iconColor = colors.info, title = "Typing alert", subtitle = "Show a toast when a contact starts typing", value = notif.notifyTypingStarted,
-// Prior duplicate event switch:                     onChanged = { preferences.updateNotification(preferences.notification.copy(notifyTypingStarted = it), "Typing Alert") },
-// Prior duplicate event switch:                 )
-
                 ChatySwitchTile(
-                    icon = Icons.Rounded.MicNone, iconColor = colors.error, title = "Recording alert", subtitle = "Show a toast when a contact starts recording a voice message", value = recordingAlert,
+                    // The alert has always been on until switched off, so an unset value reads as on.
+                    title = "Recording alert", value = preferences.gbBool("notify_recording_started", true), enabled = popUps, icon = ChatyGlyphVectors.of(ChatyIconId.microphone),
+                    subtitle = "When someone starts recording a voice message for you",
                     onChanged = { preferences.updateGbFeature("notify_recording_started", it, "Recording Alert") },
                 )
-// Prior duplicate event switch:                 ChatySwitchTile(
-// Prior duplicate event switch:                     icon = Icons.Rounded.Visibility, iconColor = colors.accent, title = "Status / story viewed alert", subtitle = "Notify when the backend records a contact viewing your story", value = notif.notifyStatusViewed,
-// Prior duplicate event switch:                     onChanged = { preferences.updateNotification(preferences.notification.copy(notifyStatusViewed = it), "Status Viewed Alert") },
-// Prior duplicate event switch:                 )
-
                 ChatySwitchTile(
-                    icon = Icons.Rounded.DeleteSweep, iconColor = colors.error, title = "Message revoked alert", subtitle = "Notify when a contact deletes a message", value = notif.notifyMessageDeleted,
-                    onChanged = { preferences.updateNotification(preferences.notification.copy(notifyMessageDeleted = it), "Message Revoked Alert") },
+                    title = "Deleted message alert", value = notif.notifyMessageDeleted && preferences.privacy.messageRevokeAlert, icon = ChatyGlyphVectors.of(ChatyIconId.deleteSweep),
+                    subtitle = "When someone deletes a message they sent you",
+                    onChanged = { on ->
+                        // Both saved switches must be on for this alert, so this one control keeps them together.
+                        preferences.updateNotification(preferences.notification.copy(notifyMessageDeleted = on), "Message Revoked Alert")
+                        if (preferences.privacy.messageRevokeAlert != on) preferences.updatePrivacy(preferences.privacy.copy(messageRevokeAlert = on), "Message revoke alert")
+                    },
                 )
-                }
             }
-// Prior duplicate toast editor:             ChatySettingsSection(title = "Contact online toast", description = "Preview and tune the alert shown when a contact comes online.") {
-// Prior duplicate toast editor:                 Column {
-// Prior duplicate toast editor:                     Box(
-// Prior duplicate toast editor:                         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-// Prior duplicate toast editor:                         contentAlignment = Alignment.Center,
-// Prior duplicate toast editor:                     ) {
-// Prior duplicate toast editor:                         ToastPreview("Bandi Maya Online", p.onlineWithProfilePic, p.onlineElevation, p.onlineRadius, p.onlineBgColor, p.onlineTextColor, colors.surfaceElevated) // was: Color(0xFF1E2630)
-// Prior duplicate toast editor:                     }
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.NotificationsNone, title = "Notification in the Notification Bar", subtitle = "Show a notification on the phone's status bar", value = p.onlineInNotificationBar,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(onlineToastInNotificationBar = it), "Online In Notification Bar") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.ToggleOn, title = "Disable Contact Online Toast", subtitle = "Turn on to disable toast notifications", value = p.disableContactOnlineToast,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(onlineToastEnabled = !it), "Disable Contact Online Toast") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Outlined.AccountCircle, title = "Notifications with profile picture", subtitle = "Show avatar next to toast message", value = p.onlineWithProfilePic,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(onlineToastWithProfilePicture = it), "Online With Profile Pic") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.layers), title = "Elevation", subtitle = if (p.onlineElevation) "Enabled" else "Disabled", value = p.onlineElevation,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(onlineToastElevation = it), "Online Toast Elevation") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSliderTile(
-// Prior duplicate toast editor:                         title = "Radius of toast notifications", subtitle = "Rounded corners radius", value = p.onlineRadius.toFloat(), min = 0f, max = 30f, divisions = 15,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(onlineToastRadius = it.toDouble()), "Online Toast Radius") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.MusicNote, title = "Ringtone", subtitle = p.onlineRingtone, hasSubScreen = true,
-// Prior duplicate toast editor:                         onTap = { showRingtoneModal(p.onlineRingtone) { v -> preferences.updateToasts(preferences.toasts.copy(onlineToastRingtone = v), "Online Toast Ringtone") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.VerticalAlignTop, title = "Position of Toast", subtitle = p.onlinePosition, hasSubScreen = true,
-// Prior duplicate toast editor:                         onTap = { showPositionModal(p.onlinePosition) { v -> preferences.updateToasts(preferences.toasts.copy(onlineToastPosition = v), "Online Toast Position") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatPaint, title = "Toast Background Color", subtitle = "Custom background tint", colorValue = p.onlineBgColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Toast Background Color", p.onlineBgColor) { c -> preferences.updateToasts(preferences.toasts.copy(onlineToastBgColor = c), "Online Toast Bg Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatColorText, title = "Toast Text Color", subtitle = "Custom text tint", colorValue = p.onlineTextColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Toast Text Color", p.onlineTextColor) { c -> preferences.updateToasts(preferences.toasts.copy(onlineToastTextColor = c), "Online Toast Text Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                 }
-// Prior duplicate toast editor:             }
-// Prior duplicate toast editor:             Spacer(Modifier.height(14.dp))
-// Prior duplicate toast editor:             ChatySettingsSection(title = "Viewed story toast", description = "Preview and tune the alert shown when someone views your status.") {
-// Prior duplicate toast editor:                 Column {
-// Prior duplicate toast editor:                     Box(
-// Prior duplicate toast editor:                         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-// Prior duplicate toast editor:                         contentAlignment = Alignment.Center,
-// Prior duplicate toast editor:                     ) {
-// Prior duplicate toast editor:                         ToastPreview("Bandi Maya Status", p.storyWithProfilePic, p.storyElevation, p.storyRadius, p.storyBgColor, p.storyTextColor, colors.surfaceElevated) // was: Color(0xFF1E2630)
-// Prior duplicate toast editor:                     }
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.NotificationsNone, title = "Notification in the Notification Bar", subtitle = "Show in status bar", value = p.storyInNotificationBar,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(storyToastInNotificationBar = it), "Story In Notification Bar") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.HistoryEdu, title = "Viewed Story Toast", subtitle = "Know immediately when someone views your status via Toast message", value = p.viewedStoryToast,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(storyToastEnabled = it), "Viewed Story Toast") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Outlined.AccountCircle, title = "Notifications with profile picture", subtitle = "Show avatar next to status toast", value = p.storyWithProfilePic,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(storyToastWithProfilePicture = it), "Story With Profile Pic") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSliderTile(
-// Prior duplicate toast editor:                         title = "Radius of toast notifications", subtitle = "Corner curvature", value = p.storyRadius.toFloat(), min = 0f, max = 30f, divisions = 15,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(storyToastRadius = it.toDouble()), "Story Toast Radius") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.VerticalAlignTop, title = "Position of Toast", subtitle = p.storyPosition, hasSubScreen = true,
-// Prior duplicate toast editor:                         onTap = { showPositionModal(p.storyPosition) { v -> preferences.updateToasts(preferences.toasts.copy(storyToastPosition = v), "Story Toast Position") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatPaint, title = "Toast Background Color", subtitle = "Custom background tint", colorValue = p.storyBgColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Story Toast Background Color", p.storyBgColor) { c -> preferences.updateToasts(preferences.toasts.copy(storyToastBgColor = c), "Story Toast Bg Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatColorText, title = "Toast Text Color", subtitle = "Custom text tint", colorValue = p.storyTextColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Story Toast Text Color", p.storyTextColor) { c -> preferences.updateToasts(preferences.toasts.copy(storyToastTextColor = c), "Story Toast Text Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                 }
-// Prior duplicate toast editor:             }
-// Prior duplicate toast editor:             Spacer(Modifier.height(14.dp))
-// Prior duplicate toast editor:             ChatySettingsSection(title = "Profile toast", description = "Preview and tune profile-view activity alerts.") {
-// Prior duplicate toast editor:                 Column {
-// Prior duplicate toast editor:                     Box(
-// Prior duplicate toast editor:                         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-// Prior duplicate toast editor:                         contentAlignment = Alignment.Center,
-// Prior duplicate toast editor:                     ) {
-// Prior duplicate toast editor:                         ToastPreview("Bandi Maya Profile", p.profileWithProfilePic, p.profileElevation, p.profileRadius, p.profileBgColor, p.profileTextColor, colors.surfaceElevated) // was: Color(0xFF1E2630)
-// Prior duplicate toast editor:                     }
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.AccountBox, title = "Profile Toast", subtitle = "Know immediately when anyone views your profile via a Toast message", value = p.profileToast,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(profileToastEnabled = it), "Profile Toast") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Outlined.AccountCircle, title = "Notifications with profile picture", subtitle = "Show avatar", value = p.profileWithProfilePic,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(profileToastWithProfilePicture = it), "Profile With Profile Pic") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSliderTile(
-// Prior duplicate toast editor:                         title = "Radius of toast notifications", subtitle = "Corner curvature", value = p.profileRadius.toFloat(), min = 0f, max = 30f, divisions = 15,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(profileToastRadius = it.toDouble()), "Profile Toast Radius") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.VerticalAlignTop, title = "Position of Toast", subtitle = p.profilePosition, hasSubScreen = true,
-// Prior duplicate toast editor:                         onTap = { showPositionModal(p.profilePosition) { v -> preferences.updateToasts(preferences.toasts.copy(profileToastPosition = v), "Profile Toast Position") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatPaint, title = "Toast Background Color", subtitle = "Custom background tint", colorValue = p.profileBgColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Profile Toast Background Color", p.profileBgColor) { c -> preferences.updateToasts(preferences.toasts.copy(profileToastBgColor = c), "Profile Toast Bg Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatColorText, title = "Toast Text Color", subtitle = "Custom text tint", colorValue = p.profileTextColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Profile Toast Text Color", p.profileTextColor) { c -> preferences.updateToasts(preferences.toasts.copy(profileToastTextColor = c), "Profile Toast Text Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                 }
-// Prior duplicate toast editor:             }
-// Prior duplicate toast editor:             Spacer(Modifier.height(14.dp))
-// Prior duplicate toast editor:             ChatySettingsSection(title = "Typing toast", description = "Preview and tune typing activity alerts.") {
-// Prior duplicate toast editor:                 Column {
-// Prior duplicate toast editor:                     Box(
-// Prior duplicate toast editor:                         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-// Prior duplicate toast editor:                         contentAlignment = Alignment.Center,
-// Prior duplicate toast editor:                     ) {
-// Prior duplicate toast editor:                         ToastPreview("Bandi Maya Typing...", p.typingWithProfilePic, p.typingElevation, p.typingRadius, p.typingBgColor, p.typingTextColor, colors.surfaceElevated) // was: Color(0xFF1E2630)
-// Prior duplicate toast editor:                     }
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.Keyboard, title = "Typing Toast", subtitle = "Know immediately when anyone starts typing to you via a floating toast message", value = p.typingToast,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(typingToastEnabled = it), "Typing Toast") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSwitchTile(
-// Prior duplicate toast editor:                         icon = Icons.Outlined.AccountCircle, title = "Notifications with profile picture", subtitle = "Show avatar next to typing alert", value = p.typingWithProfilePic,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(typingToastWithProfilePicture = it), "Typing With Profile Pic") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSliderTile(
-// Prior duplicate toast editor:                         title = "Radius of toast notifications", subtitle = "Corner curvature", value = p.typingRadius.toFloat(), min = 0f, max = 30f, divisions = 15,
-// Prior duplicate toast editor:                         onChanged = { preferences.updateToasts(preferences.toasts.copy(typingToastRadius = it.toDouble()), "Typing Toast Radius") },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.VerticalAlignTop, title = "Position of Toast", subtitle = p.typingPosition, hasSubScreen = true,
-// Prior duplicate toast editor:                         onTap = { showPositionModal(p.typingPosition) { v -> preferences.updateToasts(preferences.toasts.copy(typingToastPosition = v), "Typing Toast Position") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatPaint, title = "Toast Background Color", subtitle = "Custom background tint", colorValue = p.typingBgColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Typing Toast Background Color", p.typingBgColor) { c -> preferences.updateToasts(preferences.toasts.copy(typingToastBgColor = c), "Typing Toast Bg Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                     GbSettingRow(
-// Prior duplicate toast editor:                         icon = Icons.Rounded.FormatColorText, title = "Toast Text Color", subtitle = "Custom text tint", colorValue = p.typingTextColor,
-// Prior duplicate toast editor:                         onColorTap = { pickColor("Typing Toast Text Color", p.typingTextColor) { c -> preferences.updateToasts(preferences.toasts.copy(typingToastTextColor = c), "Typing Toast Text Color") } },
-// Prior duplicate toast editor:                     )
-// Prior duplicate toast editor:                 }
-// Prior duplicate toast editor:             }
-
-
-            }
+            ChatBubblesSection()
+            Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    }
-    pickers.Host()
-}
-
-@Composable
-private fun PermissionRow(granted: Boolean, idleIcon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    val colors = LocalAppColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            if (granted) Icons.Rounded.CheckCircle else idleIcon, null,
-            tint = if (granted) colors.success else colors.primary, modifier = Modifier.size(21.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = colors.foreground, fontWeight = FontWeight.W700)
-            Text(subtitle, color = colors.foregroundSecondary, fontSize = 12.sp)
-        }
-        TextButton(onClick = onClick) { Text(if (granted) "Review" else "Allow") }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }

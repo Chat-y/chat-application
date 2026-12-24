@@ -1,0 +1,188 @@
+package com.example.chat
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.example.chat.core.preferences.*
+import com.example.chat.core.theme.*
+import com.example.chat.domain.models.*
+import com.example.chat.ui.chats.ChatsHomeScreen
+import com.example.chat.ui.chats.ConversationHeader
+import com.example.chat.ui.chats.detail.*
+import com.example.chat.ui.chats.home.*
+import com.example.chat.ui.core.theme.ChatyColors
+import com.example.chat.ui.navigation.*
+import com.example.chat.ui.settings.SettingsRootScreen
+import com.example.chat.ui.theme.ChatyTheme
+import kotlinx.coroutines.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+class RenderTest {
+    private val me = "me"
+    private val now = Instant.now()
+    private fun chat(id: String, t: String, ini: String, last: String, min: Long, unread: Int = 0, mine: Boolean = false, group: Boolean = false, pin: Boolean = false, mute: Boolean = false) =
+        Conversation(id = id, type = if (group) ConversationType.group else ConversationType.direct, title = t, participantIds = listOf(me, id),
+            avatarInitials = ini, avatarColorHex = "0xFF6366F1", lastMessageText = last, lastMessageTime = now.minus(Duration.ofMinutes(min)),
+            lastMessageSenderId = if (mine) me else id, unreadCount = unread, isPinned = pin, isMuted = mute)
+    private val chats = listOf(
+        chat("a", "Anika Rao", "AR", "Gate 3, I saved you a seat", 4, 2, pin = true), chat("b", "Studio team", "ST", "Kiran: shared a photo", 18, 4, group = true),
+        chat("c", "Rohan Das", "RD", "Saved the window seat", 65, mine = true), chat("d", "మీర అయ్యర్", "మీ", "స్టేషన్‌లో కలుద్దాం!", 120),
+        chat("e", "Family", "FA", "Amma sent a voice note", 300, 1, group = true, mute = true), chat("f", "Nikhil Varma", "NV", "The invoice went out this morning", 1500, mine = true),
+        chat("g", "Priya K", "PK", "Reached home, thank you", 3000))
+    private fun call(i: Int, id: String, n: String, d: CallDirection, v: Boolean, h: Long) = CallRecord("c$i", id, listOf(me, id), if (v) CallType.video else CallType.voice, d, now.minus(Duration.ofHours(h)), if (d == CallDirection.missed) 0 else 312, remoteDisplayName = n)
+    private val calls = listOf(call(1, "a", "Anika Rao", CallDirection.missed, false, 1), call(2, "a", "Anika Rao", CallDirection.missed, true, 2), call(3, "c", "Rohan Das", CallDirection.outgoing, false, 5),
+        call(4, "f", "Nikhil Varma", CallDirection.incoming, true, 26), call(5, "g", "Priya K", CallDirection.missed, false, 27))
+    private val user = UserProfile("me", "bandi", "bandi", "BA", "0xFF6366F1", "Hey there! I am using Chaty.", lastSeenAt = now)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val prefs = ChatyPreferencesController(object : PreferencesBlobStore {
+        override suspend fun load(userId: String?) = emptyMap<String, Any?>()
+        override suspend fun hasScoped(userId: String) = false
+        override suspend fun save(userId: String?, data: Map<String, Any?>) {}
+        override suspend fun clearGlobal() {}
+        override suspend fun storedUserId(): String? = null
+        override suspend fun setStoredUserId(userId: String?) {}
+    }, null, object : LockCredentialStore {
+        override suspend fun hasCredential(method: String) = false
+        override suspend fun setCredential(method: String, secret: String, pinLength: Int?) {}
+    }, object : PreferencesAuthSource {
+        override fun currentUserId(): String? = null
+        override fun addListener(listener: (String?) -> Unit) {}
+        override fun removeListener(listener: (String?) -> Unit) {}
+    }, scope)
+    private val themes = ThemeController(object : ThemeStateStore {
+        override suspend fun loadThemeState() = emptyMap<String, Any?>()
+        override suspend fun saveThemeState(data: Map<String, Any?>) = true
+    }, scope)
+
+    private fun shot(name: String, theme: ThemeConfig, content: @Composable () -> Unit) {
+        try {
+            val c = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            c.get().setContent { ChatyTheme(theme) { Box(Modifier.fillMaxSize().background(Color(theme.backgroundColor))) { content() } } }
+            repeat(6) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
+            val v = c.get().window.decorView
+            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
+            File("/WORK/shots/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            c.pause().stop().destroy()
+        } catch (e: Throwable) { File("/WORK/shots/$name.err").writeText(e.stackTraceToString()) }
+    }
+
+    @Composable private fun Root(theme: ThemeConfig, start: String, style: String) {
+        val colors = ChatyColors(theme)
+        MainNavigationShell(colors = colors, prefs = NavigationShellPrefs(homeStyle = style, oneUiRaisedCenterDock = HomePresentationPolicy.isOneUi(style), hideUpdates = true),
+            previewOnly = false, currentUser = user, unreadCounts = mapOf("chats" to 7),
+            rootHeaderActions = { ReferenceRootActions(colors, user, {}, {}, showOverflow = true) },
+            fab = { ContextualNavigationFab(it, colors) },
+            screenContent = { id -> when (if (id == "chats") start else id) {
+                "chats" -> ChatsHomeScreen(chats, false, null, {}, currentUserId = me, homePreferences = HomePreferences(homeStyle = style),
+                    identity = HomeIdentity(avatarInitials = "BA", avatarColorHex = "0xFF6366F1", about = user.about), presenceFor = { c, _ -> HomePresence(isOnline = c == "a", isTyping = c == "c") },
+                    lastDeliveryStateFor = { DeliveryState.read }, preferencesController = prefs)
+                "settings" -> SettingsRootScreen(prefs, themes, user, false, {}, {}, {}, {}, {})
+                "calls" -> CallList()
+                else -> Box(Modifier.fillMaxSize())
+            } })
+    }
+    @Composable private fun CallList() = com.example.chat.ui.calls.CallsScreen(calls, false, me, { null }, true, {}, {}, { _, _, _, _, _ -> }, {}, {})
+
+    @Composable private fun Chat(theme: ThemeConfig) {
+        val conv = chats[0]
+        fun m(i: Int, mine: Boolean, t: String, reply: String? = null) = ChatMessage(id = "m$i", conversationId = "a", senderId = if (mine) me else "a", text = t, createdAt = now.minus(Duration.ofMinutes(30L - i)),
+            replyToMessageId = reply?.let { "m1" }, replyToPreviewText = reply, replyToSenderName = reply?.let { "Anika Rao" }, deliveryState = DeliveryState.read)
+        Column(Modifier.fillMaxSize()) {
+            ConversationHeader(theme, conv, "online", true, true, true, true, true, null, null, null, true, {}, null, {}, {}, {}, false, {}, {}, {}, null, null, false, null, false, null, null, {})
+            Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.Bottom) {
+                val rows = listOf(Triple(m(1, false, "Are you close to the station?"), SenderClusterPosition.FIRST, false), Triple(m(2, false, "I can wait outside"), SenderClusterPosition.MIDDLE, false),
+                    Triple(m(3, false, "Gate 3, by the photo booth"), SenderClusterPosition.LAST, false), Triple(m(4, true, "Two stops away", "Are you close to the station?"), SenderClusterPosition.SINGLE, true),
+                    Triple(m(5, false, "Perfect. I saved you the window seat, and Kiran is bringing the tickets for everyone."), SenderClusterPosition.SINGLE, false),
+                    Triple(m(6, true, "You are the best"), SenderClusterPosition.FIRST, true), Triple(m(7, true, "Coffee is on me"), SenderClusterPosition.LAST, true))
+                rows.forEach { (msg, pos, mine) -> ChatMessageBubble(message = msg, theme = theme, isMe = mine, senderCluster = pos, onLongPress = {}) }
+            }
+            ChatEntryBar(entryStyle = STOCK_ENTRY_STYLE, colors = ComposerColors.resolve(theme), template = com.example.chat.core.templates.ChatyTemplateRegistry.messageFirst.composer, theme = theme, text = "", onTextChange = {}, modifier = Modifier.padding(8.dp))
+        }
+    }
+
+    /** Steps the real clock frame by frame after [act], and lays the frames out as one strip. */
+    private fun film(name: String, theme: ThemeConfig, heightDp: Int, frames: Int, stepMs: Long, act: () -> Unit, back: (() -> Unit)? = null, content: @Composable () -> Unit) {
+        try {
+            val c = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            c.get().setContent { ChatyTheme(theme) { Box(Modifier.fillMaxSize().background(Color(theme.backgroundColor))) { content() } } }
+            repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)) }
+            val v = c.get().window.decorView; val h = heightDp * 2; val total = if (back != null) frames * 2 else frames
+            val sheet = Bitmap.createBitmap(v.width, h * total, Bitmap.Config.ARGB_8888)
+            val full = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            act()
+            for (i in 0 until total) {
+                if (i == frames) { repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }; back!!() }
+                v.draw(Canvas(full)); Canvas(sheet).drawBitmap(full, android.graphics.Rect(0, 0, v.width, h), android.graphics.Rect(0, h * i, v.width, h * (i + 1)), null)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(stepMs))
+            }
+            File("/WORK/shots/$name.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            c.pause().stop().destroy()
+        } catch (e: Throwable) { File("/WORK/shots/$name.err").writeText(e.stackTraceToString()) }
+    }
+
+    @Composable private fun Bar(theme: ThemeConfig, open: MutableState<Boolean>, q: String) = Box(Modifier.padding(top = 6.dp)) {
+        StandardHomeAppBar(theme = theme, homePrefs = HomePreferences(), headerStyle = HomeHeaderStyle.compact, homeStyle = "Chaty Default", title = "bandi",
+            identity = HomeIdentity(avatarInitials = "BA", avatarColorHex = "0xFF6366F1", about = user.about), isSearchOpen = open.value, forcedTypeIsSet = false, nav = ChatsHomeNav(),
+            onToggleSearch = {}, onToggleGhost = {}, onIdentityTap = {}, onIdentityLongPress = {}, onOpenOverflowMenu = {}, onSnack = {},
+            search = HomeBarSearch(q, {}, "Search chats", remember { androidx.compose.ui.focus.FocusRequester() })) }
+
+    @Composable private fun RealChat(theme: ThemeConfig) {
+        val conv = chats[0]
+        fun m(i: Int, mine: Boolean, t: String, reply: String? = null) = ChatMessage(id = "m$i", conversationId = "a", senderId = if (mine) me else "a", text = t,
+            createdAt = now.minus(Duration.ofMinutes(30L - i)), replyToMessageId = reply, deliveryState = DeliveryState.read)
+        val list = listOf(m(1, false, "Are you close to the station?"), m(2, false, "I can wait outside"), m(3, true, "Two stops away", "m1"), m(4, false, "Perfect. I saved you the window seat.", "m3"), m(5, true, "You are the best", "gone"))
+        com.example.chat.ui.chats.ChatDetailScreen(conversation = conv, messages = list, currentUserId = me, onBack = {}, onSend = {}, onSendReply = { _, _ -> }, resolveSenderName = { if (it == me) "You" else "Anika Rao" })
+    }
+
+    @Test fun render() {
+        FakeKeyStore.install(); com.example.chat.ServiceLocator.init(org.robolectric.RuntimeEnvironment.getApplication())
+        val p = ThemePresets.all.associateBy { it.id }; val light = p.getValue("warm_neutral"); val dark = p.getValue("warm_neutral_dark")
+        val glass = p.getValue("liquid_glass_dark")
+        val open = mutableStateOf(false)
+        film("A-search", dark, 84, 14, 32, { open.value = true }, { open.value = false }) { Bar(dark, open, "") }
+        for ((n, t) in listOf("dark" to dark, "light" to light, "glass" to glass)) {
+            shot("B-home-$n", t) { Root(t, "chats", "Chaty Default") }
+            shot("C-settings-$n", t) { Root(t, "settings", "Chaty Default") }
+        }
+        shot("D-chat", dark) { RealChat(dark) }
+        val start = androidx.compose.ui.geometry.Rect(40f, 420f, 144f, 524f)
+        shot("E-avatar", dark) { AvatarPreview(start, "Anika Rao", "", "AR", Color(0xFF6366F1), null, listOf(AvatarPreviewAction(com.example.chat.ui.icons.ChatyIconId.chats, "Message") {}, AvatarPreviewAction(com.example.chat.ui.icons.ChatyIconId.callAudio, "Call") {}), {}) }
+        val lg = "Liquid Glass"
+        for ((n, st) in listOf("glass" to lg, "minimal" to "Minimal", "expressive" to "Material Expressive"))
+            shot("H-tpl-$n", dark) { CompositionLocalProvider(com.example.chat.ui.theme.LocalChatyForm provides com.example.chat.ui.theme.chatyFormOf(dark, st)) { Root(dark, "chats", st) } }
+        shot("I-about", dark) { com.example.chat.ui.settings.about.AboutScreen {} }
+        shot("I-dev", dark) { com.example.chat.ui.settings.developer.DeveloperOptionsScreen(prefs) {} }
+        shot("I-icons", dark) { com.example.chat.ui.settings.universal.UniversalChatyIconsScreen(prefs, {}) }
+        shot("I-notif", dark) { com.example.chat.ui.settings.notifications.UnifiedNotificationSettingsScreen(prefs, {}) }
+        shot("I-homeset", dark) { com.example.chat.ui.settings.home.HomeScreenSettingsPage(prefs, {}, {}, {}, {}) }
+        shot("I-privacy", dark) { com.example.chat.ui.settings.privacy.PrivacyCenterScreen(preferences = prefs, onBack = {}) }
+        shot("J-calls", dark) { com.example.chat.ui.calls.bundles.CallExperienceBundlePickerScreen("apple_ios", {}, {}) }
+        shot("J-callprev", dark) { com.example.chat.ui.calls.bundles.CallBundleLivePreviewScreen(com.example.chat.ui.calls.bundles.CallBundleId.values().first { it.name.contains("apple", true) }, onClose = {}, onApply = {}) }
+        shot("K-island", dark) { com.example.chat.island.ui.DynamicIslandHostScreen {} }
+        shot("L-welcome", light) { com.example.chat.ui.auth.WelcomeScreen({}, {}) }
+        shot("L-login", dark) { com.example.chat.ui.auth.LoginScreen(onBack = {}, onLoggedIn = {}, onForgotPassword = {}, onRegister = {}, onRegisterOrganization = {}, login = { _, _, _, _ -> "" }, loadSavedTenant = { null to true }) }
+        shot("G-launch", light) { androidx.compose.ui.viewinterop.AndroidView({ android.view.View(it).apply { background = it.getDrawable(R.drawable.chaty_launch_window) } }, Modifier.fillMaxSize()) }
+    }
+}

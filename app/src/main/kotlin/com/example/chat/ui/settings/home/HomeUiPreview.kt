@@ -35,6 +35,7 @@ fun HomeUiPreview(style: String, theme: ThemeConfig, current: AppNavigationMode,
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }) {
+        androidx.compose.runtime.CompositionLocalProvider(com.example.chat.ui.theme.LocalChatyForm provides com.example.chat.ui.theme.chatyFormOf(theme, style)) {
         androidx.compose.runtime.key(style) {
         MainNavigationShell(
             colors = ChatyColors(theme), modifier = Modifier.fillMaxSize(), navigationMode = current, previewOnly = true, previewMenusOpen = true,
@@ -65,6 +66,7 @@ fun HomeUiPreview(style: String, theme: ThemeConfig, current: AppNavigationMode,
                 )
             },
         )
+        }
         }
     }
 }

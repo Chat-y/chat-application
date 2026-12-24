@@ -48,7 +48,7 @@ data class Conversation(
 
             val lastMsg = json["last_message"] as? Map<String, Any?>
             if (lastMsg != null) {
-                val raw = lastMsg["content"]?.toString() ?: ""
+                val raw = com.example.chat.core.messages.ReplyLinkCodec.decode(lastMsg["content"]?.toString() ?: "").text
                 lastText = if (lastMsg["view_once"] == true || json["last_message_view_once"] == true) {
                     com.example.chat.core.messages.ViewOnceTextPolicy.PLACEHOLDER
                 } else if (raw.startsWith("{") && raw.contains("\"image\"")) {

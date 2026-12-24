@@ -1,5 +1,7 @@
 package com.example.chat.ui.calls
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.ensureActive
 
 import androidx.compose.foundation.clickable
@@ -272,7 +274,7 @@ fun CallsScreen(
                 FloatingActionButton(
                     modifier = Modifier.size(56.dp).semantics { contentDescription = context.getString(com.example.chat.R.string.calls_ui_6) },
                     onClick = onOpenAddCall,
-                    shape = androidx.compose.foundation.shape.CircleShape,
+                    shape = com.example.chat.ui.theme.LocalChatyForm.current.actionShape,
                     containerColor = Color(theme.accentColor),
                     contentColor = Color(theme.onAccentColor),
                 ) {
@@ -287,7 +289,7 @@ fun CallsScreen(
         LazyColumn(
             // Prior fillMaxWidth before widthIn forced the parent width.
             modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 80.dp),
+            contentPadding = PaddingValues(bottom = 80.dp + com.example.chat.ui.theme.LocalDockClearance.current),
         ) {
             if (!callNetworkOnline) item {
                 Text(context.getString(com.example.chat.R.string.call_network_unavailable),
@@ -394,12 +396,12 @@ fun CallsScreen(
                             androidx.compose.material3.Surface(
                                 color = com.example.chat.ui.navigation.LocalReferenceContentSurface.current ?: Color(theme.backgroundColor),
                                 modifier = Modifier.fillMaxWidth()) {
-                                Text(bucket, color = Color(theme.secondaryTextColor), fontSize = 13.sp,
+                                Text(bucket, color = Color(theme.accentColor), fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
 // Previous implementation retained:                                     modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
 // Previous implementation retained:                                 )
                                     modifier = Modifier.semantics { heading() }
-                                        .padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+                                        .padding(start = com.example.chat.ui.theme.LocalChatyForm.current.listInset + 16.dp, top = 14.dp, bottom = 8.dp))
                             }
                         }
 // Previous loop/key: for (call in dayRecords) item(key = "${call.id}#${call.timestamp}")
@@ -447,6 +449,7 @@ fun CallsScreen(
                         else timeText + " • " + callLogOutcomeText(call) { context.getString(it) }
                     }
 
+                    val form = com.example.chat.ui.theme.LocalChatyForm.current
                     com.example.chat.ui.chats.home.HomeSwipeActions(
                         actions = swipeDelete,
                         backgroundColor = com.example.chat.ui.navigation.LocalReferenceContentSurface.current ?: Color(theme.backgroundColor),
@@ -456,7 +459,9 @@ fun CallsScreen(
 // Previous implementation retained:                         modifier = Modifier
                         modifier = Modifier
                             .iosItemEntrance(callRowOrdinals[callLogRenderKey(call, rowIndex)] ?: rowIndex, call.id)
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .padding(start = form.listInset, end = form.listInset, bottom = if (rowIndex == dayRecords.lastIndex) 0.dp else form.groupGap)
+                            .clip(form.tileShape(rowIndex == 0, rowIndex == dayRecords.lastIndex))
+                            .background(if (form.tiles) Color(com.example.chat.ui.theme.chatyTileArgb(theme)) else Color.Transparent)
                             .semantics(mergeDescendants = true) {
                                 contentDescription = when (call.direction) {
 // Previous implementation retained:                                     CallDirection.incoming -> "Incoming call with $name, ${dayLabel(call.timestamp)} at $timeText, $subtitle"
@@ -480,16 +485,16 @@ fun CallsScreen(
 // Previous implementation retained:                                 tryRedial(remoteUserId, name, initials, colorHex, isVideo)
                                 tryRedial(call)
                             }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
                     ) {
-                        CallAvatar(initials = initials, colorHex = colorHex, size = 42.dp)
+                        CallAvatar(initials = initials, colorHex = colorHex, size = 48.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 name,
                                 color = if (isMissed) Color(theme.dangerColor) else Color(theme.primaryTextColor),
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
+                                fontSize = 16.sp,
                                 letterSpacing = (-0.2).sp,
 // Previous implementation retained:                                 maxLines = 1,
                                 maxLines = 2,
@@ -523,6 +528,7 @@ fun CallsScreen(
 // Previous implementation retained:                             onClick = { tryRedial(remoteUserId, name, initials, colorHex, isVideo) },
                             onClick = { tryRedial(call) },
                             enabled = canCall,
+                            modifier = Modifier.size(48.dp).background(Color(theme.accentColor).copy(alpha = 0.13f), form.wellShape(48.dp)),
                         ) {
                             Icon(
                                 if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,

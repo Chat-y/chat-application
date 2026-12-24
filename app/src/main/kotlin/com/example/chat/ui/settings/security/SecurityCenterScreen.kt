@@ -16,20 +16,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Pattern
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.Screenshot
-import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.TouchApp
 import com.example.chat.ui.kit.ChatyConfirmationDialog as AlertDialog
 import androidx.compose.material3.Button
@@ -57,18 +54,31 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.chat.core.preferences.ChatyPreferencesController
 import com.example.chat.data.services.LocalLockService
-import com.example.chat.ui.settings.ChatyBadge
 import com.example.chat.ui.settings.ChatyChoiceTile
 import com.example.chat.ui.settings.ChatySettingsPage
-import com.example.chat.ui.settings.ChatySettingsRowDivider
 import com.example.chat.ui.settings.ChatySettingsSection
 import com.example.chat.ui.settings.ChatySettingsTile
 import com.example.chat.ui.settings.ChatySwitchTile
+import com.example.chat.ui.settings.ChatyTileValue
 import com.example.chat.ui.theme.LocalAppColors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 private val AutoLockOptions = listOf("Immediately", "15s", "30s", "1m", "5m", "15m")
+
+private fun autoLockLabel(stored: String): String = when (stored) {
+    "15s" -> "15 seconds"; "30s" -> "30 seconds"; "1m" -> "1 minute"; "5m" -> "5 minutes"; "15m" -> "15 minutes"
+    else -> stored
+}
+
+private fun lockMethodName(stored: String): String = when (stored) {
+    "Biometric" -> "Fingerprint or face"; "Device Credential" -> "Phone lock"; else -> stored
+}
+
+private fun lockMethodLabel(stored: String): String = when (stored) {
+    "PIN" -> "a PIN"; "Pattern" -> "a pattern"; "Password" -> "a password"
+    "Biometric" -> "your fingerprint or face"; "Device Credential" -> "your phone's lock"; else -> stored
+}
 
 private sealed interface Modal {
     data object AboutProtection : Modal
@@ -117,7 +127,8 @@ fun SecurityCenterScreen(
     var pinLength by remember(preferences, accountGeneration) { mutableIntStateOf(4) }
 //     var biometricAvailable by remember { mutableStateOf(false) }
     var biometricAvailable by remember(preferences, accountGeneration) { mutableStateOf(false) }
-    var enrolledClasses by remember(preferences, accountGeneration) { mutableStateOf<List<String>>(emptyList()) }
+    /** False until the chosen method has a saved secret, so the row never claims a PIN that was not set. */
+    var methodReady by remember(preferences, accountGeneration) { mutableStateOf(false) }
     var modal by remember(preferences, accountGeneration) { mutableStateOf<Modal?>(null) }
     var active by remember(preferences, accountGeneration) { mutableStateOf(true) }
     var flowBusy by remember(preferences, accountGeneration) { mutableStateOf(false) }
@@ -140,14 +151,15 @@ fun SecurityCenterScreen(
     suspend fun loadCapabilities() {
         val pl = lockService.getPinLength()
         val bio = lockService.canUseBiometrics()
-        val classes = lockService.availableBiometrics()
+        val method = SecurityFlowRunner.methodTypeOf(preferences.security.lockMethod)
+        val ready = !SecurityFlowPlan.hasVerifiableSecret(method) || lockService.hasCredential(SecurityFlowPlan.methodStorageKey(method))
         if (!active || preferences.scopeGeneration != accountGeneration) return
         pinLength = pl
         biometricAvailable = bio
-        enrolledClasses = classes
+        methodReady = ready
     }
 //     LaunchedEffect(preferences, accountGeneration) { loadCapabilities() }
-    LaunchedEffect(preferences, accountGeneration) {
+    LaunchedEffect(preferences, accountGeneration, selected.second.lockMethod, selected.second.isAppLockEnabled) {
         try { loadCapabilities() }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) {
@@ -237,310 +249,203 @@ fun SecurityCenterScreen(
 
     Box(Modifier.fillMaxSize()) {
         ChatySettingsPage(
-            title = "Security & App Lock",
-            subtitle = "Control who can open Chaty on this device",
+            title = "Security",
+            subtitle = "Who can open Chaty on this phone",
             onBack = onBack,
         ) {
-            ChatySettingsSection(
-                title = "Messaging security status",
-                description = "Standard one-to-one and group messages in this Kotlin release use the custom REST chat service over HTTPS. Their content is not end-to-end encrypted, and the service can read it. Standard cloud attachments are also server-readable. The RFC 9420 MLS engine is present but is not connected to the active REST login and message routes. Large peer transfers use AES-GCM encrypted chunks and require the MLS-protected invitation path; setup failures stop the transfer.",
-            ) {
-                Text("Messages are not end-to-end encrypted.", color = colors.foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "HTTPS protects traffic in transit between Chaty and the service. It does not prevent the service from accessing standard message content. App Lock protects access to this device only; it does not encrypt server-side chat data.",
-                    color = colors.foregroundSecondary,
-                    fontSize = 14.sp,
-                )
-                TextButton(onClick = { modal = Modal.AboutProtection }) { Text("What App Lock protects") }
-            }
-            ChatySettingsSection(
-                title = "Chaty App Lock",
-// Superseded source retained below per additive-only review rule.
-//                 description = "App Lock opens Chaty. Chat Lock protects selected conversations. A secret phrase finds the vault but is not a replacement for its authentication.",
-                description = "App Lock opens Chaty. Chat Lock protects selected conversations. A secret phrase finds the vault but is not a replacement for its authentication. Immediately is a background timeout, not a per-screen timer. System dialogs can leave the app; lifecycle exemptions require device verification.",
-            ) {
-// Superseded source retained below per additive-only review rule.
-//                 val rows = mutableListOf<@Composable () -> Unit>()
-//                 rows += {
-                // Former mutableListOf<@Composable () -> Unit>() rebuilt and replayed every pass.
-                // Static keyed groups retain each setting's composition without a lambda list.
-                Text("Method", color = colors.foregroundSecondary, fontSize = 14.sp, modifier = Modifier.padding(14.dp))
+            ChatySettingsSection(title = "App lock", description = "Locks Chaty on this phone. It does not encrypt your messages.") {
                 androidx.compose.runtime.key("security-setting-1") {
                     ChatySwitchTile(
                         icon = Icons.Rounded.Lock,
-                        iconColor = colors.accent,
-                        title = "Enable Chaty Lock",
-                        subtitle = if (security.isAppLockEnabled) "App lock active (${security.lockMethod})"
-                        else "Protect the application with biometrics, PIN, pattern, password, or device lock",
+                        title = "Lock Chaty",
+                        subtitle = if (security.isAppLockEnabled) "You unlock Chaty with ${lockMethodLabel(security.lockMethod)}"
+                        else "Ask for a PIN, pattern, password, fingerprint or face, or your phone's lock",
                         value = security.isAppLockEnabled,
                         onChanged = { v -> runFlow(if (v) SecurityIntent.enableLock else SecurityIntent.disableLock) },
                     )
                 }
+                androidx.compose.runtime.key("security-setting-2") {
+                    ChatySettingsTile(
+                        icon = Icons.Outlined.VerifiedUser,
+                        title = "Unlock method",
+                        subtitle = "Used for app lock and for locked chats",
+                        trailing = { ChatyTileValue(if (methodReady) lockMethodName(security.lockMethod) else "Not set") },
+                        onTap = { runFlow(SecurityIntent.changeMethod) },
+                    )
+                }
                 if (security.isAppLockEnabled) {
-// Superseded source retained below per additive-only review rule.
-//                     rows += {
-                    androidx.compose.runtime.key("security-setting-2") {
-                        ChatySettingsTile(
-                            icon = Icons.Rounded.Style,
-                            title = "Lock type",
-                            subtitle = "${security.lockMethod} \u2022 tap to verify and change type",
-                            trailing = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = colors.foregroundTertiary, modifier = Modifier.size(20.dp)) },
-                            onTap = { runFlow(SecurityIntent.changeMethod, null) },
-                        )
-                    }
-// Superseded source retained below per additive-only review rule.
-//                     if (security.lockMethod == "Biometric") rows += {
                     if (security.lockMethod == "Biometric") androidx.compose.runtime.key("security-setting-3") {
                         ChatySettingsTile(
                             icon = Icons.Rounded.Fingerprint,
-                            title = "Biometric authentication",
-//                             subtitle = if (biometricAvailable) "Uses enrolled fingerprint / face authentication from this device"
-//                             else "No enrolled biometric is currently available",
-                            subtitle = androidx.compose.ui.res.stringResource(when {
-                                "strong" in enrolledClasses -> com.example.chat.R.string.security_biometric_strong_class
-                                "weak" in enrolledClasses -> com.example.chat.R.string.security_biometric_weak_class
-                                biometricAvailable -> com.example.chat.R.string.security_biometric_unknown_class
-                                else -> com.example.chat.R.string.security_biometric_no_class
-                            }),
-                            badgeText = if (biometricAvailable) "READY" else "UNAVAILABLE",
-                            badgeColor = if (biometricAvailable) colors.success else colors.warning,
-//                             onTap = {
-//                                 scope.launch {
-//                                     val ok = lockService.authenticateBiometric("Test biometric unlock for Chaty")
-// //                                     if (active) showToast(if (ok) "Biometric unlock works." else "Biometric failed or was cancelled.")
-//                                     if (active && preferences.scopeGeneration == accountGeneration) showToast(if (ok) "Biometric unlock works." else "Biometric failed or was cancelled.")
-//                                 }
-//                             },
+                            title = "Test fingerprint or face",
+                            subtitle = if (biometricAvailable) "Check that Chaty can use it" else "Nothing is set up on this phone",
+                            trailing = { ChatyTileValue(if (biometricAvailable) "Ready" else "Unavailable") },
                             enabled = !flowBusy,
                             onTap = { testNativeMethod(true) },
                         )
                     }
-// Superseded source retained below per additive-only review rule.
-//                     if (security.lockMethod == "Device Credential") rows += {
                     if (security.lockMethod == "Device Credential") androidx.compose.runtime.key("security-setting-4") {
                         ChatySettingsTile(
                             icon = Icons.Rounded.PhonelinkLock,
-                            title = "Device screen lock",
-                            subtitle = "Use the PIN, pattern, password, or biometric managed by Android",
-//                             onTap = {
-//                                 scope.launch {
-//                                     val ok = lockService.authenticateDeviceCredential("Test your device screen lock for Chaty")
-// //                                     if (active) showToast(if (ok) "Device lock works." else "Device authentication failed or was cancelled.")
-//                                     if (active && preferences.scopeGeneration == accountGeneration) showToast(if (ok) "Device lock works." else "Device authentication failed or was cancelled.")
-//                                 }
-//                             },
+                            title = "Test your phone's lock",
+                            subtitle = "Android checks your PIN, pattern, password, fingerprint or face",
                             enabled = !flowBusy,
                             onTap = { testNativeMethod(false) },
                         )
                     }
                     if (security.lockMethod == "PIN") {
-// Superseded source retained below per additive-only review rule.
-//                         rows += {
                         androidx.compose.runtime.key("security-setting-5") {
                             ChatyChoiceTile(
-                                title = "PIN Length",
+                                title = "PIN length",
                                 options = listOf("4 digits", "6 digits"),
                                 selectedOption = if (pinLength == 6) "6 digits" else "4 digits",
                                 optionLabel = { it },
-// Superseded source retained below per additive-only review rule.
-//                                 onSelected = { v -> runFlow(SecurityIntent.changeCredential, LockMethodType.pin, if (v == "6 digits") 6 else 4) },
                                 onSelected = { v ->
                                     val requested = if (v == "6 digits") 6 else 4
                                     if (requested != pinLength) runFlow(SecurityIntent.changeCredential, LockMethodType.pin, requested)
                                 },
                             )
                         }
-// Superseded source retained below per additive-only review rule.
-//                         rows += {
                         androidx.compose.runtime.key("security-setting-6") {
                             ChatySettingsTile(
                                 icon = Icons.Rounded.Pin,
-                                title = "Change PIN Code",
-                                subtitle = "$pinLength-digit PIN stored securely on this device",
+                                title = "Change PIN",
+                                subtitle = "Kept in secure storage on this phone",
                                 onTap = { runFlow(SecurityIntent.changeCredential, LockMethodType.pin, pinLength) },
                             )
                         }
                     }
-// Superseded source retained below per additive-only review rule.
-//                     if (security.lockMethod == "Password") rows += {
                     if (security.lockMethod == "Password") androidx.compose.runtime.key("security-setting-7") {
                         ChatySettingsTile(
                             icon = Icons.Rounded.Password,
-                            title = "Change Lock Password",
-                            subtitle = "Password is hashed and stored in secure device storage",
+                            title = "Change password",
+                            subtitle = "Kept in secure storage on this phone",
                             onTap = { runFlow(SecurityIntent.changeCredential, LockMethodType.password) },
                         )
                     }
                     if (security.lockMethod == "Pattern") {
-// Superseded source retained below per additive-only review rule.
-//                         rows += {
                         androidx.compose.runtime.key("security-setting-8") {
                             ChatySettingsTile(
                                 icon = Icons.Rounded.Pattern,
-                                title = "Change Unlock Pattern",
-                                subtitle = "Draw and confirm a 3\u00D73 gesture pattern",
+                                title = "Change pattern",
+                                subtitle = "Draw a new pattern on a 3\u00D73 grid",
                                 onTap = { runFlow(SecurityIntent.changeCredential, LockMethodType.pattern) },
                             )
                         }
-// Superseded source retained below per additive-only review rule.
-//                         rows += {
                         androidx.compose.runtime.key("security-setting-9") {
                             ChatySwitchTile(
-                                title = "Make Pattern Invisible",
-                                subtitle = "Hide pattern lines while drawing",
+                                icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.eyeOff),
+                                title = "Hide the pattern",
+                                subtitle = "Do not show lines while you draw",
                                 value = security.makePatternInvisible,
-// onChanged = { v -> preferences.updateSecurity(security.copy(makePatternInvisible = v), logTitle = "Pattern visibility") },
-// onChanged = { v -> preferences.updateSecurity(preferences.security.copy(makePatternInvisible = v), logTitle = "Pattern visibility") },
-                                onChanged = { v -> if (active && preferences.scopeGeneration == accountGeneration) preferences.updateSecurity(preferences.security.copy(makePatternInvisible = v), logTitle = "Pattern visibility") },
+                                onChanged = { v -> if (host.isActive()) preferences.updateSecurity(preferences.security.copy(makePatternInvisible = v), logTitle = "Pattern visibility") },
                             )
                         }
-// Superseded source retained below per additive-only review rule.
-//                         rows += {
                         androidx.compose.runtime.key("security-setting-10") {
                             ChatySwitchTile(
-                                title = "Disable Pattern Vibration",
-                                subtitle = "Turn off haptic feedback while drawing the pattern",
-                                value = security.disablePatternVibration,
-// onChanged = { v -> preferences.updateSecurity(security.copy(disablePatternVibration = v), logTitle = "Pattern vibration") },
-// onChanged = { v -> preferences.updateSecurity(preferences.security.copy(disablePatternVibration = v), logTitle = "Pattern vibration") },
-                                onChanged = { v -> if (active && preferences.scopeGeneration == accountGeneration) preferences.updateSecurity(preferences.security.copy(disablePatternVibration = v), logTitle = "Pattern vibration") },
+                                icon = Icons.Rounded.TouchApp,
+                                title = "Vibrate while drawing",
+                                value = !security.disablePatternVibration,
+                                onChanged = { v -> if (host.isActive()) preferences.updateSecurity(preferences.security.copy(disablePatternVibration = !v), logTitle = "Pattern vibration") },
                             )
                         }
                     }
-// Superseded source retained below per additive-only review rule.
-//                     rows += {
-                    Text("Behavior", color = colors.foregroundSecondary, fontSize = 14.sp, modifier = Modifier.padding(14.dp))
                     androidx.compose.runtime.key("security-setting-11") {
                         ChatyChoiceTile(
-                            title = "Auto Lock Timeout",
+                            title = "Lock again after",
+                            subtitle = "How long Chaty can be in the background",
                             options = AutoLockOptions,
                             selectedOption = security.autoLockTimeout,
-                            optionLabel = { it },
-// onSelected = { v -> preferences.updateSecurity(security.copy(autoLockTimeout = v), logTitle = "Auto Lock Timeout") },
-// onSelected = { v -> preferences.updateSecurity(preferences.security.copy(autoLockTimeout = v), logTitle = "Auto Lock Timeout") },
-                            onSelected = { v -> if (active && preferences.scopeGeneration == accountGeneration) preferences.updateSecurity(preferences.security.copy(autoLockTimeout = v), logTitle = "Auto Lock Timeout") },
+                            optionLabel = ::autoLockLabel,
+                            onSelected = { v -> if (host.isActive()) preferences.updateSecurity(preferences.security.copy(autoLockTimeout = v), logTitle = "Auto Lock Timeout") },
                         )
                     }
-// Superseded source retained below per additive-only review rule.
-//                     rows += {
-                    Text("Notifications", color = colors.foregroundSecondary, fontSize = 14.sp, modifier = Modifier.padding(14.dp))
                     androidx.compose.runtime.key("security-setting-12") {
                         ChatySwitchTile(
-                            icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.eyeOff),
-                            title = "Hide Notification Content when Locked",
-                            subtitle = "Conceal message body text while the application is locked",
+                            icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.notificationsOff),
+                            title = "Hide message text while locked",
+                            subtitle = "Alerts show dots instead of the message",
                             value = security.hideLockNotificationContent,
-// onChanged = { v -> preferences.updateSecurity(security.copy(hideLockNotificationContent = v), logTitle = "Lock notification privacy") },
-// onChanged = { v -> preferences.updateSecurity(preferences.security.copy(hideLockNotificationContent = v), logTitle = "Lock notification privacy") },
-                            onChanged = { v -> if (active && preferences.scopeGeneration == accountGeneration) preferences.updateSecurity(preferences.security.copy(hideLockNotificationContent = v), logTitle = "Lock notification privacy") },
+                            onChanged = { v -> if (host.isActive()) preferences.updateSecurity(preferences.security.copy(hideLockNotificationContent = v), logTitle = "Lock notification privacy") },
                         )
                     }
-// Superseded source retained below per additive-only review rule.
-//                     rows += {
                     androidx.compose.runtime.key("security-setting-13") {
                         ChatySettingsTile(
                             icon = Icons.Rounded.LockOpen,
-                            iconColor = colors.accent,
-                            title = "Test Lock Screen",
-                            trailing = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = colors.foregroundTertiary, modifier = Modifier.size(20.dp)) },
-                            subtitle = "Run the same authentication gate used by the application",
-//                             onTap = { modal = Modal.TestLock(CompletableDeferred()) },
+                            title = "Try the lock screen",
+                            subtitle = "See what opening Chaty will ask for",
                             onTap = { if (!flowBusy && host.isActive()) modal = Modal.TestLock(CompletableDeferred()) },
                         )
                     }
                 }
-// Superseded source retained below per additive-only review rule.
-//                 rows.forEachIndexed { i, row ->
-//                     row()
-//                     if (i < rows.lastIndex) ChatySettingsRowDivider()
-//                 }
-                // Rows are composed above, not allocated into a mutable list.
             }
-            ChatySettingsSection(
-                title = "Chat Lock & Hidden Chats",
-                description = "Locked and hidden conversations require verified local authentication. Hidden chats do not appear in normal chat lists.",
-            ) {
+            ChatySettingsSection(title = "Locked chats", description = "Locked chats need your unlock method, even when app lock is off.") {
                 ChatySettingsTile(
                     icon = Icons.Outlined.Lock,
-                    iconColor = colors.accent,
-                    title = "Open Locked & Hidden Chats",
-                    subtitle = if (lockedChats == 0) "No chats protected \u2022 Tap to manage vault"
-                    else "$lockedChats conversation${if (lockedChats == 1) "" else "s"} in secure vault",
-                    badgeText = "$lockedChats",
-                    badgeColor = if (lockedChats > 0) colors.accent else colors.foregroundSecondary,
-//                     onTap = onOpenLockedChats,
+                    title = "Open locked chats",
+                    subtitle = "See, open or unlock them",
+                    trailing = { ChatyTileValue(if (lockedChats == 0) "None" else "$lockedChats") },
                     onTap = { if (host.isActive()) onOpenLockedChats() },
                 )
-                ChatySettingsRowDivider()
                 ChatySwitchTile(
-                    icon = Icons.Outlined.Lock, title = "Hide locked chats",
-                    subtitle = "Keep protected conversations out of the normal inbox. Open them from this vault entry.",
+                    icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.eyeOff),
+                    title = "Hide locked chats",
+                    subtitle = "Keep them out of the chat list",
                     value = security.hideLockedChats,
-//                     onChanged = { preferences.updateSecurity(preferences.security.copy(hideLockedChats = it), logTitle = "Hide locked chats") },
                     onChanged = { if (host.isActive()) preferences.updateSecurity(preferences.security.copy(hideLockedChats = it), logTitle = "Hide locked chats") },
                 )
                 ChatySwitchTile(
                     icon = Icons.Rounded.TouchApp,
-                    title = "Unlock via Chaty Title Tap",
-// Superseded source retained below per additive-only review rule.
-//                     subtitle = "Tap the main screen Chaty header to authenticate and open locked chats",
-                    subtitle = if (security.hideLockedChats) "Tap the main screen Chaty header to authenticate and open locked chats"
-//                         else "Only applies when Hide locked chats is enabled below",
-                        else "Only applies when Hide locked chats is enabled",
+                    title = "Open from the Chaty title",
+                    subtitle = if (security.hideLockedChats) "Tap the title on the home screen to unlock them" else "Turn on Hide locked chats first",
                     value = security.entryByAppTitle,
                     enabled = security.hideLockedChats,
-// onChanged = { v -> preferences.updateSecurity(security.copy(entryByAppTitle = v), logTitle = "Title tap vault entry") },
-// onChanged = { v -> preferences.updateSecurity(preferences.security.copy(entryByAppTitle = v), logTitle = "Title tap vault entry") },
-                    onChanged = { v -> if (active && preferences.scopeGeneration == accountGeneration) preferences.updateSecurity(preferences.security.copy(entryByAppTitle = v), logTitle = "Title tap vault entry") },
+                    onChanged = { v -> if (host.isActive()) preferences.updateSecurity(preferences.security.copy(entryByAppTitle = v), logTitle = "Title tap vault entry") },
                 )
-                ChatySettingsRowDivider()
                 ChatySwitchTile(
                     icon = Icons.Rounded.Key,
-                    title = "Secret Code Search Discovery",
-                    subtitle = "Reveal hidden locked chats only when typing your secret word or emoji in search",
+                    title = "Open with a secret word",
+                    subtitle = "Type your word or emoji in search to reveal them. You still have to unlock.",
                     value = security.entryBySecretPhrase,
                     onChanged = { v ->
-//                         if (!flowBusy) {
                         if (!flowBusy && host.isActive()) {
-                        flowBusy = true
-                        scope.launch {
-                            try {
-                            if (v) {
-                                if (preferences.security.isAppLockEnabled &&
-                                    !SecurityFlowRunner.verifyCurrent(host, SecurityFlowRunner.methodTypeOf(preferences.security.lockMethod))) return@launch
-                                val d = CompletableDeferred<String?>()
-                                modal = Modal.SecretPhrase(d)
-                                val phrase = d.await().also { modal = null }
-                                if (phrase.isNullOrEmpty() || !host.isActive()) return@launch
-                                lockService.setSecretPhrase(phrase)
-                                if (!host.isActive()) return@launch
-                                preferences.updateSecurity(preferences.security.copy(entryBySecretPhrase = true), logTitle = "Secret search phrase entry")
-                            } else {
-                                preferences.updateSecurity(preferences.security.copy(entryBySecretPhrase = false), logTitle = "Secret search phrase disabled")
+                            flowBusy = true
+                            scope.launch {
+                                try {
+                                    if (v) {
+                                        if (preferences.security.isAppLockEnabled &&
+                                            !SecurityFlowRunner.verifyCurrent(host, SecurityFlowRunner.methodTypeOf(preferences.security.lockMethod))) return@launch
+                                        val d = CompletableDeferred<String?>()
+                                        modal = Modal.SecretPhrase(d)
+                                        val phrase = d.await().also { modal = null }
+                                        if (phrase.isNullOrEmpty() || !host.isActive()) return@launch
+                                        lockService.setSecretPhrase(phrase)
+                                        if (!host.isActive()) return@launch
+                                        preferences.updateSecurity(preferences.security.copy(entryBySecretPhrase = true), logTitle = "Secret search phrase entry")
+                                    } else {
+                                        preferences.updateSecurity(preferences.security.copy(entryBySecretPhrase = false), logTitle = "Secret search phrase disabled")
+                                    }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                catch (_: Exception) { showToast("Could not save the secret word. Nothing changed.") }
+                                finally { flowBusy = false; modal = null }
                             }
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                            catch (_: Exception) { showToast("Could not save the secret phrase. Your choice was not changed.") }
-                            finally { flowBusy = false; modal = null }
-                        }
                         }
                     },
                 )
-                ChatySettingsRowDivider()
+            }
+            ChatySettingsSection(title = "Screen and messages") {
                 ChatySwitchTile(
                     icon = Icons.Rounded.Screenshot,
-                    title = "Protect Screen & App Previews",
-                    subtitle = "Blank out app thumbnail in multi-tasking view and block screenshots on supported devices",
+                    title = "Block screenshots",
+                    subtitle = "Also blanks Chaty in the recent apps list, where the phone allows it",
                     value = security.protectFromScreenshots,
-// onChanged = { v -> preferences.updateSecurity(security.copy(protectFromScreenshots = v), logTitle = "Screen & preview security") },
-// onChanged = { v -> preferences.updateSecurity(preferences.security.copy(protectFromScreenshots = v), logTitle = "Screen & preview security") },
-                    onChanged = { v -> if (active && preferences.scopeGeneration == accountGeneration) preferences.updateSecurity(preferences.security.copy(protectFromScreenshots = v), logTitle = "Screen & preview security") },
+                    onChanged = { v -> if (host.isActive()) preferences.updateSecurity(preferences.security.copy(protectFromScreenshots = v), logTitle = "Screen & preview security") },
                 )
-                ChatySettingsRowDivider()
                 ChatySettingsTile(
-                    icon = Icons.Outlined.VerifiedUser,
-                    title = "Choose authentication method",
-                    subtitle = "Uses ${security.lockMethod}. Chat Lock protects specific chats even if full App Lock is off.",
-                    onTap = { runFlow(SecurityIntent.changeMethod) },
+                    icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.info),
+                    title = "Messages are not end-to-end encrypted",
+                    subtitle = "The Chaty service can read them. Tap to learn more.",
+                    onTap = { modal = Modal.AboutProtection },
                 )
             }
         }
@@ -551,8 +456,14 @@ fun SecurityCenterScreen(
     when (val m = modal) {
         Modal.AboutProtection -> AlertDialog(
             onDismissRequest = { modal = null },
-            title = { Text("What App Lock protects") },
-            text = { Text("App Lock asks for local authentication before opening Chaty. Chat Lock adds a gate for selected conversations. Neither feature adds end-to-end encryption to messages or removes copies from recipients, the service, galleries or backups. Screenshot protection and notification content are separate controls. A secret search phrase reveals the vault entry; it is not a replacement for authentication. Device owners with a compromised or rooted operating system may bypass app-only controls.") },
+            title = { Text("What is protected") },
+            text = {
+                Text(
+                    "Messages: sent over HTTPS, so others on your network cannot read them. The Chaty service can. The same goes for photos and files you upload.\n\n" +
+                        "Large files sent phone to phone: encrypted in pieces with AES-GCM. If that cannot be set up, the transfer stops.\n\n" +
+                        "App lock and locked chats: stop someone else opening Chaty on this phone. They do not remove copies from other phones, the service, your gallery or backups, and may not hold on a rooted phone.",
+                )
+            },
             confirmButton = { TextButton(onClick = { modal = null }) { Text("Done") } },
         )
         is Modal.Verify -> LockOverlayDialog(preferences, lockService, "Confirm it's you", "Verify your current lock to continue", m.result)
@@ -603,28 +514,28 @@ private fun SecretPhraseDialog(result: CompletableDeferred<String?>) {
 //Icon(Icons.Rounded.Key, null, tint = colors.accent)
                 com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.key, Icons.Rounded.Key, null, tint = colors.accent)
                 Spacer(Modifier.width(8.dp))
-                Text("Set Secret Search Word")
+                Text("Choose a secret word")
             }
         },
         text = {
             Column {
                 Text(
-                    "Enter a secret word, phrase, or emoji. Typing this in the search bar will reveal your hidden locked chats.",
+                    "Typing it in search reveals your hidden chats. You still have to unlock them.",
                     fontSize = 13.sp, color = colors.foregroundSecondary,
                 )
                 Spacer(Modifier.height(14.dp))
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Secret Word or Emoji") },
-                    placeholder = { Text("A private phrase with 6 or more characters") },
+                    label = { Text("Secret word or emoji") },
+                    placeholder = { Text("6 or more characters") },
                     singleLine = true,
                     supportingText = { Text(CredentialStrength.phraseError(text) ?: "Keep this phrase private.") },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(value = confirmation, onValueChange = { confirmation = it },
-                    label = { Text("Confirm private phrase") }, singleLine = true,
+                    label = { Text("Type it again") }, singleLine = true,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     isError = confirmation.isNotEmpty() && confirmation != text,
                     supportingText = { if (confirmation.isNotEmpty() && confirmation != text) Text("Phrases do not match.") })
@@ -632,7 +543,7 @@ private fun SecretPhraseDialog(result: CompletableDeferred<String?>) {
         },
         dismissButton = { TextButton(onClick = { result.complete(null) }) { Text("Cancel") } },
         confirmButton = {
-            Button(enabled = CredentialStrength.phraseError(text) == null && text == confirmation, onClick = { val t = text.trim(); if (CredentialStrength.phraseError(t) == null && text == confirmation) { text = ""; confirmation = ""; result.complete(t) } }) { Text("Save Word") }
+            Button(enabled = CredentialStrength.phraseError(text) == null && text == confirmation, onClick = { val t = text.trim(); if (CredentialStrength.phraseError(t) == null && text == confirmation) { text = ""; confirmation = ""; result.complete(t) } }) { Text("Save") }
         },
     )
 }

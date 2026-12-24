@@ -6,15 +6,17 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import com.example.chat.R
+import com.example.chat.island.core.AppLanguage
 import com.example.chat.island.core.IslandSettings
 import com.example.chat.island.core.SwipeAction
 import com.example.chat.island.core.SwipeDir
+import com.example.chat.island.core.Trigger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,433 +27,328 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-// These public value types are the compatibility boundary used by Chaty's listener and UI.
-sealed interface IslandMode {
-    data object Idle : IslandMode
-    data class Notification(val app: String, val title: String, val text: String,
-        val canReply: Boolean = false, val canMarkRead: Boolean = false) : IslandMode
-    data class Charging(val percent: Int, val connected: Boolean = true) : IslandMode
-    data class LowBattery(val percent: Int) : IslandMode
-    data class Device(val name: String, val headphones: Boolean) : IslandMode
-    data class Toggle(val kind: ToggleKind, val on: Boolean) : IslandMode
-    data class Call(val name: String, val incoming: Boolean, val since: Long,
-        val canAnswer: Boolean = false, val canDecline: Boolean = false,
-        val canMute: Boolean = false, val canSpeaker: Boolean = false) : IslandMode
-    data class Timer(val remainingSec: Int, val totalSec: Int, val external: Boolean = false) : IslandMode
-    data class Media(val title: String, val artist: String, val playing: Boolean,
-        val art: Bitmap? = null, val accent: Int? = null, val durationMs: Long = 0,
-        val positionMs: Long = 0, val updatedAt: Long = 0, val speed: Float = 1f,
-        // Source player identity, only ever populated from a live MediaController.
-        // Previews and demos leave both empty so the card never claims a real session.
-        val appPackage: String? = null, val hasSession: Boolean = false,
-        val canPlayPause: Boolean = false, val canPrevious: Boolean = false,
-        val canNext: Boolean = false, val canSeek: Boolean = false) : IslandMode
-    data class Live(val kind: LiveKind, val app: String, val title: String, val text: String,
-        val progress: Int = -1) : IslandMode
-}
-
-enum class ToggleKind { Silent, Vibrate, Dnd, Flashlight }
-enum class LiveKind { Navigation, Tracking, Download }
-enum class IslandLevel { Compact, Banner, Expanded, Large }
-
-internal data class Notice(
-    val content: IslandMode,
-    val lifetime: Long,
-    val presentation: IslandLevel,
-    val source: Source = Source(),
-    val replyAction: Notification.Action? = null,
-    val readAction: PendingIntent? = null,
-    val notificationKey: String? = null,
-    val seen: Boolean = false,
-    val persistent: Boolean = false,
-    val displayReceipt: Long? = null,
-)
-
-internal data class Source(val intent: PendingIntent? = null, val packageName: String? = null)
-
-/** Queue policy is separate from Android actions and clocks so it can be tested directly. */
-internal class NoticeQueue(private val capacity: Int = 5) {
-    private val entries = mutableListOf<Notice>()
-    val size: Int get() = entries.size
-    fun clear() { entries.clear() }
-    fun take(): Notice? = if (entries.isEmpty()) null else entries.removeAt(0)
-    fun takeUnseen(): Notice? {
-        val index = entries.indexOfFirst { !it.seen }
-        return if (index == -1) null else entries.removeAt(index)
-    }
-    fun discardTransients() { entries.removeAll { !it.seen } }
-    fun removeSeen(key: String) { entries.removeAll { it.seen && it.notificationKey == key } }
-    fun offer(notice: Notice, park: Boolean = false) {
-        val duplicate = entries.indexOfFirst { sameNotice(it.content, notice.content) }
-        if (duplicate >= 0) entries.removeAt(duplicate)
-        if (park) entries.add(0, notice.copy(seen = true, presentation = IslandLevel.Compact))
-        else entries.add(notice)
-        while (entries.size > capacity) entries.removeAt(if (park) entries.lastIndex else 0)
-    }
-}
-
-internal fun sameNotice(a: IslandMode, b: IslandMode): Boolean {
-    if (a is IslandMode.Notification) return b is IslandMode.Notification && a.app == b.app && a.title == b.title
-    return a.javaClass == b.javaClass
-}
-
+/**
+ * Holds everything that is going on and publishes one [IslandState] for whichever host draws it:
+ * the window above other apps, or Chaty's own screen when that window is not there.
+ *
+ * Main thread only. Callers elsewhere go through [onMain].
+ */
 object IslandController {
-    private val dispatcher = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
-    private val tasks = mutableMapOf<String, Job>()
+    private const val MEDIA = "media"
+    private const val IDLE = "idle"
+    private const val MESSAGE_LIMIT = 20
+    private const val NEVER = Long.MAX_VALUE
+
+    private class Item(
+        var content: IslandMode, var actions: IslandActions, var since: Long,
+        /** Until then it is new, and wide. */
+        var announceUntil: Long = 0L, var announcedAt: Long = 0L,
+        /** Then it goes, unless its card is open. */
+        var expiresAt: Long = NEVER,
+    )
+
+    private val main = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private val items = LinkedHashMap<String, Item>()
+    /** Swiped away while still going on. They come back only as something new. */
+    private val sentAway = LinkedHashSet<String>()
+    private var openKey: String? = null
+    /** Switched to with a sideways swipe. */
+    private var chosen: String? = null
+    /** The card that was open when a call came in. It opens again when the call is over unanswered. */
+    private var interrupted: String? = null
+    private var arrived: String? = null
     private var context: Context? = null
-    private val display = MutableStateFlow<IslandMode>(IslandMode.Idle)
-    private val expansion = MutableStateFlow(IslandLevel.Compact)
-    private val privacy = MutableStateFlow(false)
+    private var publishing: Job? = null
+    private var waking: Job? = null
+    private var collapsing: Job? = null
+    /** Title of a paused song whose time on the island is over. */
+    private var retiredSong: String? = null
+
+    private val shown = MutableStateFlow(IslandState())
     private val editor = MutableStateFlow(false)
-    private val count = MutableStateFlow(0)
-    private val miniPlayer = MutableStateFlow<IslandMode.Media?>(null)
-    val mode = display.asStateFlow()
-    data class NotificationFrame(val key: String, val revision: Long, val receipt: Long?)
-    private var notificationRevision = 0L
-    private var frameNotice: Notice? = null
-    private val notificationFrame = MutableStateFlow<NotificationFrame?>(null)
-    val displayedNotificationFrame = notificationFrame.asStateFlow()
-    // The window acknowledges a drawn frame, not merely a queued controller payload.
-    var notificationDrawn: ((String, Long?) -> Unit)? = null
-    fun acknowledgeNotificationDrawn(frame: NotificationFrame) {
-        if (!privacy.value && notificationFrame.value == frame && display.value is IslandMode.Notification) {
-            notificationDrawn?.invoke(frame.key, frame.receipt)
-        }
-    }
-    val level = expansion.asStateFlow()
-    val privacySuppressed = privacy.asStateFlow()
+    private val privacy = MutableStateFlow(false)
+    val state = shown.asStateFlow()
     val replying = editor.asStateFlow()
-    val queued = count.asStateFlow()
-    val secondary = miniPlayer.asStateFlow()
+    val privacySuppressed = privacy.asStateFlow()
     var media: MediaController? = null
 
-    private val waiting = NoticeQueue()
-    private var notice: Notice? = null
-    private var closing = false
-    private var dismissed = false
-    private var song: IslandMode.Media? = null
-    private var songExpired = false
-    private var call: IslandMode.Call? = null
-    private var callId: String? = null
-    private var answer: PendingIntent? = null
-    private var decline: PendingIntent? = null
-    private var callMute: PendingIntent? = null
-    private var callSpeaker: PendingIntent? = null
-    private var countdown: IslandMode.Timer? = null
-    private var activity: Pair<String, IslandMode.Live>? = null
-    private var activitySource = Source()
-    private val transfers = linkedMapOf<String, Pair<IslandMode.Live, Source>>()
-    private data class Clock(val key: String?, val deadline: Long, val total: Int, val heartbeat: Boolean, var lastBeat: Long)
-    private var clock: Clock? = null
+    /**
+     * Set by the notification listener and never called. It was the signal to remove another app's
+     * notification once the island had shown it, and the island leaves those entries alone.
+     */
+    var notificationDrawn: ((String, Long?) -> Unit)? = null
 
     fun attach(ctx: Context) { context = ctx.applicationContext }
+    fun onMain(block: IslandController.() -> Unit) { main.launch { block() } }
+    private fun now() = SystemClock.elapsedRealtime()
 
-    // Demo entry points use local sample state only, never real notification actions.
-    fun demoNotification() { flash(IslandMode.Notification("Chaty demo", "Maya", "Your island is ready")) }
-    fun demoCharging() { flash(IslandMode.Charging(82)) }
-    fun demoTimer(seconds: Int) { startTimer(seconds) }
-    fun demoMedia() { setMedia(IslandMode.Media("Demo song", "Chaty preview", true)) }
-    fun demoIncomingCall() { setCall("Demo caller", true, null, null, canAnswer = true) }
-    fun demoEndCall() { clearCall() }
-    fun demoEarbudsConnected() { flash(IslandMode.Device("Wireless earbuds", true)) }
-    fun demoLowBattery() { flash(IslandMode.LowBattery(15)) }
-    fun demoSilentMode() { flash(IslandMode.Toggle(ToggleKind.Silent, true)) }
-    fun demoFlashlight() { flash(IslandMode.Toggle(ToggleKind.Flashlight, true)) }
-    fun demoNavigation() { setLive(IslandMode.Live(LiveKind.Navigation, "Maps demo", "Turn left", "12 min remaining"), "preview-nav", null, null) }
-    fun demoOrderTracking() { setLive(IslandMode.Live(LiveKind.Tracking, "Delivery demo", "Order on the way", "Arriving in 12 min"), "preview-order", null, null) }
-    fun demoDownload() { setDownload(IslandMode.Live(LiveKind.Download, "Download demo", "sample.mp4", "45 MB of 120 MB", 38), "preview-download", null, null) }
-    fun clearLiveActivities() { clearLive(); clearDownload() }
-    fun demoQueuedNotifications(count: Int) {
-        repeat(count.coerceIn(0, 5)) { index -> flash(IslandMode.Notification("Chaty demo", "Sender ${index + 1}", "Sample notification ${index + 1}")) }
-    }
-    fun demoNavigationWithMusic() { demoMedia(); demoNavigation() }
-    fun clearMusic() { setMedia(null) }
+    // ---- publishing -----------------------------------------------------------------------------
 
-
-    private fun cancel(name: String) { tasks.remove(name)?.cancel() }
-    private fun after(name: String, milliseconds: Long, block: () -> Unit) {
-        cancel(name)
-        tasks[name] = dispatcher.launch { delay(milliseconds.coerceAtLeast(1)); block() }
-    }
-    private fun queueChanged() { count.value = waiting.size }
-
-    private fun download(): IslandMode.Live? {
-        val first = transfers.values.firstOrNull()?.first ?: return null
-        return if (transfers.size < 2) first else first.copy(text = "${first.text}  (+${transfers.size - 1})")
+    /**
+     * Collects all changes of one main-thread turn. A source that clears and re-adds the same
+     * activity, as the listener does whenever the screen comes on, therefore changes nothing.
+     */
+    private fun publish() {
+        if (publishing?.isActive == true) return
+        publishing = main.launch(Dispatchers.Main) { publishing = null; publishNow() }
     }
 
-    private fun render() {
-        val music = song.takeUnless { songExpired || privacy.value }
-        miniPlayer.value = music
-        val next = when {
-            privacy.value -> IslandMode.Idle
-            call != null -> call!!
-            notice != null -> notice!!.content
-            dismissed -> IslandMode.Idle
-            countdown != null -> countdown!!
-            activity != null -> activity!!.second
-            transfers.isNotEmpty() -> download()!!
-            music != null -> music
-            else -> IslandMode.Idle
+    private fun publishNow(before: IslandEvent? = null, after: IslandEvent.Open? = null) {
+        val time = now()
+        if (privacy.value) {
+            openKey = null
+            arrived = null
+            shown.value = IslandState()
+            wakeLater(time)
+            return
         }
-        val boundary = (display.value == IslandMode.Idle) != (next == IslandMode.Idle)
-        display.value = next
-        val shownNotice = notice?.takeIf { next === it.content && next is IslandMode.Notification }
-        if (shownNotice !== frameNotice) {
-            frameNotice = shownNotice
-            notificationRevision++
+        val visible = items.filterKeys { it !in sentAway }
+        if (chosen !in visible) chosen = null
+        val ringing = visible.values.any { islandRank(it.content) == IslandRank.IncomingCall }
+        val calling = visible.values.any { islandRank(it.content) == IslandRank.ActiveCall }
+        val wasOpen = openKey
+        var reopen = false
+        if (!ringing) {
+            if (!calling && interrupted in visible) { openKey = interrupted; reopen = true }
+            interrupted = null
         }
-        notificationFrame.value = shownNotice?.notificationKey?.let { NotificationFrame(it, notificationRevision, shownNotice.displayReceipt) }
-        if (boundary && notice == null) setLevel(IslandLevel.Compact)
+        val announcing = visible.entries.filter { it.value.announceUntil > time }.maxByOrNull { it.value.announcedAt }?.key
+        var arrangement = arrangeIsland(visible.map { (key, item) -> IslandActivity(key, item.content, item.since) }, announcing, openKey, chosen)
+        if (arrangement.primary == null && IslandSettings.idlePill.value && IslandSettings.enabled.value) {
+            arrangement = IslandArrangement(IslandActivity(IDLE, IslandMode.Idle, 0L))
+        }
+        var next = shown.value
+        if (before != null) next = reduceIsland(next, before)
+        next = reduceIsland(next, IslandEvent.Changed(arrangement, announcing, arrived))
+        if (after != null || reopen) next = reduceIsland(next, IslandEvent.Open)
+        if (ringing && wasOpen in visible && wasOpen != next.arrangement.primary?.key) interrupted = wasOpen
+        arrived = null
+        openKey = if (next.phase == IslandPhase.Expanded) next.arrangement.primary?.key else null
+        if (editor.value && (openKey == null || openKey != wasOpen)) editor.value = false
+        val opened = next.phase == IslandPhase.Expanded && shown.value.phase != IslandPhase.Expanded
+        shown.value = next
+        if (opened || reopen) collapseLater()
+        wakeLater(time)
     }
 
-    private fun setLevel(value: IslandLevel) {
-        expansion.value = value
-        scheduleCollapse()
-    }
-
-    private fun scheduleCollapse() {
-        cancel("collapse")
-        val seconds = IslandSettings.autoCollapseSec.value
-        if (seconds < 1 || expansion.value == IslandLevel.Compact || editor.value) return
-        after("collapse", seconds * 1000L) {
-            if (call == null && !editor.value && (notice == null || notice?.persistent == true)) {
-                expansion.value = IslandLevel.Compact
-                yieldSticky()
-            }
+    /** One wait for the next moment something runs out. Nothing polls. */
+    private fun wakeLater(time: Long) {
+        waking?.cancel()
+        val next = items.entries.minOfOrNull { (key, item) ->
+            val end = if (item.expiresAt > time || key != openKey) item.expiresAt else NEVER
+            if (item.announceUntil > time) minOf(item.announceUntil, end) else end
+        } ?: return
+        if (next == NEVER) return
+        waking = main.launch {
+            delay((next - time).coerceAtLeast(0L) + 1L)
+            waking = null
+            sweep()
+            publishNow()
         }
     }
 
-    init {
-        dispatcher.launch { IslandSettings.autoCollapseSec.collect { scheduleCollapse() } }
+    private fun sweep() {
+        val time = now()
+        val done = items.filter { (key, item) -> item.expiresAt <= time && key != openKey }
+        for ((key, item) in done) {
+            items.remove(key)
+            (item.content as? IslandMode.Media)?.let { if (key == MEDIA) retiredSong = it.title }
+            val timer = item.content as? IslandMode.Timer
+            if (timer != null && timer.endAt <= time) timerDone()
+        }
     }
 
     fun setPrivacySuppressed(suppressed: Boolean) {
         if (privacy.value == suppressed) return
         privacy.value = suppressed
-        if (suppressed) {
-            editor.value = false
-            clock?.let { runClock(it) } // A single deadline wait replaces second-by-second rendering.
-            setLevel(IslandLevel.Compact)
-        } else {
-            clock?.let { runClock(it) } // Recompute from the original deadline on screen/user-present.
-        }
-        render()
+        if (suppressed) editor.value = false
+        publishNow()
     }
 
-    private fun begin(item: Notice) {
-        cancel("banner")
-        closing = false
-        notice = item
-        dismissed = false
-        render()
-        setLevel(if (item.seen) IslandLevel.Compact else item.presentation)
-        if (item.persistent && item.seen) {
-            after("banner", 60) { yieldSticky() }
-        } else after("banner", item.lifetime) {
-            if (item.persistent) {
-                notice = item.copy(seen = true)
-                setLevel(IslandLevel.Compact)
-                yieldSticky()
-            } else finishNotice()
-        }
+    fun settled() {
+        val next = reduceIsland(shown.value, IslandEvent.Settled)
+        if (next != shown.value) shown.value = next
     }
 
-    private fun yieldSticky() {
-        val held = notice ?: return
-        if (!held.persistent || editor.value) return
-        val fresh = waiting.takeUnseen() ?: return
-        waiting.offer(held, park = true)
-        queueChanged()
-        begin(fresh)
+    // ---- arrivals -------------------------------------------------------------------------------
+
+    /** [key] stays the same for one conversation or one kind of status, so a repeat updates it in place. */
+    fun post(key: String, content: IslandMode, actions: IslandActions, durationMs: Long) {
+        val time = now()
+        val until = time + (IslandSettings.kindDurationMs(content) ?: durationMs)
+        val message = islandRank(content) == IslandRank.Message
+        val stays = message && IslandSettings.stickyNotif.value
+        sentAway.remove(key)
+        items[key] = Item(content, actions, since = time, announceUntil = until, announcedAt = time,
+            expiresAt = if (stays) NEVER else until)
+        if (message) {
+            // The stack leaves together, a moment after the last message came in.
+            val stack = items.filterValues { islandRank(it.content) == IslandRank.Message }
+            stack.values.forEach { if (it.expiresAt != NEVER) it.expiresAt = maxOf(it.expiresAt, until) }
+            if (stack.size > MESSAGE_LIMIT) {
+                stack.entries.filter { it.key != openKey }.minByOrNull { it.value.since }?.let { items.remove(it.key) }
+            }
+        }
+        arrived = key
+        publish()
     }
 
-    private fun finishNotice() {
-        if (closing) return
-        editor.value = false
-        closing = true
-        setLevel(IslandLevel.Compact)
-        after("banner", 350) {
-            notice = null
-            closing = false
-            val next = waiting.take()
-            queueChanged()
-            if (next == null) render() else begin(next)
+    fun flash(m: IslandMode, durationMs: Long = 4500, open: PendingIntent? = null, pkg: String? = null,
+        reply: Notification.Action? = null, markRead: PendingIntent? = null, key: String? = null,
+        @Suppress("UNUSED_PARAMETER") displayReceipt: Long? = null) {
+        val content = if (m is IslandMode.Notification && m.appPackage == null) m.copy(appPackage = pkg) else m
+        val id = when (content) {
+            is IslandMode.Notification -> if (key != null) noteKey(key) else "note:${content.app}:${content.title}"
+            is IslandMode.Charging, is IslandMode.LowBattery -> "status:power"
+            is IslandMode.Toggle -> "status:${content.kind}"
+            else -> "status:${content.javaClass.simpleName}"
         }
+        post(id, content, IslandActions(
+            open = { send(open) || launchApp(pkg) },
+            reply = if (reply == null) null else { text -> deliverReply(reply, text) },
+            markRead = if (markRead == null) null else { -> send(markRead) },
+        ), durationMs)
     }
 
-    fun flash(m: IslandMode, durationMs: Long = 4500, level: IslandLevel = IslandLevel.Banner,
-        open: PendingIntent? = null, pkg: String? = null, reply: Notification.Action? = null,
-        markRead: PendingIntent? = null, key: String? = null, displayReceipt: Long? = null) {
-        if (call != null) return
-        val duration = if (level == IslandLevel.Banner) IslandSettings.kindDurationMs(m) ?: durationMs else durationMs
-        val next = Notice(m, duration, level, Source(open, pkg), reply, markRead, key,
-            persistent = IslandSettings.stickyNotif.value && m is IslandMode.Notification && pkg != null,
-            displayReceipt = displayReceipt)
-        val current = notice
-        if (current == null || (!editor.value && sameNotice(current.content, m))) {
-            begin(next)
-            return
-        }
-        if (current.persistent && expansion.value == IslandLevel.Compact && !editor.value) {
-            waiting.offer(current, park = true)
-            queueChanged()
-            begin(next)
-        } else {
-            waiting.offer(next)
-            queueChanged()
-        }
-    }
+    private fun noteKey(key: String) = "note:$key"
+    private fun liveKey(key: String) = "live:$key"
+    private fun callKey(key: String?) = "call:${key ?: "phone"}"
+    private fun timerKey(key: String) = "timer:$key"
 
+    /** The entry left the notification shade, so it was read or dealt with somewhere else. */
     fun notificationRemoved(key: String) {
-        waiting.removeSeen(key)
-        queueChanged()
-        if (notice?.notificationKey == key && notice?.persistent == true && !editor.value) finishNotice()
-    }
-
-    fun toggle() {
-        if (editor.value || privacy.value) return
-        when (expansion.value) {
-            IslandLevel.Compact -> setLevel(IslandLevel.Expanded)
-            IslandLevel.Banner -> {
-                val current = display.value
-                if (current !is IslandMode.Notification || current.canReply || current.canMarkRead) {
-                    val item = notice
-                    if (item != null) begin(item.copy(lifetime = 7000, presentation = IslandLevel.Expanded, seen = false))
-                    else setLevel(IslandLevel.Expanded)
-                } else {
-                    // Previous implementation retained:
-                    // openCurrent()
-                    // finishNotice()
-                    // Guarded like the retired Open button: a failed PendingIntent keeps the card.
-                    openNotification()
-                }
-            }
-            else -> {
-                if (display.value is IslandMode.Notification) {
-                    // Previous implementation retained:
-                    // openCurrent()
-                    // if (notice == null) setLevel(IslandLevel.Compact) else finishNotice()
-                    // Guarded open: a failed PendingIntent keeps the card.
-                    openNotification()
-                    if (notice == null) setLevel(IslandLevel.Compact)
-                } else {
-                    openCurrent()
-                    if (notice == null) setLevel(IslandLevel.Compact) else finishNotice()
-                }
-            }
-        }
-    }
-
-    fun large() {
-        if (editor.value || display.value == IslandMode.Idle || privacy.value) return
-        val target = if (expansion.value == IslandLevel.Large) IslandLevel.Expanded else IslandLevel.Large
-        val item = notice
-        if (item == null) setLevel(target)
-        else begin(item.copy(presentation = target, lifetime = 9000, seen = false))
-    }
-
-    fun dismiss() {
-        when {
-            editor.value -> cancelReply()
-            notice != null -> finishNotice()
-            expansion.value != IslandLevel.Compact -> setLevel(IslandLevel.Compact)
-            call == null -> { dismissed = true; render() }
-        }
+        listOf(noteKey(key), liveKey(key), timerKey(key), callKey(key)).forEach { sentAway.remove(it) }
+        val item = items[noteKey(key)] ?: return
+        item.expiresAt = minOf(item.expiresAt, maxOf(item.announceUntil, now()))
+        publish()
     }
 
     fun clearAll() {
-        waiting.clear()
-        queueChanged()
-        when {
-            editor.value -> cancelReply()
-            notice != null -> finishNotice()
-            else -> setLevel(IslandLevel.Compact)
+        items.keys.removeAll { it.startsWith("note:") || it.startsWith("status:") || isChatyMessage(it) }
+        if (editor.value) editor.value = false
+        publishNow(before = IslandEvent.Close)
+    }
+
+    /** The island was turned off. Nothing is kept. */
+    fun reset() {
+        items.clear()
+        sentAway.clear()
+        editor.value = false
+        openKey = null
+        chosen = null
+        interrupted = null
+        arrived = null
+        media = null
+        collapsing?.cancel()
+        waking?.cancel()
+        shown.value = IslandState()
+    }
+
+    // ---- activities from Chaty itself -----------------------------------------------------------
+
+    private const val CHATY = "chaty:"
+    private fun isChatyMessage(key: String) = key.startsWith(CHATY) &&
+        items[key]?.content.let { it is IslandMode.Notification }
+
+    /** An ongoing call or track. Updating it never opens, closes or restarts anything. */
+    fun setOngoing(id: String, content: IslandMode, actions: IslandActions) {
+        val key = CHATY + id
+        val trigger = when (content) {
+            is IslandMode.Call -> Trigger.Calls
+            is IslandMode.Live -> Trigger.Downloads
+            is IslandMode.Recording -> Trigger.Recording
+            else -> Trigger.Media
         }
+        if (!IslandSettings.isOn(trigger)) { withdraw(id); return }
+        ongoing(key, content, actions)
     }
 
-    private fun musicControlsAvailable(): Boolean = media != null &&
-        (display.value is IslandMode.Media || ((display.value is IslandMode.Timer || display.value is IslandMode.Live) && song != null))
+    fun postChatyMessage(id: String, content: IslandMode.Notification, actions: IslandActions, durationMs: Long) {
+        if (IslandSettings.isOn(Trigger.Notifications)) post(CHATY + id, content, actions, durationMs)
+    }
 
-    fun swipe(dir: SwipeDir) {
-        when (IslandSettings.swipeFlow(dir).value) {
-            SwipeAction.None -> {}
-            SwipeAction.Dismiss -> dismiss()
-            SwipeAction.ClearAll -> clearAll()
-            SwipeAction.Expand -> if (!editor.value && expansion.value == IslandLevel.Compact) toggle()
-            SwipeAction.OpenApp -> if (!editor.value && openCurrent()) {
-                if (notice == null) setLevel(IslandLevel.Compact) else finishNotice()
+    fun withdraw(id: String) {
+        val key = CHATY + id
+        sentAway.remove(key)
+        if (items.remove(key) != null) publish()
+    }
+
+    private fun ongoing(key: String, content: IslandMode, actions: IslandActions, expiresAt: Long = NEVER) {
+        val old = items[key]
+        val before = old?.content
+        if (old == null) {
+            items[key] = Item(content, actions, since = now(), expiresAt = expiresAt)
+        } else {
+            old.actions = actions
+            old.expiresAt = expiresAt
+            if (before == content || (before is IslandMode.Media && content is IslandMode.Media && sameSong(before, content))) {
+                wakeLater(now())
+                return
             }
-            SwipeAction.NextTrack -> if (musicControlsAvailable()) next()
-            SwipeAction.PrevTrack -> if (musicControlsAvailable()) prev()
-            SwipeAction.PlayPause -> if (musicControlsAvailable()) playPause()
+            old.content = content
         }
+        val rang = (before as? IslandMode.Call)?.incoming == true
+        val rings = (content as? IslandMode.Call)?.incoming == true
+        if (rings && !rang) arrived = key
+        if (rang && !rings) {
+            // Answered. The buttons it opened for are gone, so it goes back to a pill.
+            if (openKey == key) openKey = null
+            publishNow(before = IslandEvent.Close)
+        } else publish()
     }
 
-    private fun send(action: PendingIntent?): Boolean {
-        if (action == null) return false
-        return try {
-            val owner = context
-            if (owner == null) action.send()
-            else {
-                val options = ActivityOptions.makeBasic()
-                if (Build.VERSION.SDK_INT >= 34) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                action.send(owner, 0, null, null, null, null, options.toBundle())
-            }
-            true
-        } catch (_: Exception) { false }
+    // ---- calls from other apps ------------------------------------------------------------------
+
+    fun setCall(name: String, incoming: Boolean, answer: PendingIntent?, decline: PendingIntent?,
+        key: String? = null, canAnswer: Boolean = answer != null,
+        connectedSince: Long? = null, mute: PendingIntent? = null, speaker: PendingIntent? = null) {
+        val id = callKey(key)
+        items.keys.removeAll { it.startsWith("call:") && it != id }
+        // "Not incoming" can still mean an outgoing call that rings. Only a running clock starts the time.
+        val start = connectedSince?.takeIf { !incoming && it > 0L } ?: 0L
+        ongoing(id, IslandMode.Call(name, incoming, start, canAnswer && answer != null, decline != null,
+            mute != null, speaker != null), IslandActions(
+            answer = { send(answer) }, decline = { send(decline) }, mute = { send(mute) }, speaker = { send(speaker) },
+        ))
     }
 
-    private fun open(source: Source): Boolean {
-        if (send(source.intent)) return true
-        val owner = context ?: return false
-        val packageName = source.packageName ?: return false
-        return try {
-            val request = owner.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-            request.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            owner.startActivity(request)
-            true
-        } catch (_: Exception) { false }
+    fun clearCall(key: String? = null) {
+        val gone = if (key == null) items.keys.filter { it.startsWith("call:") } else listOf(callKey(key))
+        if (gone.any { items.remove(it) != null }) publish()
     }
 
-    private fun openCurrent(): Boolean = when (val shown = display.value) {
-        is IslandMode.Notification -> open(notice?.source ?: Source())
-        is IslandMode.Media -> open(Source(media?.sessionActivity, media?.packageName))
-        is IslandMode.Live -> open(if (shown.kind == LiveKind.Download) transfers.values.firstOrNull()?.second ?: Source() else activitySource)
-        else -> false
-    }
-
-    /** Explicit notification action. Failed/cancelled intents keep the card visible. */
-    fun openNotification() {
-        if (privacy.value || editor.value || display.value !is IslandMode.Notification) return
-        if (openCurrent()) finishNotice()
-    }
-
-    fun openMedia() {
-        open(Source(media?.sessionActivity, media?.packageName))
-        if (notice == null) setLevel(IslandLevel.Compact)
-    }
+    // ---- music ----------------------------------------------------------------------------------
 
     fun setMedia(m: IslandMode.Media?) {
-        val previous = song
-        if (previous != null && m != null && previous.playing && m.playing &&
-            previous.copy(positionMs = m.positionMs, updatedAt = m.updatedAt) == m &&
-            previous.updatedAt != 0L && m.updatedAt != 0L) {
-            val projection = previous.positionMs + ((m.updatedAt - previous.updatedAt) * previous.speed).toLong()
-            if (abs(projection - m.positionMs) < 1500L) return
+        if (m == null) {
+            retiredSong = null
+            sentAway.remove(MEDIA)
+            if (items.remove(MEDIA) != null) publish()
+            return
         }
-        val newActivity = previous?.title != m?.title || previous?.playing != m?.playing
-        if (m == null || newActivity) dismissed = false
-        song = m
-        if (m == null || m.playing) {
-            cancel("paused")
-            songExpired = false
-        } else if (previous == null || newActivity) {
-            songExpired = false
-            after("paused", 10_000) { songExpired = true; render() }
+        if (m.playing) retiredSong = null
+        else if (m.title == retiredSong) return
+        val item = items[MEDIA]
+        val old = item?.content as? IslandMode.Media
+        if (old != null && (old.title != m.title || old.playing != m.playing)) sentAway.remove(MEDIA)
+        // A paused song stays for a moment. Later updates of it do not make that longer.
+        val expiresAt = when {
+            m.playing -> NEVER
+            item != null && item.expiresAt != NEVER && old?.title == m.title -> item.expiresAt
+            else -> now() + PAUSED_MS
         }
-        if (m == null && display.value is IslandMode.Media) setLevel(IslandLevel.Compact)
-        render()
+        ongoing(MEDIA, m, IslandActions(
+            open = { send(media?.sessionActivity) || launchApp(media?.packageName) },
+            previous = ::prev, playPause = ::playPause, next = ::next, seek = { media?.transportControls?.seekTo(it) },
+        ), expiresAt)
+    }
+
+    /** Players repeat their position several times a second. It is the same picture as long as it can be predicted. */
+    private fun sameSong(old: IslandMode.Media, new: IslandMode.Media): Boolean {
+        if (old.copy(positionMs = new.positionMs, updatedAt = new.updatedAt) != new) return false
+        if (!new.playing || old.updatedAt == 0L || new.updatedAt == 0L) return old.positionMs == new.positionMs
+        val expected = old.positionMs + ((new.updatedAt - old.updatedAt) * old.speed).toLong()
+        return abs(expected - new.positionMs) < 1500L
     }
 
     fun playPause() {
@@ -463,200 +360,261 @@ object IslandController {
     }
     fun prev() { media?.transportControls?.skipToPrevious() }
     fun next() { media?.transportControls?.skipToNext() }
-    fun seekTo(ms: Long) { media?.transportControls?.seekTo(ms) }
-    fun skip(dir: Int) {
-        if (display.value is IslandMode.Media) { if (dir > 0) next() else prev() }
+
+    // ---- timers ---------------------------------------------------------------------------------
+
+    /**
+     * [needsBeat]: the source has no end time and only rewrites its text every second. When the
+     * rewriting stops the timer was paused or stopped, so it is dropped without a "time's up".
+     */
+    fun syncClockTimer(key: String, endAt: Long, needsBeat: Boolean = false) {
+        val id = timerKey(key)
+        val time = now()
+        if (endAt <= time) return
+        val old = items[id]?.content as? IslandMode.Timer
+        val remaining = ((endAt - time + 999L) / 1000L).toInt()
+        // Small differences between readings are rounding, not a changed timer.
+        val end = if (old != null && abs(old.endAt - endAt) < 1500L) old.endAt else endAt
+        val content = IslandMode.Timer(end, maxOf(old?.totalSec ?: 0, remaining))
+        ongoing(id, content, IslandActions.None, expiresAt = if (needsBeat) minOf(end, time + BEAT_MS) else end)
     }
 
-    fun setCall(name: String, incoming: Boolean, answer: PendingIntent?, decline: PendingIntent?,
-        key: String? = null, canAnswer: Boolean = answer != null,
-        connectedSince: Long? = null, mute: PendingIntent? = null, speaker: PendingIntent? = null) {
-        val old = call
-        this.answer = answer
-        this.decline = decline
-        this.callMute = mute
-        this.callSpeaker = speaker
-        if (key != null) callId = key
-        // External notifications must provide an actual running chronometer.
-        // Non-incoming alone can mean outgoing ringing, never start a timer from it.
-        val start = connectedSince?.takeIf { !incoming && it > 0L } ?: 0L
-        call = IslandMode.Call(name, incoming, start, canAnswer && answer != null, decline != null,
-            mute != null, speaker != null)
-        val held = notice
-        if (held?.persistent == true) waiting.offer(held, park = true)
-        waiting.discardTransients()
-        queueChanged()
-        notice = null
-        closing = false
-        editor.value = false
-        dismissed = false
-        cancel("banner")
-        render()
-        if (incoming) setLevel(IslandLevel.Expanded)
-        else if (old == null || old.incoming) setLevel(IslandLevel.Compact)
+    fun pauseClockTimer(key: String) {
+        // A ticking source writes its text without a clock every second. That is not a pause.
+        val item = items[timerKey(key)] ?: return
+        val end = (item.content as? IslandMode.Timer)?.endAt
+        if (item.expiresAt == end) clearClockTimer(key)
     }
 
-    fun clearCall(key: String? = null) {
-        if (call == null || (key != null && callId != null && key != callId)) return
-        call = null
-        callId = null
-        answer = null
-        decline = null
-        callMute = null
-        callSpeaker = null
-        setLevel(IslandLevel.Compact)
-        val next = waiting.take()
-        queueChanged()
-        if (next == null) render() else begin(next)
+    fun clearClockTimer(key: String? = null) {
+        val gone = timers(key)
+        if (gone.isEmpty()) return
+        val time = now()
+        val finished = gone.any { id -> ((items[id]?.content as? IslandMode.Timer)?.endAt ?: 0L) - time in 0L..2000L }
+        gone.forEach { items.remove(it); sentAway.remove(it) }
+        if (finished) timerDone()
+        publish()
     }
-    fun answerCall() { send(answer) }
-    fun declineCall() { send(decline) }
-    fun toggleCallMute() { send(callMute) }
-    fun toggleCallSpeaker() { send(callSpeaker) }
 
-    fun markRead() {
-        if (send(notice?.readAction)) {
-            editor.value = false
-            finishNotice()
+    fun dropClockTimerSilently(key: String? = null) {
+        val gone = timers(key)
+        gone.forEach { items.remove(it) }
+        if (gone.isNotEmpty()) publish()
+    }
+
+    private fun timers(key: String?): List<String> =
+        if (key == null) items.keys.filter { it.startsWith("timer:") } else listOf(timerKey(key)).filter { it in items }
+
+    private fun timerDone() {
+        if (privacy.value) return
+        val owner = context ?: return
+        post("status:timer", IslandMode.Notification("", AppLanguage.wrap(owner).getString(R.string.isl_timer_done), "", brief = true),
+            IslandActions.None, 5000L)
+    }
+
+    // ---- directions, deliveries, downloads --------------------------------------------------------
+
+    fun setLive(m: IslandMode.Live, key: String, open: PendingIntent?, pkg: String?) =
+        ongoing(liveKey(key), m, IslandActions(open = { send(open) || launchApp(pkg) }))
+    fun setDownload(m: IslandMode.Live, key: String, open: PendingIntent?, pkg: String?) = setLive(m, key, open, pkg)
+
+    fun clearLive(key: String? = null) = clearLive(key) { it.kind != LiveKind.Download }
+    fun clearDownload(key: String? = null) = clearLive(key) { it.kind == LiveKind.Download }
+    private fun clearLive(key: String?, matches: (IslandMode.Live) -> Boolean) {
+        val gone = items.filter { (id, item) ->
+            (if (key == null) id.startsWith("live:") else id == liveKey(key)) && (item.content as? IslandMode.Live)?.let(matches) == true
+        }.keys
+        gone.forEach { items.remove(it) }
+        if (gone.isNotEmpty()) publish()
+    }
+
+    // ---- what the person does ---------------------------------------------------------------------
+
+    private fun collapseLater() {
+        collapsing?.cancel()
+        val seconds = IslandSettings.autoCollapseSec.value
+        if (seconds < 1 || editor.value) return
+        if (shown.value.arrangement.primary?.content is IslandMode.Call) return
+        collapsing = main.launch { delay(seconds * 1000L); collapsing = null; if (!editor.value) close() }
+    }
+
+    /** A finger on the open card starts its time again. */
+    fun touched() { if (shown.value.phase == IslandPhase.Expanded) collapseLater() }
+
+    fun tap() {
+        val primary = shown.value.arrangement.primary ?: return
+        when (shown.value.phase) {
+            IslandPhase.Hidden, IslandPhase.Dismissing -> Unit
+            IslandPhase.Expanded -> if (!editor.value) openApp(primary.key)
+            else -> if (IslandSettings.expandOnHold.value) openAppOrCard(primary) else openCard(primary.key)
         }
     }
+
+    fun hold() {
+        val primary = shown.value.arrangement.primary ?: return
+        when (shown.value.phase) {
+            IslandPhase.Hidden, IslandPhase.Dismissing, IslandPhase.Expanded -> Unit
+            else -> if (IslandSettings.expandOnHold.value) openCard(primary.key) else openAppOrCard(primary)
+        }
+    }
+
+    fun tapSecondary() { shown.value.arrangement.secondary?.let { openCard(it.key) } }
+
+    private fun openCard(key: String) {
+        openKey = key
+        publishNow(after = IslandEvent.Open)
+    }
+
+    private fun openAppOrCard(activity: IslandActivity) {
+        if (items[activity.key]?.actions?.open == null || !openApp(activity.key)) openCard(activity.key)
+    }
+
+    /** Opens the source. A message has then been dealt with and leaves. A failed attempt keeps the card. */
+    private fun openApp(key: String): Boolean {
+        val item = items[key]
+        if (key != IDLE && item?.actions?.open?.invoke() != true) return false
+        if (item?.content is IslandMode.Notification) items.remove(key)
+        close()
+        return true
+    }
+
+    fun close() {
+        if (editor.value) editor.value = false
+        openKey = null
+        sweep()
+        publishNow(before = IslandEvent.Close)
+    }
+
+    /** Returns true when the island is now empty and leaving. */
+    fun swipe(dir: SwipeDir): Boolean {
+        val primary = shown.value.arrangement.primary ?: return false
+        if (editor.value) { cancelReply(); return false }
+        when (actionOf(dir, primary)) {
+            SwipeAction.Switch -> switch(if (dir == SwipeDir.Left || dir == SwipeDir.Up) 1 else -1)
+            SwipeAction.None -> Unit
+            SwipeAction.Dismiss -> dismiss(primary)
+            SwipeAction.ClearAll -> clearAll()
+            SwipeAction.Expand -> if (shown.value.phase != IslandPhase.Expanded) openCard(primary.key)
+            SwipeAction.OpenApp -> openApp(primary.key)
+            SwipeAction.NextTrack -> items[primary.key]?.actions?.next?.invoke()
+            SwipeAction.PrevTrack -> items[primary.key]?.actions?.previous?.invoke()
+            SwipeAction.PlayPause -> items[primary.key]?.actions?.playPause?.invoke()
+        }
+        return shown.value.phase == IslandPhase.Dismissing || shown.value.phase == IslandPhase.Hidden
+    }
+
+    /** True when a swipe that way takes the shape along with it. */
+    fun swipeRemoves(dir: SwipeDir): Boolean {
+        val primary = shown.value.arrangement.primary ?: return false
+        return !editor.value && islandDismissible(primary.content) && actionOf(dir, primary) == SwipeAction.Dismiss
+    }
+
+    private fun actionOf(dir: SwipeDir, primary: IslandActivity): SwipeAction =
+        islandSwipeAction(IslandSettings.swipeFlow(dir).value, primary.content, dir, shown.value.arrangement.let { it.secondary != null || it.stack.isNotEmpty() })
+
+    /** Goes to the next activity and stays open if a card is open. */
+    private fun switch(step: Int) {
+        val visible = items.filterKeys { it !in sentAway }.map { (key, item) -> IslandActivity(key, item.content, item.since) }
+        val next = nextIslandActivity(visible, shown.value.arrangement.primary?.key, step) ?: return
+        chosen = next
+        // What was new has been seen now. Otherwise it would come straight back to the front.
+        items.values.forEach { it.announceUntil = 0L }
+        if (shown.value.phase == IslandPhase.Expanded) {
+            openKey = next
+            publishNow(after = IslandEvent.Open)
+            collapseLater()
+        } else publishNow(before = IslandEvent.Close)
+    }
+
+    private fun dismiss(activity: IslandActivity) {
+        if (islandDismissible(activity.content)) {
+            val item = items[activity.key]
+            if (activity.content is IslandMode.Notification || activity.key.startsWith("status:")) items.remove(activity.key)
+            else {
+                sentAway.add(activity.key)
+                if (sentAway.size > 64) sentAway.remove(sentAway.first())
+            }
+            item?.actions?.dismissed?.invoke()
+        }
+        close()
+    }
+
+    fun actionsFor(key: String): IslandActions = items[key]?.actions ?: IslandActions.None
+
+    fun markRead(key: String) {
+        if (items[key]?.actions?.markRead?.invoke() != true) return
+        items.remove(key)
+        close()
+    }
+
     fun startReply() {
-        if (notice?.replyAction == null || privacy.value) return
-        cancel("banner")
-        cancel("collapse")
+        val primary = shown.value.arrangement.primary ?: return
+        if (items[primary.key]?.actions?.reply == null || privacy.value) return
+        collapsing?.cancel()
         editor.value = true
     }
+
     fun cancelReply() {
-        if (editor.value) { editor.value = false; finishNotice() }
+        if (!editor.value) return
+        editor.value = false
+        collapseLater()
     }
-    fun sendReply(text: String) {
-        if (text.isBlank() || privacy.value) return
-        val action = notice?.replyAction ?: return
-        val owner = context ?: return
-        val inputs = action.remoteInputs ?: return
-        val sent = try {
+
+    /** False when it could not be handed over. The editor and the text then stay. */
+    fun sendReply(text: String): Boolean {
+        val key = openKey ?: return false
+        if (text.isBlank() || privacy.value || items[key]?.actions?.reply?.invoke(text.trim()) != true) return false
+        items.remove(key)
+        close()
+        context?.let {
+            post("status:reply", IslandMode.Notification("", AppLanguage.wrap(it).getString(R.string.isl_reply_sent), "", brief = true),
+                IslandActions.None, 1800L)
+        }
+        return true
+    }
+
+    private fun deliverReply(action: Notification.Action, text: String): Boolean {
+        val owner = context ?: return false
+        val inputs = action.remoteInputs ?: return false
+        return try {
             val results = Bundle()
             for (input in inputs) results.putCharSequence(input.resultKey, text)
-            val delivery = Intent().apply { addFlags(Intent.FLAG_RECEIVER_FOREGROUND) }
+            val delivery = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             RemoteInput.addResultsToIntent(inputs, delivery, results)
             if (Build.VERSION.SDK_INT >= 28) RemoteInput.setResultsSource(delivery, RemoteInput.SOURCE_FREE_FORM_INPUT)
             action.actionIntent.send(owner, 0, delivery)
             true
         } catch (_: Exception) { false }
-        editor.value = false
-        if (!sent) finishNotice()
-        else {
-            notice = null
-            flash(IslandMode.Notification("Sent", "Reply sent", text), durationMs = 1800)
-        }
     }
 
-    private fun secondsUntil(deadline: Long, now: Long): Int = ((deadline - now).coerceAtLeast(0) + 999L).div(1000L).toInt()
-    private fun runClock(value: Clock) {
-        cancel("timer")
-        clock = value
-        if (privacy.value) {
-            // No polling and no wakelock. Android may delay this while asleep.
-            tasks["timer"] = dispatcher.launch {
-                delay((value.deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1))
-                if (clock === value) {
-                    clock = null
-                    countdown = null
-                    render()
-                    if (!value.heartbeat) flash(IslandMode.Notification("Timer", "Time's up!", "Timer complete"))
-                }
+    private fun send(action: PendingIntent?): Boolean {
+        if (action == null) return false
+        return try {
+            val owner = context
+            if (owner == null) action.send() else {
+                val options = ActivityOptions.makeBasic()
+                if (Build.VERSION.SDK_INT >= 34) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                action.send(owner, 0, null, null, null, null, options.toBundle())
             }
-            return
-        }
-        tasks["timer"] = dispatcher.launch {
-            while (clock === value) {
-                val now = SystemClock.elapsedRealtime()
-                val remaining = secondsUntil(value.deadline, now)
-                if (remaining < 1) {
-                    clock = null
-                    countdown = null
-                    render()
-                    flash(IslandMode.Notification("Timer", "Time's up!", if (value.key == null) "${value.total} sec complete" else "Timer complete"))
-                    break
-                }
-                if (value.heartbeat && now - value.lastBeat > 3500) {
-                    clock = null
-                    countdown = null
-                    setLevel(IslandLevel.Compact)
-                    render()
-                    break
-                }
-                countdown = IslandMode.Timer(remaining, value.total, value.key != null)
-                render()
-                delay((value.deadline - now - (remaining - 1L) * 1000L).coerceAtLeast(1))
-            }
-        }
+            true
+        } catch (_: Exception) { false }
     }
 
-    fun startTimer(seconds: Int) {
-        dismissed = false
-        val now = SystemClock.elapsedRealtime()
-        runClock(Clock(null, now + seconds * 1000L, seconds, false, now))
-    }
-    fun stopTimer() {
-        if (clock?.key != null) { dismissed = true; setLevel(IslandLevel.Compact); render() }
-        else dropTimer()
-    }
-    fun syncClockTimer(key: String, endAt: Long, needsBeat: Boolean = false) {
-        val now = SystemClock.elapsedRealtime()
-        val old = clock
-        if (old?.key == key) {
-            old.lastBeat = now
-            if (abs(endAt - old.deadline) < 1500) return
-        }
-        val remaining = secondsUntil(endAt, now)
-        if (remaining == 0) return
-        if (old?.key != key) dismissed = false
-        val total = if (old?.key == key) maxOf(old.total, remaining) else remaining
-        runClock(Clock(key, endAt, total, needsBeat, now))
-    }
-    private fun matchesClock(key: String?): Boolean = clock?.key?.let { key == null || key == it } == true
-    private fun dropTimer() {
-        cancel("timer")
-        clock = null
-        countdown = null
-        setLevel(IslandLevel.Compact)
-        render()
-    }
-    fun clearClockTimer(key: String? = null) {
-        if (!matchesClock(key)) return
-        val remaining = clock!!.deadline - SystemClock.elapsedRealtime()
-        dropTimer()
-        if (remaining in 0L..2000L) flash(IslandMode.Notification("Timer", "Time's up!", "Timer complete"))
-    }
-    fun dropClockTimerSilently(key: String? = null) { if (matchesClock(key)) dropTimer() }
-    fun pauseClockTimer(key: String) {
-        if (matchesClock(key) && clock?.heartbeat == false) clearClockTimer(key)
+    internal fun launchApp(packageName: String?): Boolean {
+        val owner = context ?: return false
+        return try {
+            val request = owner.packageManager.getLaunchIntentForPackage(packageName ?: return false) ?: return false
+            owner.startActivity(request.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: Exception) { false }
     }
 
-    fun setLive(m: IslandMode.Live, key: String, open: PendingIntent?, pkg: String?) {
-        if (activity?.first == key && activity?.second == m) return
-        if (activity?.second?.app != m.app) dismissed = false
-        activity = key to m
-        activitySource = Source(open, pkg)
-        render()
-    }
-    fun clearLive(key: String? = null) {
-        if (activity == null || (key != null && key != activity?.first)) return
-        activity = null
-        activitySource = Source()
-        if (display.value is IslandMode.Live) setLevel(IslandLevel.Compact)
-        render()
-    }
-    fun setDownload(m: IslandMode.Live, key: String, open: PendingIntent?, pkg: String?) {
-        if (transfers[key]?.first == m) return
-        if (!transfers.containsKey(key)) dismissed = false
-        transfers[key] = m to Source(open, pkg)
-        render()
-    }
-    fun clearDownload(key: String? = null) {
-        if (key == null) transfers.clear() else transfers.remove(key)
-        if (transfers.isEmpty() && (display.value as? IslandMode.Live)?.kind == LiveKind.Download) setLevel(IslandLevel.Compact)
-        render()
+    private const val PAUSED_MS = 10_000L
+    private const val BEAT_MS = 3_500L
+
+    init {
+        main.launch { IslandSettings.idlePill.collect { publish() } }
+        main.launch { IslandSettings.enabled.collect { publish() } }
+        main.launch { IslandSettings.autoCollapseSec.collect { collapseLater() } }
     }
 }

@@ -1013,8 +1013,8 @@ class CallContactPickerProofTest {
             settingsEntry.click()
             dev.waitForIdle(3000)
 
-            // Root settings calls the row Call Settings. Calls is the bottom-nav destination.
-            var callsRow = findSettingsRow("Call Settings", 3000)
+            // The row and the bottom-nav destination are both named Calls, so match the row by its description.
+            var callsRow = findSettingsRow("Who can call you", 3000)
             repeat(12) {
                 if (callsRow == null) {
                     // Short drag: the old 3/4 -> 1/3 swipe flung the list, and a fling
@@ -1024,11 +1024,11 @@ class CallContactPickerProofTest {
                     dev.swipe(dev.displayWidth / 2, dev.displayHeight * 2 / 3,
                         dev.displayWidth / 2, dev.displayHeight / 2, 30)
                     dev.waitForIdle(1500)
-                    callsRow = findSettingsRow("Call Settings", 1500)
+                    callsRow = findSettingsRow("Who can call you", 1500)
                 }
             }
             shot("bundle-live-demo-call-settings-route")
-            assertNotNull("Call Settings row not found in Settings", callsRow)
+            assertNotNull("Calls row not found in Settings", callsRow)
             callsRow!!.click()
             dev.waitForIdle(3000)
 

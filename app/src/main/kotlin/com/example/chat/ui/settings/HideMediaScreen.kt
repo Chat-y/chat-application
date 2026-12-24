@@ -153,7 +153,6 @@ fun HideMediaScreen(
     val hidePhotos = markerState.value.second.first
     val hideVideos = markerState.value.second.second
     val hideGifs = markerState.value.second.third
-    val onCount = listOf(hidePhotos, hideVideos, hideGifs).count { it }
 
     LaunchedEffect(state) { state.onScreenOpen() }
 
@@ -228,30 +227,9 @@ fun HideMediaScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                     }
-                    // Explanatory text in a card tone directly under the title (HM4-04).
-                    GbCardContainer {
-                        Text(
-                            "These preferences maintain local media markers. Private chat files already stay inside Chaty; existing gallery copies, camera captures and cloud backups are not changed. Hiding is not encryption. Explicit Save to gallery can create a visible copy.",
-                            Modifier.padding(16.dp),
-// Superseded source retained below per additive-only review rule.
-//                             color = Color(theme.secondaryTextColor), fontSize = 14.sp, lineHeight = 20.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // State summary at the top (HM1-56) as a count row (HM4-09), plus an honest
-                    // status line: local markers only, some gallery apps may still show files (HM2-40).
                     Text(
-                        if (state.saving) "Saving..." else "$onCount of 3 markers on. Photo marker ${if (hidePhotos) "on" else "off"}, video marker ${if (hideVideos) "on" else "off"}, GIF marker ${if (hideGifs) "on" else "off"}. Existing gallery copies are unchanged.",
-// Superseded source retained below per additive-only review rule.
-//                         color = Color(theme.secondaryTextColor), modifier = Modifier.padding(8.dp), fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp), fontSize = 14.sp,
-                    )
-                    Text(
-                        "Local markers only; some gallery apps may still show files.",
-// Superseded source retained below per additive-only review rule.
-//                         color = Color(theme.secondaryTextColor), modifier = Modifier.padding(horizontal = 8.dp), fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp), fontSize = 14.sp,
+                        if (state.saving) "Saving\u2026" else "Keeps files Chaty saves out of gallery apps. Photos you already exported or saved to the gallery stay visible, and some gallery apps ignore this. Hiding is not encryption.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 14.sp, lineHeight = 20.sp,
                     )
                     if (state.affectedCount >= 0) {
                         // HM1-30: how many items the markers currently cover.
@@ -367,19 +345,7 @@ internal fun MediaVisibilitySwitch(icon: androidx.compose.ui.graphics.vector.Ima
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(
-//             checked = value, onCheckedChange = null,
-            checked = value, onCheckedChange = null, enabled = enabled,
-            // Thumb icon so ON/OFF is not colour-only (HM1-55).
-            thumbContent = if (value) {
-                {
-//Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize))
-                com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.check, Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
-            } else {
-                null
-            },
-            modifier = Modifier.clearAndSetSemantics { },
-        )
+        Box(Modifier.clearAndSetSemantics { }) { com.example.chat.ui.kit.GbCustomSwitch(value, {}, interactive = false) }
     }
 }
 

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
+import android.graphics.Region
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.BatteryManager
@@ -20,14 +21,19 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -40,13 +46,22 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.chat.island.core.IslandSettings
 import com.example.chat.island.core.Trigger
+import com.example.chat.ui.icons.ProvideChatyIconTheme
+import com.example.chat.ui.theme.ChatyTheme
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
+/**
+ * The window above other apps. It holds one ComposeView for as long as the island is on. The view is
+ * never recreated and never measures the window: it reports the area it is about to need, and
+ * [islandWindowSize] turns that into a window or a touch region before and after a movement.
+ */
 class IslandOverlay(private val host: Context, private val windowType: Int) {
     private val windows = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val mode = islandWindowMode(windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, Build.VERSION.SDK_INT)
     private var session: WindowSession? = null
     val shown: Boolean get() = session != null
 
@@ -54,20 +69,17 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
         val lifetime = MainScope()
         val tree = WindowTree()
         val content = ComposeView(host)
-        val signals = SystemSignals(host) { position() }
+        val signals = SystemSignals(host) { refresh() }
+        private var bounds: IslandBounds? = null
+        private var typing = false
+        private var expanded = false
         val layout = WindowManager.LayoutParams().apply {
-            width = WindowManager.LayoutParams.WRAP_CONTENT
-            height = WindowManager.LayoutParams.WRAP_CONTENT
+            width = 1
+            height = 1
             type = windowType
             format = PixelFormat.TRANSLUCENT
-            gravity = Gravity.TOP or Gravity.LEFT
-            // Ordinary status must not block screenshots of the entire display.
-            // Private modes still suppress content immediately and retain protection.
-            flags = (if (IslandController.privacySuppressed.value) WindowManager.LayoutParams.FLAG_SECURE else 0) or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            flags = BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             if (Build.VERSION.SDK_INT >= 30) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             else if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -79,57 +91,58 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
             content.setViewTreeSavedStateRegistryOwner(tree)
             content.setViewTreeViewModelStoreOwner(tree)
             content.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            content.setContent { com.example.chat.island.ui.theme.IslandLocale { OverlayContent() } }
+            content.setContent {
+                com.example.chat.island.ui.theme.IslandLocale { OverlayContent { bounds = it; refresh() } }
+            }
             content.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) IslandController.cancelReply()
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) IslandController.close()
                 false
             }
-            content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
             signals.start()
+            com.example.chat.ui.island.ChatyIslandFeed.start()
             windows.addView(content, layout)
-            lifetime.launch {
-                combine(IslandSettings.offsetX, IslandSettings.offsetY) { x, y -> x to y }.collect { position() }
-            }
-            lifetime.launch {
-                IslandController.privacySuppressed.collect { privateContent ->
-                    val secure = WindowManager.LayoutParams.FLAG_SECURE
-                    val nextFlags = if (privateContent) layout.flags or secure else layout.flags and secure.inv()
-                    if (layout.flags != nextFlags) { layout.flags = nextFlags; update() }
-                }
-            }
+            lifetime.launch { combine(IslandSettings.offsetX, IslandSettings.offsetY) { x, y -> x to y }.collect { refresh() } }
             lifetime.launch { IslandSettings.triggers.collect { signals.refreshSubscriptions() } }
-            lifetime.launch {
-                IslandController.replying.collect { typing ->
-                    val focus = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    val outside = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                    val nextFlags = if (typing) (layout.flags and focus.inv()) or outside
-                        else (layout.flags or focus) and outside.inv()
-                    if (layout.flags != nextFlags) { layout.flags = nextFlags; update() }
-                }
-            }
+            com.example.chat.ui.island.ChatyIslandTransfers.follow(lifetime) { com.example.chat.island.core.AppLanguage.wrap(host).getString(it) }
+            lifetime.launch { IslandController.replying.collect { typing = it; refresh() } }
+            lifetime.launch { IslandController.state.collect { expanded = it.phase == IslandPhase.Expanded; refresh() } }
         }
 
-        fun position() {
-            if (content.width == 0) return
-            val pixels = host.resources.displayMetrics.density
+        /** Works out the window from what is known now, and touches it only when something differs. */
+        fun refresh() {
+            val density = host.resources.displayMetrics.density
             @Suppress("DEPRECATION")
-            val screenWidth = if (Build.VERSION.SDK_INT >= 30) windows.currentWindowMetrics.bounds.width()
+            val screen = if (Build.VERSION.SDK_INT >= 30) windows.currentWindowMetrics.bounds.width()
                 else host.resources.displayMetrics.widthPixels
-            val left = (screenWidth - content.width) / 2 + (IslandSettings.offsetX.value * pixels).toInt()
-            val top = (IslandSettings.offsetY.value * pixels).toInt()
-            if (layout.x == left && layout.y == top) return
-            layout.x = left
-            layout.y = top
-            update()
-        }
-
-        private fun update() {
-            if (content.isAttachedToWindow) try { windows.updateViewLayout(content, layout) } catch (_: Exception) {}
+            val margin = TOUCH_MARGIN_DP * density
+            val area = bounds
+            val size = islandWindowSize(mode, area, margin, screen, (ROOM_DP * density).toInt())
+            var flags = BASE_FLAGS
+            if (!size.touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            if (!typing) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            // A touch anywhere else puts an open card away. Not while typing: the keyboard is "anywhere else".
+            if (expanded && !typing) flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            val x = (IslandSettings.offsetX.value * density).toInt()
+            val y = (IslandSettings.offsetY.value * density).toInt()
+            if (layout.width != size.width || layout.height != size.height || layout.flags != flags || layout.x != x || layout.y != y) {
+                layout.width = size.width
+                layout.height = size.height
+                layout.flags = flags
+                layout.x = x
+                layout.y = y
+                if (content.isAttachedToWindow) try { windows.updateViewLayout(content, layout) } catch (_: Exception) {}
+            }
+            if (mode == IslandWindowMode.TouchRegion && Build.VERSION.SDK_INT >= 33 && area != null) {
+                val centre = size.width / 2f
+                content.rootSurfaceControl?.setTouchableRegion(Region(
+                    (centre - area.left - margin).toInt(), 0, (centre + area.right + margin).toInt(), (area.height + margin).toInt()))
+            }
         }
 
         fun close() {
             lifetime.cancel()
             signals.close()
+            if (hosts == 0) com.example.chat.ui.island.ChatyIslandFeed.stop()
             try { if (content.isAttachedToWindow) windows.removeViewImmediate(content) } catch (_: Exception) {}
             content.disposeComposition()
             tree.close()
@@ -140,7 +153,11 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
         if (session != null) return
         val next = WindowSession()
         session = next
-        try { next.install() } catch (_: Exception) {
+        try {
+            next.install()
+            hosts++
+            hosting.value = true
+        } catch (_: Exception) {
             session = null
             next.close()
         }
@@ -149,84 +166,64 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
     fun hide() {
         val previous = session ?: return
         session = null
+        hosts--
+        hosting.value = hosts > 0
         previous.close()
+    }
+
+    companion object {
+        /** True while a window above other apps draws the island. Chaty's own screen then leaves it alone. */
+        val hosting = MutableStateFlow(false)
+        /** Two for a moment, while the accessibility window takes over from the ordinary one. */
+        private var hosts = 0
+        /** Makes a 36 dp pill a 48 dp target, and gives springs room to overshoot. */
+        private const val TOUCH_MARGIN_DP = 12f
+        private const val ROOM_DP = 460f
+        private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
     }
 }
 
 @Composable
-private fun OverlayContent() {
-    val privateScreen by IslandController.privacySuppressed.collectAsState()
-    val enabled by IslandSettings.enabled.collectAsState()
-    val mode by IslandController.mode.collectAsState()
-    val idle by IslandSettings.idlePill.collectAsState()
-    // Privacy removes the content immediately; it is never left in an exit animation.
-    // Previous implementation retained:
-    // if (privateScreen || !enabled || (mode == IslandMode.Idle && !idle)) return
-    if (privateScreen || !enabled) return
-    // Idle dismissal now fades the island out as its last live payload instead of
-    // vanishing mid-frame (Bandi 2026-11-14: "the island glitching").
-    val islandVisible = mode != IslandMode.Idle || idle
-    val lastLive = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(mode) }
-    androidx.compose.runtime.SideEffect { if (mode != IslandMode.Idle) lastLive.value = mode }
-    // Reduce-motion is honored here as well: no fade, no scale, instant swap.
-    val reduceMotionIsland = com.example.chat.ui.kit.rememberChatyReduceMotion()
-    val notificationFrame by IslandController.displayedNotificationFrame.collectAsState()
-    val view = LocalView.current
-    val acknowledged = androidx.compose.runtime.remember(view) { arrayOfNulls<IslandController.NotificationFrame>(1) }
-    val pending = androidx.compose.runtime.remember(view) { arrayOfNulls<IslandController.NotificationFrame>(1) }
-    val level by IslandController.level.collectAsState()
-    val scale by IslandSettings.scale.collectAsState()
-    val width by IslandSettings.widthScale.collectAsState()
-    val height by IslandSettings.heightScale.collectAsState()
-    val corner by IslandSettings.corner.collectAsState()
-    val speed by IslandSettings.animSpeed.collectAsState()
-    val glow by IslandSettings.glow.collectAsState()
-    val haptics by IslandSettings.haptics.collectAsState()
-    val appAccent by IslandSettings.islandAppAccent.collectAsState()
-    val seed by IslandSettings.accentSeed.collectAsState()
-    val editor by IslandController.replying.collectAsState()
-    val waiting by IslandController.queued.collectAsState()
-    val music by IslandController.secondary.collectAsState()
-    androidx.compose.animation.AnimatedVisibility(
-        visible = islandVisible,
-        enter = if (reduceMotionIsland) androidx.compose.animation.EnterTransition.None
-            else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)) +
-            androidx.compose.animation.scaleIn(initialScale = .8f, animationSpec = androidx.compose.animation.core.tween(140)),
-        exit = if (reduceMotionIsland) androidx.compose.animation.ExitTransition.None
-            else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) +
-            androidx.compose.animation.scaleOut(targetScale = .8f, animationSpec = androidx.compose.animation.core.tween(160)),
-    ) {
-    DynamicIslandUi(modifier = Modifier.drawWithContent {
-        drawContent()
-        // Posting runs after this draw pass. Revalidate at callback time: a
-        // privacy/settings/call transition may have replaced the payload.
-        val frame = notificationFrame
-        if (frame != null && frame != acknowledged[0] && frame != pending[0] && size.width > 0 && size.height > 0) {
-            pending[0] = frame
-            view.post {
-                if (pending[0] == frame) pending[0] = null
-                if (view.isAttachedToWindow && view.isShown && view.windowVisibility == android.view.View.VISIBLE &&
-                    IslandController.displayedNotificationFrame.value == frame && !IslandController.privacySuppressed.value) {
-                    acknowledged[0] = frame
-                    IslandController.acknowledgeNotificationDrawn(frame)
-                }
-            }
-        }
-    // Previous implementation retained:
-    // }, mode = mode, level = level, scale = scale, widthScale = width, heightScale = height,
-    }, mode = if (islandVisible) mode else lastLive.value, level = level, scale = scale, widthScale = width, heightScale = height,
-        cornerFactor = corner, animSpeed = speed, glow = glow, haptics = haptics,
-        onClick = { IslandController.toggle() }, onLongPress = { IslandController.large() },
-        onDismiss = { IslandController.dismiss() }, onOpenNotification = { IslandController.openNotification() }, onPrev = { IslandController.prev() },
-        onNext = { IslandController.next() }, onPlayPause = { IslandController.playPause() },
-        onSeek = { IslandController.seekTo(it) }, onAnswer = { IslandController.answerCall() },
-        onDecline = { IslandController.declineCall() },
-        onCallMute = { IslandController.toggleCallMute() }, onCallSpeaker = { IslandController.toggleCallSpeaker() }, onMarkRead = { IslandController.markRead() },
-        onReply = { IslandController.startReply() }, onSendReply = { IslandController.sendReply(it) },
-        onCancelReply = { IslandController.cancelReply() }, replying = editor,
-        secondary = music, queued = waiting, onOpenMedia = { IslandController.openMedia() },
-        onSwipe = { IslandController.swipe(it) }, appAccent = if (appAccent) Color(seed) else null)
+private fun OverlayContent(onBounds: (IslandBounds?) -> Unit) {
+    val controller = com.example.chat.ServiceLocator.themeController
+    var theme by remember { mutableStateOf(controller.globalTheme) }
+    DisposableEffect(controller) {
+        val listener: () -> Unit = { theme = controller.globalTheme }
+        controller.addListener(listener)
+        listener()
+        onDispose { controller.removeListener(listener) }
     }
+    val offset by IslandSettings.offsetY.collectAsState()
+    val density = LocalDensity.current
+    val view = LocalView.current
+    ChatyTheme(theme) {
+        ProvideChatyIconTheme(com.example.chat.ServiceLocator.preferencesController) {
+            LiveIsland(cameraDepth = { cameraBottom(view) - with(density) { offset.dp.toPx() } }, onBounds = onBounds)
+        }
+    }
+}
+
+/** Lowest edge of the camera hole at the top of the screen, in pixels. Zero without one. */
+private fun cameraBottom(view: android.view.View): Float =
+    if (Build.VERSION.SDK_INT < 28) 0f
+    else view.rootWindowInsets?.displayCutout?.boundingRectTop()?.bottom?.toFloat() ?: 0f
+
+private fun android.view.DisplayCutout.boundingRectTop(): android.graphics.Rect? =
+    if (Build.VERSION.SDK_INT >= 29) getBoundingRectTop().takeUnless { it.isEmpty }
+    else if (Build.VERSION.SDK_INT >= 28) boundingRects.firstOrNull { it.top == 0 } else null
+
+/** The one island, for whichever window hosts it. On a locked or dark screen it is not composed at all. */
+@Composable
+internal fun LiveIsland(modifier: Modifier = Modifier, cameraDepth: () -> Float, onBounds: ((IslandBounds?) -> Unit)? = null) {
+    val state by IslandController.state.collectAsState()
+    val replying by IslandController.replying.collectAsState()
+    IslandSurface(
+        state = state, look = rememberIslandLook(), handlers = LiveIslandHandlers,
+        availableWidth = LocalConfiguration.current.screenWidthDp.dp, modifier = modifier, replying = replying,
+        cameraDepth = if (state.phase == IslandPhase.Hidden) 0f else cameraDepth(), onBounds = onBounds,
+    )
 }
 
 private class WindowTree : SavedStateRegistryOwner, ViewModelStoreOwner {

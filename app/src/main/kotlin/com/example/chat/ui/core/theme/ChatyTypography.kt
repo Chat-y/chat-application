@@ -31,8 +31,9 @@ object ChatyTypography {
      * (e.g. button labels on primary), which Flutter buttons override themselves. Callers keep using appColors for colour.
      */
     @OptIn(ExperimentalTextApi::class)
-    fun base(fontScale: Double): Typography {
-        val roboto = FontFamily(
+    fun base(fontScale: Double, form: com.example.chat.ui.theme.ChatyFormId = com.example.chat.ui.theme.ChatyFormId.Classic): Typography {
+        // Bundled OFL faces cover Latin; every other script falls back to the system fonts per glyph.
+        val roboto = formFamily(form) ?: FontFamily(
             listOf(100, 200, 300, 400, 500, 600, 700, 800, 900).map {
                 Font(DeviceFontFamilyName("Roboto"), FontWeight(it), FontStyle.Normal)
             },
@@ -42,7 +43,8 @@ object ChatyTypography {
             val x = m.getValue(n)
             return TextStyle(
                 fontFamily = roboto, fontSize = x.fontSize.sp, fontWeight = FontWeight(x.weight),
-                letterSpacing = x.letterSpacing.sp, lineHeight = (x.fontSize * x.heightMultiplier).sp,
+                // The base tracking is tuned for Roboto; the bundled faces are already open enough.
+                letterSpacing = (if (form == com.example.chat.ui.theme.ChatyFormId.Crisp || form == com.example.chat.ui.theme.ChatyFormId.Classic) x.letterSpacing else 0.0).sp, lineHeight = (x.fontSize * x.heightMultiplier).sp,
             )
         }
         return Typography(
@@ -52,6 +54,16 @@ object ChatyTypography {
             bodyLarge = st("bodyLarge"), bodyMedium = st("bodyMedium"), bodySmall = st("bodySmall"),
             labelLarge = st("labelLarge"), labelMedium = st("labelMedium"), labelSmall = st("labelSmall"),
         )
+    }
+
+    private fun formFamily(form: com.example.chat.ui.theme.ChatyFormId): FontFamily? = when (form) {
+        com.example.chat.ui.theme.ChatyFormId.Speech, com.example.chat.ui.theme.ChatyFormId.Glass, com.example.chat.ui.theme.ChatyFormId.Capsule -> FontFamily(
+            Font(R.font.figtree_400, FontWeight(400)), Font(R.font.figtree_500, FontWeight(500)), Font(R.font.figtree_600, FontWeight(600)),
+            Font(R.font.figtree_700, FontWeight(700)), Font(R.font.figtree_800, FontWeight(800)))
+        com.example.chat.ui.theme.ChatyFormId.Soft -> FontFamily(
+            Font(R.font.nunito_400, FontWeight(400)), Font(R.font.nunito_500, FontWeight(500)), Font(R.font.nunito_600, FontWeight(600)),
+            Font(R.font.nunito_700, FontWeight(700)), Font(R.font.nunito_800, FontWeight(800)))
+        else -> null
     }
 
     @OptIn(ExperimentalTextApi::class)

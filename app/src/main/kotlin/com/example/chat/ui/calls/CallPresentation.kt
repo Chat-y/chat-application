@@ -264,7 +264,9 @@ class CallPresentationPreferencesStore(
     // Previous: Single storage commit and publication for Both. Cancellation writes nothing.
     /** Waiting is cancellable; an already-started commit and its publication finish together. */
     suspend fun applyExperienceBundle(bundleId: String, target: BundleApplyTarget) {
-        require(bundleId in setOf("chaty_default", "apple_ios", "samsung_one_ui", "google_phone_latest", "google_phone_classic", "vivo_iqoo", "azure_ring_vertical", "mono_chevron_dark", "nextcloud_talk"))
+        require(bundleId in setOf("chaty_default", "apple_ios", "samsung_one_ui", "google_phone_latest", "google_phone_classic", "vivo_iqoo", "azure_ring_vertical", "mono_chevron_dark", "nextcloud_talk", "liquid_glass"))
+        // There is no message layout under this name, so it may only be chosen for calls.
+        require(bundleId != "liquid_glass" || target == BundleApplyTarget.CALLS)
         initialize(); initializationComplete.await()
         writeMutex.withLock {
             val next = value.copy(

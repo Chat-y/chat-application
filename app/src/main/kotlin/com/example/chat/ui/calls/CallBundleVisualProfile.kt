@@ -22,6 +22,7 @@ internal fun callBundleVisualProfile(bundle: CallBundleId?): CallBundleVisualPro
     CallBundleId.VIVO_IQOO -> CallBundleVisualProfile(2, true, 24, 58, 18, false, 20, true)
     CallBundleId.AZURE_RING_VERTICAL -> CallBundleVisualProfile(2, false, 0, 62, 20, true, 30, true)
     CallBundleId.MONO_CHEVRON_DARK -> CallBundleVisualProfile(2, false, 0, 52, 28, true, 8, false)
+    CallBundleId.LIQUID_GLASS -> CallBundleVisualProfile(3, true, 36, 64, 18, false, 34, false)
     CallBundleId.NEXTCLOUD_TALK -> CallBundleVisualProfile(4, true, 16, 52, 10, false, 16, true)
     else -> CallBundleVisualProfile(4, true, 28, 56, 14, false, 28, false)
 }

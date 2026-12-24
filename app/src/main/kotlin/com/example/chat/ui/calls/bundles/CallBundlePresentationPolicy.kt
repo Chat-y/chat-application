@@ -18,7 +18,7 @@ fun resolveCallBundlePresentation(rawBundleId: String?, state: CallSessionState)
     val bundle = CallBundleId.fromId(rawBundleId)
     val template = when (bundle) {
         CallBundleId.GOOGLE_PHONE_LATEST, CallBundleId.SAMSUNG_ONE_UI -> CallScreenTemplate.sheet
-        CallBundleId.APPLE_IOS, CallBundleId.MONO_CHEVRON_DARK -> CallScreenTemplate.edge
+        CallBundleId.APPLE_IOS, CallBundleId.MONO_CHEVRON_DARK, CallBundleId.LIQUID_GLASS -> CallScreenTemplate.edge
         CallBundleId.VIVO_IQOO, CallBundleId.NEXTCLOUD_TALK -> CallScreenTemplate.card
         CallBundleId.CHATY_DEFAULT, CallBundleId.GOOGLE_PHONE_CLASSIC,
         CallBundleId.AZURE_RING_VERTICAL -> CallScreenTemplate.chatyClassic

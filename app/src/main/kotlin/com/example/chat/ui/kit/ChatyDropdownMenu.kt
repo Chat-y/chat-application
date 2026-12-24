@@ -115,7 +115,10 @@ fun ChatyDropdownMenu(
         androidx.compose.animation.AnimatedVisibility(
             visibleState = menuVisibility,
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(presentation.menuEnterMs)) +
-                androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(presentation.menuEnterMs), initialScale = 0.96f, transformOrigin = menuTransformOrigin),
+                androidx.compose.animation.scaleIn(
+                    // Grows out of the control that opened it. Disabled motion still arrives at once.
+                    ChatySprings.arrive.specOrSnap(reduceMotion = presentation.menuEnterMs == 0),
+                    initialScale = 0.88f, transformOrigin = menuTransformOrigin),
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(presentation.menuExitMs)) +
                 androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(presentation.menuExitMs), targetScale = 0.98f, transformOrigin = menuTransformOrigin),
         ) {

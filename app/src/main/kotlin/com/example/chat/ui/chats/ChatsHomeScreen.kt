@@ -186,8 +186,6 @@ fun ChatsHomeScreen(
     currentUserId: String = "",
     /** Opaque auth generation, not merely uid: resets pending selection/dialog state across account transitions. */
     accountSessionIdentity: Any? = currentUserId,
-    homeToolRequest: com.example.chat.ui.chats.home.HomeToolRequest? = null,
-    onHomeToolConsumed: (com.example.chat.ui.chats.home.HomeToolRequest) -> Unit = {},
     folderAccountKey: String = "",
     identity: HomeIdentity = HomeIdentity(),
     contacts: List<UserProfile> = emptyList(),
@@ -236,11 +234,6 @@ fun ChatsHomeScreen(
     opState: Map<HomeOpKey, HomeOpState> = emptyMap(),
     /** C8: retry intent for a failed row operation; dispatch and the reducer stay host-owned. */
     onRetry: (HomeOpKey) -> Unit = {},
-    /** R2-29: host-owned bounded refresh of the currently loaded account. Null keeps
-     *  the action hidden; the host owns the sync call, its bounds and its completion. */
-    onRefreshHome: (() -> Unit)? = null,
-    /** R2-29: true while that bounded refresh runs; drives the visible progress cue. */
-    homeRefreshing: Boolean = false,
     /** R2-32: a VERIFIED platform screen-share signal from the host. Defaults false:
      *  until a real signal is wired no reminder shows and no detection is claimed. */
     screenShareActive: Boolean = false,
@@ -313,8 +306,6 @@ fun ChatsHomeScreen(
         mutableStateOf<com.example.chat.ui.chats.home.HomeTriageSnapshot?>(null)
     }
     var showAppearanceResetPreview by headerEntry::showAppearanceResetPreview
-    var showCatchUpGuide by remember(accountSessionIdentity) { mutableStateOf(false) }
-    if (showCatchUpGuide) com.example.chat.ui.chats.home.HomeCatchUpGuide(theme) { showCatchUpGuide = false }
 
     // R4-21..23: session-only pane layout. Persisting the width needs an explicit
     // preference choice first (R4-21), so nothing is stored.
@@ -333,27 +324,6 @@ fun ChatsHomeScreen(
     } else {
         nav
     }).copy(onOpenCameraEffects = { nav.onOpenCameraEffects(); showEffects = true })
-    LaunchedEffect(homeToolRequest, accountSessionIdentity) {
-        val request = homeToolRequest ?: return@LaunchedEffect
-        if (request.owner !== accountSessionIdentity) return@LaunchedEffect
-        // Consume before navigation, so another composition cannot replay a shortcut.
-        onHomeToolConsumed(request)
-        when (request.destination) {
-            "HomeViewOptions" -> showViewOptions = true
-            "HomeScratchpad" -> showScratchpad = true
-            "HomeSavedViews" -> showSavedViews = true
-            "HomeRecentViews" -> showViewHistory = true
-            "HomeKeyboardShortcuts" -> showShortcutHelp = true
-            "HomeAppearanceCheck" -> showAppearanceResetPreview = true
-            "HomeCatchUpGuide" -> showCatchUpGuide = true
-            "HomeNewGroup" -> effectiveNav.onOpenNewChat(true, false)
-            "HomeCameraEffects" -> effectiveNav.onOpenCameraEffects()
-            "HomeQrScan" -> effectiveNav.onOpenQr()
-            "HomeAccountSettings" -> effectiveNav.onOpenProfile()
-            "HomeToggleBrightness" -> effectiveNav.onToggleBrightness()
-        }
-    }
-
     // Connection health is available in the overflow, not the header signal lane.
     // Preserve explicit non-connection host slots.
     val effectiveConnectionBanner: (@Composable () -> Unit)? = connectionBanner
@@ -736,6 +706,7 @@ fun ChatsHomeScreen(
 
     // Focus only after the search field has been composed and attached; requesting it inside the
     // click handler threw "FocusRequester is not initialized" (field not composed yet) and killed the app.
+    val phoneHeader = com.example.chat.ui.kit.rememberAdaptiveWindowSize().widthDp < 600f
     LaunchedEffect(isSearchOpen) {
         if (isSearchOpen && shellHeaderController == null) {
             androidx.compose.runtime.withFrameNanos { }
@@ -1080,8 +1051,6 @@ fun ChatsHomeScreen(
         // Publish read-only Home-tool facts at the page root (independent of list content) for the chats FAB menu.
         // Cleared by HomeHeaderEntry.detach() together with the receiver.
         androidx.compose.runtime.SideEffect {
-            headerEntry.canRefresh = onRefreshHome != null
-            headerEntry.refreshing = homeRefreshing
             // Same predicate as the branch that renders the old curtain chip: the list shows entries.
             headerEntry.hasVisibleChats = entries.isNotEmpty()
         }
@@ -1168,7 +1137,6 @@ fun ChatsHomeScreen(
                 com.example.chat.ui.navigation.HeaderAction.NavOpenSplitChat -> { effectiveNav.onOpenSplitChat?.invoke(event.ids) }
                 com.example.chat.ui.navigation.HeaderAction.NavOpenNewChat -> { effectiveNav.onOpenNewChat(event.flag, event.secondFlag) }
                 // Same guards as the old Refresh chip: not while selecting, only when wired, never while a refresh runs.
-                com.example.chat.ui.navigation.HeaderAction.RefreshHome -> { if (selectedIds.isEmpty() && !homeRefreshing) onRefreshHome?.invoke() }
                 // Same toggle as the old chip. A curtain can always be turned off; turning it on needs displayed entries and no selection.
                 com.example.chat.ui.navigation.HeaderAction.TogglePrivacyCurtain -> {
                     if (privacyCurtainOn || (selectedIds.isEmpty() && entries.isNotEmpty())) privacyCurtainOn = !privacyCurtainOn
@@ -1325,6 +1293,8 @@ fun ChatsHomeScreen(
                             onOpenOverflowMenu = { overflowOpen = true },
                             onSnack = onSnack,
                             headerExtras = effectiveHeaderExtras,
+                            search = com.example.chat.ui.chats.home.HomeBarSearch(searchQuery, { searchQuery = it },
+                                if (forcedType == ConversationType.group) "Search groups" else "Search chats", searchFocus),
                         )
                         Box(Modifier.align(Alignment.BottomEnd)) {
                             HomeOverflowMenu(
@@ -1415,7 +1385,8 @@ fun ChatsHomeScreen(
             }
             val defaultPanel = com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)
             com.example.chat.ui.navigation.ReferenceLayoutContentSurface(
-                rounded = defaultPanel, isDark = theme.isDark, lightSurface = Color(theme.surfaceColor),
+                // Tiles sit on the page itself, so the extra panel is only for a chosen list colour or the flat form.
+                rounded = defaultPanel && (preferencesController?.universal?.listBackgroundColor != null || !com.example.chat.ui.theme.LocalChatyForm.current.tiles), isDark = theme.isDark, lightSurface = Color(theme.surfaceColor),
                 surfaceOverride = preferencesController?.universal?.listBackgroundColor?.let(::Color),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
@@ -1446,7 +1417,8 @@ fun ChatsHomeScreen(
             }
             val listColumnContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 if (!isSelectionMode) {
-                    if (shellHeaderController == null && searchEnabled && searchPlacement == "Header action" && isSearchOpen) {
+                    // Phones search inside the header itself.
+                    if (shellHeaderController == null && searchEnabled && searchPlacement == "Header action" && isSearchOpen && !phoneHeader) {
                         HomeSearchField(
                             theme = theme,
                             value = searchQuery,
@@ -1556,13 +1528,12 @@ fun ChatsHomeScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
                         ) {
                             if (!isSearchOpen && entries.any { it is HomeEntry.Item && it.conversation.isPinned }) {
-                                Text(
-                                    if (pinnedCollapsed) "Expand pinned" else "Collapse pinned",
-                                    color = Color(theme.accentColor), fontSize = 11.sp,
-                                    modifier = Modifier.clickable { pinnedCollapsed = !pinnedCollapsed }
-                                        .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
-                                )
+                                ChatyTextButton(onClick = { pinnedCollapsed = !pinnedCollapsed },
+                                    label = if (pinnedCollapsed) "Expand pinned" else "Collapse pinned")
                             }
+                            // Lives with the list tools now, instead of floating over the last rows.
+                            if (!headerEntry.fabHostsHomeTools) ChatyTextButton(onClick = { privacyCurtainOn = !privacyCurtainOn },
+                                label = if (privacyCurtainOn) "Show content" else "Privacy curtain")
                             /* Group Off/Date moved to the Home settings switch; old alternate-mode UI retained.
                             Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_group), color = Color(theme.secondaryTextColor), fontSize = 11.sp)  // was: "Group:"
                             val groupOptions = buildList<Pair<String, HomeGroupMode>> {
@@ -1801,46 +1772,12 @@ fun ChatsHomeScreen(
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
-                        // R2-29: bounded manual refresh affordance. The host owns the
-                        // sync call, its bounds and its completion; this is only the
-                        // visible trigger plus in-progress cue. Hidden when unwired.
-                        // was: if (!isSelectionMode && onRefreshHome != null) {
-                        // Hidden only while the chats FAB menu hosts Refresh (see HomeHeaderEntry.fabHostsHomeTools).
-                        if (!isSelectionMode && onRefreshHome != null && !headerEntry.fabHostsHomeTools) {
-                            // b117: previous Text-only target retained below; explicit 48dp clickable box.
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 12.dp, bottom = 12.dp)
-                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                                    .background(Color(theme.surfaceColor))
-                                    .clickable(enabled = !homeRefreshing) { onRefreshHome.invoke() }
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(if (homeRefreshing) "Refreshing…" else "Refresh",
-                                    color = Color(theme.primaryTextColor), fontSize = 13.sp)
-                            }
-                            // Text(
-                            //                                 if (homeRefreshing) "Refreshing…" else "Refresh",
-                            //                                 color = Color(theme.primaryTextColor),
-                            //                                 fontSize = 13.sp,
-                            //                                 modifier = Modifier
-                            //                                     .align(Alignment.BottomEnd)
-                            //                                     .padding(end = 12.dp, bottom = 12.dp)
-                            //                                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                            //                                     .background(Color(theme.surfaceColor))
-                            //                                     .clickable(enabled = !homeRefreshing) { onRefreshHome.invoke() }
-                            //                                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                            //                             )
-
-                        }
                         // R2-31: the curtain's explicit user trigger; stays reachable
                         // while the curtain is up so content can be shown again.
                         // Previously: if (!isSelectionMode)
                         // was: if (privacyCurtainOn || !isSelectionMode) {
-                        if ((privacyCurtainOn || !isSelectionMode) && !headerEntry.fabHostsHomeTools) {
+                        val curtainListed = !isSelectionMode && spec.showFilters && !homePrefs.hideChatSortList && triageSnapshot == null
+                        if ((privacyCurtainOn || !isSelectionMode) && !headerEntry.fabHostsHomeTools && !curtainListed) {
                             // b117: 12dp + 48dp refresh target + 12dp gap = 72dp bottom offset.
                             Box(
                                 modifier = Modifier
@@ -2141,6 +2078,10 @@ private fun HomeConversationList(
             runCatching { focusRequesterFor(id).requestFocus() }
         }
     }
+    val form = com.example.chat.ui.theme.LocalChatyForm.current
+    // Default and ONE UI read as connected tiles. The other Home styles keep their own row.
+    val connected = form.tiles && (com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle) ||
+        com.example.chat.core.preferences.HomePresentationPolicy.isOneUi(homePrefs.homeStyle))
     val listReduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
     // The shared clock is supplied as a changing value, including across strong-skipped rows.
     LazyColumn(
@@ -2163,10 +2104,10 @@ private fun HomeConversationList(
             ),
         state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = if (bundleTemplates.chatList.referenceDefault && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)) 0.dp else 8.dp,
+            start = if (connected || bundleTemplates.chatList.referenceDefault && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)) 0.dp else 8.dp,
             top = 0.dp,
-            end = if (bundleTemplates.chatList.referenceDefault && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)) 0.dp else 8.dp,
-            bottom = 96.dp,
+            end = if (connected || bundleTemplates.chatList.referenceDefault && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)) 0.dp else 8.dp,
+            bottom = 96.dp + com.example.chat.ui.theme.LocalDockClearance.current,
         ),
     ) {
         items(
@@ -2187,6 +2128,8 @@ private fun HomeConversationList(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (connected) Modifier.padding(start = form.listInset, end = form.listInset, bottom = 10.dp)
+                                .clip(form.tileShape(true, true)).background(Color(com.example.chat.ui.theme.chatyTileArgb(theme))) else Modifier)
                             .clickable(onClick = onOpenArchived)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2218,13 +2161,14 @@ private fun HomeConversationList(
                     // unread totals and search results intact.
                     Box(
                         Modifier
-                            .padding(start = 12.dp, top = 7.dp, end = 12.dp, bottom = 4.dp)
+                            .padding(start = if (connected) form.listInset + 12.dp else 12.dp, top = if (connected) 14.dp else 7.dp, end = 12.dp, bottom = if (connected) 8.dp else 4.dp)
                             .clickable { onSectionHeaderTap(entry.label) },
                     ) {
                         HomeSectionHeader(
-                            text = entry.label,
-                            color = Color(theme.secondaryTextColor),
-                            fontSize = 10.5f,
+                            // Labels are stored in capitals; shown in sentence case.
+                            text = if (entry.label.any { it.isLowerCase() }) entry.label else entry.label.lowercase().replaceFirstChar { it.titlecase() },
+                            color = Color(if (connected) theme.accentColor else theme.secondaryTextColor),
+                            fontSize = if (connected) 12f else 10.5f,
                         )
                     }
                 }
@@ -2369,8 +2313,11 @@ private fun HomeConversationList(
                             gbHomeCounterBk = gbColor("HomeCounterBK"),
                             gbHomeCounterText = gbColor("HomeCounterText"),
                             modifier = rowModifier,
+                            tile = if (connected) com.example.chat.ui.chats.home.ConversationTile(
+                                first = entries.getOrNull(index - 1) !is HomeEntry.Item, last = entries.getOrNull(index + 1) !is HomeEntry.Item) else null,
                             onTap = { onRowTap(conversation) },
                             onLongPress = { onRowLongPress(conversation) },
+                            onStartCall = if (conversation.type == ConversationType.direct) ({ video -> onStartCall(conversation, video) }) else null,
                         )
                         // R4-32: hover reveals safe pin/mute affordances without
                         // replacing the touch layout and without exposing locked

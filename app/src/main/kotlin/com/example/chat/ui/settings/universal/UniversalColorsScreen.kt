@@ -38,12 +38,12 @@ fun UniversalColorsScreen(
         }
     }
 
-    UniversalScaffold(title = "Colors", onBack = onBack) {
+    UniversalScaffold(title = "Colours", onBack = onBack) {
         GbCardContainer {
             GbSettingRow(
                 icon = Icons.Rounded.Tv,
-                title = "Universal Color",
-                subtitle = "Changes Color everywhere, including UI",
+                title = "Main colour",
+                subtitle = "Buttons, switches and highlights everywhere",
                 colorValue = prefs.universalColor,
                 onColorTap = {
                     pickColor("Universal Color", prefs.universalColor) { v ->
@@ -53,8 +53,8 @@ fun UniversalColorsScreen(
             )
             GbSettingRow(
                 icon = Icons.Rounded.TextFields,
-                title = "Universal ActionBar Text Color",
-                subtitle = "Changes the color of the Actionbar on all screens",
+                title = "Title colour",
+                subtitle = "Page titles at the top of the screen",
                 colorValue = prefs.universalActionBarTextColor,
                 onColorTap = {
                     pickColor("ActionBar Text Color", prefs.universalActionBarTextColor) { v ->
@@ -65,7 +65,7 @@ fun UniversalColorsScreen(
             GbSettingRow(
                 icon = Icons.Rounded.FormatColorFill,
                 title = "Background",
-                subtitle = "Change Color of Background. Default is White/Theme",
+                subtitle = "Behind every page",
                 colorValue = prefs.backgroundColor,
                 onColorTap = {
                     pickColor("Background Color", prefs.backgroundColor) { v ->
@@ -75,8 +75,8 @@ fun UniversalColorsScreen(
             )
             GbSettingRow(
                 icon = Icons.Rounded.DashboardCustomize,
-                title = "List Background (One UI ONLY)",
-                subtitle = "Change Background of list Chats in One UI.",
+                title = "Chat list background",
+                subtitle = "Only used by the One UI home style",
                 colorValue = prefs.listBackgroundColor,
                 onColorTap = {
                     pickColor("List Background Color", prefs.listBackgroundColor) { v ->
@@ -86,8 +86,8 @@ fun UniversalColorsScreen(
             )
             GbSettingRow(
                 icon = Icons.Rounded.PhoneAndroid,
-                title = "Status Bar",
-                subtitle = "Change Color of StatusBar on Every Screen",
+                title = "Status bar",
+                subtitle = "The strip with the time and battery",
                 colorValue = prefs.statusBarColor,
                 onColorTap = {
                     pickColor("Status Bar Color", prefs.statusBarColor) { v ->
@@ -97,8 +97,8 @@ fun UniversalColorsScreen(
             )
             GbSettingRow(
                 icon = Icons.Rounded.Navigation,
-                title = "Navigation Bar",
-                subtitle = "Change Color of NavigationBar on Every Screen",
+                title = "Navigation bar",
+                subtitle = "The strip at the very bottom",
                 colorValue = prefs.navigationBarColor,
                 onColorTap = {
                     pickColor("Navigation Bar Color", prefs.navigationBarColor) { v ->

@@ -30,6 +30,8 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The launcher theme only covers the first frame. The window behaves as before from here on.
+        setTheme(R.style.Theme_Chaty)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // BiometricPrompt host for the app-lock adapter (FragmentActivity extends ComponentActivity).

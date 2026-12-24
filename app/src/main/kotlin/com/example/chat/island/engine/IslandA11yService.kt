@@ -53,7 +53,8 @@ class IslandA11yService : AccessibilityService() {
         binding = null
         previous?.close()
         connected.value = false
-        if (allowFallback && wasConnected) com.example.chat.island.core.IslandControl.ensureHost(applicationContext)
+        // Switched off in Android settings: the ordinary overlay takes over, or the island turns off.
+        if (allowFallback && wasConnected) com.example.chat.island.core.IslandControl.reconcile(applicationContext)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {

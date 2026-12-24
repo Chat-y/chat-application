@@ -74,18 +74,23 @@ fun HomeAvatar(
     modifier: Modifier = Modifier,
     url: String? = null,
 ) {
+    val tone = com.example.chat.ui.theme.chatyAvatarToneOrNull(color, initials, com.example.chat.ui.theme.LocalThemeConfig.current.isDark)
+    val fill = tone?.container ?: color
+    val ink = tone?.content ?: Color(com.example.chat.ui.auth.AuthPresentationPolicy.readableText(android.graphics.Color.WHITE, color.toArgb()))
+    // "circle" is the stored default, so it follows the theme's form. Other choices are kept.
+    val outline = if (shape == "circle") com.example.chat.ui.theme.LocalChatyForm.current.avatarShape(size.dp) else avatarShapeFor(shape, size)
     if (!url.isNullOrBlank()) {
         val initialsTile: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .size(size.dp)
-                    .background(color, avatarShapeFor(shape, size)),
+                    .background(fill, outline),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     initials,
                     maxLines = 1,
-                    color = Color(com.example.chat.ui.auth.AuthPresentationPolicy.readableText(android.graphics.Color.WHITE,color.toArgb())) ,
+                    color = ink,
                     fontWeight = FontWeight.W600,
                     fontSize = (size * 0.38f).sp,
                 )
@@ -96,7 +101,7 @@ fun HomeAvatar(
             contentDescription = null,
             modifier = modifier
                 .size(size.dp)
-                .clip(avatarShapeFor(shape, size)),
+                .clip(outline),
             contentScale = ContentScale.Crop,
             placeholder = initialsTile,
             error = initialsTile,
@@ -106,13 +111,13 @@ fun HomeAvatar(
     Box(
         modifier = modifier
             .size(size.dp)
-            .background(color, avatarShapeFor(shape, size)),
+            .background(fill, outline),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             initials,
             maxLines = 1,
-            color = Color(com.example.chat.ui.auth.AuthPresentationPolicy.readableText(android.graphics.Color.WHITE,color.toArgb())) ,
+            color = ink,
             fontWeight = FontWeight.W600,
             fontSize = (size * 0.38f).sp,
         )
@@ -168,19 +173,18 @@ fun HomeTimeLabel(text: String, highlight: Boolean, color: Color, highlightColor
     )
 }
 
-/** ChatySectionHeader: uppercase, w800, letterSpacing 0.8. */
+/** Section label in sentence case, sized for reading rather than decoration. */
 @Composable
 fun HomeSectionHeader(text: String, color: Color, fontSize: Float = 11.5f) {
     Text(
-        text.uppercase(),
+        text,
         // A11Y: lets TalkBack heading navigation jump between Home sections.
         modifier = Modifier.semantics { heading() },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         color = color,
-        fontSize = fontSize.sp,
-        fontWeight = FontWeight.W800,
-        letterSpacing = 0.8.sp,
-        lineHeight = fontSize.sp,
+        fontSize = (fontSize + 2f).sp,
+        fontWeight = FontWeight.W700,
+        lineHeight = (fontSize + 6f).sp,
     )
 }

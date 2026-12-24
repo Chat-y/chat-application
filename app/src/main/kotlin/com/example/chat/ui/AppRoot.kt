@@ -179,6 +179,7 @@ fun AppRoot() {
     val resolvedTheme = com.example.chat.ui.theme.GbThemeOverrides.resolve(
         themeController.globalTheme, ServiceLocator.preferencesController,
     )
+    androidx.compose.runtime.CompositionLocalProvider(com.example.chat.ui.theme.LocalHomeStyle provides ServiceLocator.preferencesController.home.homeStyle) {
     ChatyTheme(config = resolvedTheme) {
     com.example.chat.ui.icons.ProvideChatyIconTheme(ServiceLocator.preferencesController) {
     val rootMode = com.example.chat.ui.navigation.HomePresetNormalizer.presentationNavigationMode(
@@ -1206,54 +1207,8 @@ fun AppRoot() {
                 var splitChatState by androidx.compose.runtime.saveable.rememberSaveable(ServiceLocator.apiBackend.currentAccountKey(), stateSaver = com.example.chat.ui.split.SplitChatSessionState.Saver) {
                     mutableStateOf(com.example.chat.ui.split.SplitChatSessionState())
                 }
-                var homeToolRequest by remember(rootAccount) {
-                    mutableStateOf<com.example.chat.ui.chats.home.HomeToolRequest?>(null)
-                }
-                var homeToolDestinationReady by remember(rootAccount) { mutableStateOf(false) }
-                val availableHomeTools = buildSet {
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeViewOptions)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeScratchpad)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeSavedViews)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeRecentViews)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeKeyboardShortcuts)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeAppearanceCheck)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeCatchUpGuide)
-                    val home = ServiceLocator.preferencesController.home
-                    if (home.menuShowNewActions) add(com.example.chat.ui.settings.SettingsDestination.HomeNewGroup)
-                    if (home.showCameraIcon) add(com.example.chat.ui.settings.SettingsDestination.HomeCameraEffects)
-                    if (home.showDesktopIcon) add(com.example.chat.ui.settings.SettingsDestination.HomeQrScan)
-                    if (home.showIconAddAccount) add(com.example.chat.ui.settings.SettingsDestination.HomeAccountSettings)
-                    if (home.themesEnabled) add(com.example.chat.ui.settings.SettingsDestination.HomeToggleBrightness)
-                }
-                val openHomeTool: (String) -> Unit = { destination ->
-                    if (ServiceLocator.apiBackend.authSnapshot() === rootAccount && availableHomeTools.any { it.name == destination }) {
-                        homeToolDestinationReady = false
-                        homeToolRequest = com.example.chat.ui.chats.home.HomeToolRequest(destination, rootAccount)
-                        settingsSub = null
-                        pushedSettings = false
-                        pushedSettingsSearch = false
-                        pushedProfile = false
-                    }
-                }
                 val settingsNavigate: (com.example.chat.ui.settings.SettingsDestination) -> Unit = { dest ->
-                    // Receiver is supplied by the paired Home-tool patch. These dispatch to
-                    // existing Home actions, keeping their session/account owner intact.
-                    if (dest in setOf(
-                        com.example.chat.ui.settings.SettingsDestination.HomeViewOptions,
-                        com.example.chat.ui.settings.SettingsDestination.HomeScratchpad,
-                        com.example.chat.ui.settings.SettingsDestination.HomeSavedViews,
-                        com.example.chat.ui.settings.SettingsDestination.HomeRecentViews,
-                        com.example.chat.ui.settings.SettingsDestination.HomeKeyboardShortcuts,
-                        com.example.chat.ui.settings.SettingsDestination.HomeAppearanceCheck,
-                        com.example.chat.ui.settings.SettingsDestination.HomeCatchUpGuide,
-                        com.example.chat.ui.settings.SettingsDestination.HomeNewGroup,
-                        com.example.chat.ui.settings.SettingsDestination.HomeCameraEffects,
-                        com.example.chat.ui.settings.SettingsDestination.HomeQrScan,
-                        com.example.chat.ui.settings.SettingsDestination.HomeAccountSettings,
-                        com.example.chat.ui.settings.SettingsDestination.HomeToggleBrightness,
-                    )) {
-                        openHomeTool(dest.name)
-                    } else if (dest == com.example.chat.ui.settings.SettingsDestination.NetworkUsage) {
+                    if (dest == com.example.chat.ui.settings.SettingsDestination.NetworkUsage) {
                         pushedNetworkUsage = true
                     } else if (dest == com.example.chat.ui.settings.SettingsDestination.DataUsage) {
                         pushedDataUsage = true
@@ -1272,6 +1227,8 @@ fun AppRoot() {
                         dest == com.example.chat.ui.settings.SettingsDestination.QrCode) {
                         linkedDevicesOnly = dest == com.example.chat.ui.settings.SettingsDestination.LinkedDevices
                         route = AuthRoute.LinkedDevices
+                    } else if (dest == com.example.chat.ui.settings.SettingsDestination.Account) {
+                        pushedAccount = true
                     } else if (dest in com.example.chat.ui.settings.hostedSettingsDestinations) {
                         settingsSub = dest
                     } else {
@@ -1473,17 +1430,6 @@ fun AppRoot() {
                     !pushedAccount && !pushedUniversalAppearance && !pushedComponentStyles && !pushedThemeStudio &&
                     !pushedAppIcon && !pushedNetworkUsage && !pushedDataUsage && !pushedTasks && !pushedUpdates &&
                     storyCapture == null && !showCenterEffects && !showCallPicker,
-                    homeToolRequest = homeToolRequest,
-                    onHomeToolDestinationCancelled = { request ->
-                        if (homeToolRequest === request && request.owner === ServiceLocator.apiBackend.authSnapshot()) {
-                            homeToolRequest = null
-                            homeToolDestinationReady = false
-                            android.widget.Toast.makeText(shellCtx, "Home tool navigation cancelled.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onHomeToolDestinationReady = { request ->
-                        if (homeToolRequest === request && request.owner === ServiceLocator.apiBackend.authSnapshot()) homeToolDestinationReady = true
-                    },
                     unreadCounts = ServiceLocator.apiBackend.conversations.filter { !it.isArchived }.let { conversations ->
                         mapOf("chats" to conversations.filter { !shellHome.separateChatsAndGroups || !it.isGroup }.sumOf { it.unreadCount },
                             "groups" to conversations.filter { it.isGroup }.sumOf { it.unreadCount })
@@ -1629,7 +1575,6 @@ fun AppRoot() {
                                 val destinationUser = homeProfile
                                 if (destinationUser != null) {
                                     com.example.chat.ui.settings.SettingsRootScreen(
-                                        availableHomeTools = availableHomeTools,
                                         preferences = ServiceLocator.preferencesController,
                                         themeController = themeController,
                                         // Previous conversion: user = toDomainUser(apiUser),
@@ -1647,8 +1592,6 @@ fun AppRoot() {
                             }
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.chats -> {
                 com.example.chat.ui.ChatsHomeHost(
-                    homeToolRequest = homeToolRequest.takeIf { homeToolDestinationReady },
-                    onHomeToolConsumed = { request -> if (homeToolRequest === request) homeToolRequest = null },
                     forcedType = null, pageTitle = null, gate = gate,
                     onNewCall = { showCallPicker = true },
                     onOpenDestination = { id ->
@@ -1970,7 +1913,6 @@ fun AppRoot() {
                     if (pushedUser != null) {
                         Box(Modifier.fillMaxSize()) {
                             com.example.chat.ui.settings.SettingsRootScreen(
-                                        availableHomeTools = availableHomeTools,
                                 preferences = ServiceLocator.preferencesController,
                                 themeController = themeController,
                                 user = pushedUser,
@@ -1989,7 +1931,7 @@ fun AppRoot() {
                     com.example.chat.ui.kit.ChatyPredictiveBackHandler { pushedSettingsSearch = false }
                     Box(Modifier.fillMaxSize()) {
                         com.example.chat.ui.settings.navigation.SettingsSearchScreen(
-                            allSettings = com.example.chat.ui.settings.registry.SettingsRegistry.allSettings,
+                            allSettings = com.example.chat.ui.settings.registry.SettingsRegistry.searchable(com.example.chat.ui.settings.developer.DeveloperMode.enabled),
                             title = { it.title },
                             category = { it.category.title },
                             description = { it.description },
@@ -2038,7 +1980,7 @@ fun AppRoot() {
                                     "/settings/customization" -> pushedComponentStyles = true
                                     "/settings/app_icon" -> pushedAppIcon = true
 
-                                    else -> settingsNotice = def.canonicalRoute
+                                    else -> com.example.chat.ui.settings.registry.settingsDestinationForRoute(def.canonicalRoute)?.let(settingsNavigate) ?: run { settingsNotice = def.canonicalRoute }
                                 }
                             },
                             onBack = { pushedSettingsSearch = false },
@@ -3019,7 +2961,8 @@ fun AppRoot() {
     }
     }
     }
-    } // app-wide reference layout, including pushed pages
+    }
+    } // Home template shapes // app-wide reference layout, including pushed pages
 }
 
 /** Honest work-in-progress destination for not-yet-ported auth screens. */

@@ -185,7 +185,7 @@ fun GroupInfoScreen(
                 onClick = { showAllMedia = true },
             )
             com.example.chat.ui.chats.contact_info.SectionTitle("Group Security & Settings", colors)
-            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+            com.example.chat.ui.kit.ConnectedGroup {
                 com.example.chat.ui.chats.contact_info.InfoTile(
                     icon = {
 //Icon(Icons.Outlined.Timer, contentDescription = null, tint = colors.warning)
@@ -210,7 +210,7 @@ fun GroupInfoScreen(
             Spacer(Modifier.height(12.dp))
 
             com.example.chat.ui.chats.contact_info.SectionTitle("Members (${loadedMembers.size} loaded / $memberCount known)", colors)
-            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+            com.example.chat.ui.kit.ConnectedGroup {
                 com.example.chat.ui.chats.contact_info.InfoTile(
                     icon = {
                         Box(
@@ -285,7 +285,7 @@ fun GroupInfoScreen(
             }
             Spacer(Modifier.height(12.dp))
 
-            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+            com.example.chat.ui.kit.ConnectedGroup {
                 Row(
                     Modifier
                         .fillMaxWidth()

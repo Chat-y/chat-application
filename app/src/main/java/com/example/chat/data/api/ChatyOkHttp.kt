@@ -15,5 +15,5 @@ import okhttp3.OkHttpClient
  * Call sites with no custom options use [shared] directly.
  */
 object ChatyOkHttp {
-    val shared: OkHttpClient by lazy { OkHttpClient.Builder().build() }
+    val shared: OkHttpClient by lazy { OkHttpClient.Builder().addInterceptor(OfflineMode.gate).build() }
 }

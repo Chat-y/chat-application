@@ -40,4 +40,10 @@ class BundleApplyScopeTest {
   assertEquals("vivo_iqoo",store.value.callExperienceBundleId);assertEquals("",store.value.messageExperienceBundleId)
   try{store.applyExperienceBundle("unknown|id",BundleApplyTarget.BOTH);fail("reject expected")}catch(_:IllegalArgumentException){};assertEquals(0,storage.writes);job.cancel()
  }
+ @Test fun glassIsForCallsOnlyBecauseItHasNoMessageLayout()=runBlocking {
+  val storage=ScopeStorage();val job=SupervisorJob();val store=CallPresentationPreferencesStore(storage,CoroutineScope(coroutineContext+job))
+  store.applyExperienceBundle("liquid_glass",BundleApplyTarget.CALLS);assertEquals("liquid_glass",store.value.callExperienceBundleId)
+  for(target in listOf(BundleApplyTarget.MESSAGES,BundleApplyTarget.BOTH)) try{store.applyExperienceBundle("liquid_glass",target);fail("reject expected")}catch(_:IllegalArgumentException){}
+  assertEquals("",store.value.messageExperienceBundleId);job.cancel()
+ }
 }

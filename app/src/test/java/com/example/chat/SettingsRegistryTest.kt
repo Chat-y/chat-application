@@ -2,6 +2,7 @@ package com.example.chat
 
 import com.example.chat.ui.settings.registry.SettingsCategory
 import com.example.chat.ui.settings.registry.SettingsRegistry
+import com.example.chat.ui.settings.registry.settingsDestinationForRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,9 +12,7 @@ class SettingsRegistryTest {
     @Test
     fun registryContainsUniqueValidatedSettingContracts() {
         assertTrue(SettingsRegistry.validateInvariants())
-        // Previous pre-expansion count: assertEquals(39, SettingsRegistry.allSettings.size)
-        assertEquals(82, SettingsRegistry.allSettings.size)
-        // Previous pre-expansion count: assertEquals(18, SettingsRegistry.clusters.size)
+        assertEquals(76, SettingsRegistry.allSettings.size)
         assertEquals(26, SettingsRegistry.clusters.size)
         assertEquals("account_display_name", SettingsRegistry.allSettings.first().id)
         assertEquals(13, SettingsCategory.values().size)
@@ -53,11 +52,7 @@ class SettingsRegistryTest {
             "security_protect_screenshots",
             "chats_bubble_style",
             "chats_tick_style",
-            "chats_wallpaper_type",
-            "chats_swipe_to_reply",
-            "chats_double_tap_emoji",
             "chats_enable_sidebar",
-            "chats_enable_animated_emojis",
             "chats_auto_reply_enabled",
             "appearance_ui_template",
             "appearance_theme_preset",
@@ -67,38 +62,27 @@ class SettingsRegistryTest {
             "home_style",
             "home_enable_stories_strip",
             "home_separate_chats_groups",
+            "notifications_toast_customization",
             "notifications_global_enabled",
             "notifications_show_preview",
             "notifications_contact_online",
             "calls_who_can_call_me",
-            "storage_high_res_images",
             "devices_qr_scan",
             "effects_touch_particles",
             "permissions_manage",
         )
-        val registeredSearchRoutes = setOf(
-            "/settings/privacy",
-            "/settings/security",
-            "/settings/conversation",
-            "/settings/message_management",
-            "/settings/themes",
-            "/settings/templates",
-            "/settings/notifications",
-            "/settings/calls",
-            "/settings/storage",
-            "/settings/effects",
-            "/settings/permissions",
-            "/settings/home",
-            "/settings/devices",
-            "/settings/account",
-            "/settings/universal_appearance",
-            "/settings/customization",
-            "/settings/app_icon",
-        )
-        // Preserve the original39 contracts while separately accounting for existing27 expansion and16 Conversation entries.
+        // Pages the host opens itself, without a settings destination.
+        val hostRoutes = setOf("/settings/universal_appearance", "/settings/customization", "/settings/app_icon")
         assertEquals(expectedIds, SettingsRegistry.allSettings.filterNot { it.id.startsWith("x_") || it.id.startsWith("conv_visual_") }.map { it.id }.toSet())
-        assertTrue(SettingsRegistry.allSettings.all { it.canonicalRoute in registeredSearchRoutes })
+        assertTrue(SettingsRegistry.allSettings.all { it.canonicalRoute in hostRoutes || settingsDestinationForRoute(it.canonicalRoute) != null })
         assertTrue(SettingsRegistry.clusters.none { it.id in setOf("cluster_chaty_customization_hub", "cluster_advanced_feature_center") })
         assertTrue(SettingsRegistry.allSettings.none { it.canonicalRoute in setOf("/settings/chaty_customization_hub", "/settings/gb_features") })
+    }
+
+    /** Developer pages and controls are found only while Developer mode is on. */
+    @Test fun searchHidesDeveloperControlsUntilTheModeIsOn() {
+        fun developer(on: Boolean) = SettingsRegistry.searchable(on).filter { it.canonicalRoute == "/settings/developer" }.map { it.id }
+        assertTrue(developer(false).isEmpty())
+        assertEquals(listOf("privacy_freeze_last_seen", "x_page_developer"), developer(true))
     }
 }

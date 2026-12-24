@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 package com.example.chat.ui.chats.home
 
+import androidx.compose.ui.draw.clip
 import com.example.chat.ui.kit.chatyDepth
 import androidx.compose.foundation.horizontalScroll
 
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import com.example.chat.ui.kit.ChatyConfirmationDialog as AlertDialog
 import com.example.chat.ui.kit.ChatyTextButton
+import com.example.chat.ui.kit.spec
 import com.example.chat.ui.theme.LocalAppColors
 import com.example.chat.ui.kit.ChatyDropdownMenu as DropdownMenu
 import com.example.chat.ui.kit.ChatyDropdownMenuItem as DropdownMenuItem
@@ -88,6 +90,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -239,6 +242,8 @@ fun StandardHomeAppBar(
     identityDestinationId: String? = null,
     identityEnabled: Boolean = true,
     onSearchIconPosition: (androidx.compose.ui.geometry.Offset) -> Unit = {},
+    /** Text of the search that opens inside this bar on phones. Null keeps the bar a static preview. */
+    search: HomeBarSearch? = null,
 ) {
     val titleFontSize = if (rootCompactHeader) com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeCompactIdentityTextSizeSp.toDouble() else when (headerStyle) {
         HomeHeaderStyle.compact -> 19.0
@@ -251,6 +256,13 @@ fun StandardHomeAppBar(
     val userAbout = if (identity.about.isNotEmpty()) identity.about else "Available"
     val showStatus = !rootCompactHeader && !homePrefs.disableStatusUnderName && userAbout.isNotEmpty()
 
+    val (windowWidthDp, _) = com.example.chat.ui.kit.rememberAdaptiveWindowSize()
+    if (windowWidthDp < 600f) {
+        if (renderActions) ChatyHomeBar(theme, homePrefs, title, if (homePrefs.disableStatusUnderName) null else userAbout, identity,
+            effectiveShowSearch, isSearchOpen, !forcedTypeIsSet || rootCompactHeader, identityEnabled, nav, onToggleSearch, onToggleGhost,
+            onIdentityTap, onIdentityLongPress, onOpenOverflowMenu, onSnack, headerExtras, onSearchIconPosition, rootCompactHeader, search)
+        return
+    }
     val largeDefault = !rootCompactHeader && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)
     val headerCollapse = if (largeDefault) com.example.chat.ui.navigation.LocalReferenceHeaderCollapse.current else 0f
     Column(Modifier.fillMaxWidth()) {
@@ -446,6 +458,95 @@ fun StandardHomeAppBar(
     } // shared large/default header container
 }
 
+/** The search text owned by the page; the bar only shows and edits it. */
+data class HomeBarSearch(val query: String, val onQueryChange: (String) -> Unit, val hint: String, val focusRequester: FocusRequester)
+
+/** Phone home bar: account portrait, name and status, then search, Ghost mode and the menu as joined cells. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatyHomeBar(
+    theme: ThemeConfig, homePrefs: HomePreferences, title: String, status: String?, identity: HomeIdentity,
+    showSearch: Boolean, searchOpen: Boolean, showAccount: Boolean, identityEnabled: Boolean, nav: ChatsHomeNav,
+    onToggleSearch: () -> Unit, onToggleGhost: (Boolean) -> Unit, onIdentityTap: () -> Unit, onIdentityLongPress: () -> Unit,
+    onOpenMenu: () -> Unit, onSnack: (String) -> Unit, extras: (@Composable () -> Unit)?,
+    onSearchIconPosition: (androidx.compose.ui.geometry.Offset) -> Unit, compact: Boolean, search: HomeBarSearch?,
+) {
+    val form = com.example.chat.ui.theme.LocalChatyForm.current
+    val ink = Color(theme.primaryTextColor)
+    val ghost = homePrefs.ghostMode
+    val offline = com.example.chat.ui.settings.developer.OfflineModeSwitch.on
+    // 0 = closed, 1 = Ghost mode, 2 = airplane mode
+    var explain by remember { mutableStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (explain != 0) AlertDialog(
+        onDismissRequest = { explain = 0 },
+        title = { Text(if (explain == 1) "Ghost mode is on" else "Chaty is offline") },
+        text = { Text(if (explain == 1) "This phone is not sending online, typing or read updates."
+            else "Airplane mode is on in Chaty. Saved chats still open, and new messages wait here until you turn it off.") },
+        confirmButton = { ChatyTextButton(onClick = {
+            if (explain == 1) onToggleGhost(false) else com.example.chat.ui.settings.developer.OfflineModeSwitch.set(context, false)
+            explain = 0
+        }, label = "Turn off") },
+        dismissButton = { ChatyTextButton(onClick = { explain = 0 }, label = "Keep on") },
+    )
+    val previewFocus = remember { FocusRequester() }
+    com.example.chat.ui.kit.LiquidSearchHeader(
+        open = searchOpen && search != null, onToggle = onToggleSearch,
+        query = search?.query.orEmpty(), onQueryChange = { search?.onQueryChange?.invoke(it) }, hint = search?.hint.orEmpty(),
+        focusRequester = search?.focusRequester ?: previewFocus,
+        cellCount = 1 + (if (ghost) 1 else 0) + (if (offline) 1 else 0), height = if (compact) 56.dp else 72.dp,
+        showSearch = showSearch, onSearchIconPosition = onSearchIconPosition,
+        cells = {
+            HomeStateCell(offline, com.example.chat.ui.icons.ChatyIconId.airplane, "Airplane mode is on in Chaty", Color(theme.accentColor)) { explain = 2 }
+            HomeStateCell(ghost, com.example.chat.ui.icons.ChatyIconId.ghost, "Ghost mode is on", Color(theme.accentColor)) { explain = 1 }
+            HomeActionTooltip(label = "More options") {
+                IconButton(onClick = onOpenMenu, modifier = Modifier.size(48.dp)) {
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.moreOptions, semanticLabel = "More options", color = ink)
+                }
+            }
+        },
+    ) {
+        if (showAccount) {
+            HomeActionTooltip(label = "Account switcher") {
+                Box(Modifier.size(48.dp).semantics { contentDescription = "Account switcher" }
+                    .clip(form.avatarShape(48.dp))
+                    .clickable(onClickLabel = "Open account switcher", role = Role.Button, onClick = nav.onOpenAccountSwitcher),
+                    contentAlignment = Alignment.Center) {
+                    HomeAvatar(initials = identity.avatarInitials, color = parseAvatarColorHex(identity.avatarColorHex, Color(theme.accentColor)),
+                        size = 42f, shape = "circle", url = identity.avatarUrl)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f).combinedClickable(enabled = identityEnabled && !searchOpen,
+            onClick = { if (homePrefs.nameTapOpensLocked) onIdentityTap() }, onLongClick = onIdentityLongPress)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink, fontSize = ((if (compact) 22 else 25) * theme.fontScale).sp,
+                lineHeight = ((if (compact) 26 else 29) * theme.fontScale).sp, fontWeight = FontWeight.W800, letterSpacing = (-0.5).sp)
+            if (!status.isNullOrEmpty()) Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(theme.secondaryTextColor),
+                fontSize = (13 * theme.fontScale).sp, lineHeight = (17 * theme.fontScale).sp)
+        }
+        extras?.invoke()
+    }
+}
+
+/** A mode that is on, shown only while it is on. Opens an explanation with a way to turn it off. */
+@Composable
+private fun HomeStateCell(on: Boolean, icon: com.example.chat.ui.icons.ChatyIconId, label: String, tint: Color, onClick: () -> Unit) {
+    val reduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val spec = com.example.chat.ui.kit.ChatySprings.expand
+    androidx.compose.animation.AnimatedVisibility(on,
+        enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.expandHorizontally(spec.spec()) +
+            androidx.compose.animation.scaleIn(spec.spec(), initialScale = 0.4f) + androidx.compose.animation.fadeIn(),
+        exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.shrinkHorizontally(spec.spec()) +
+            androidx.compose.animation.scaleOut(spec.spec(), targetScale = 0.4f) + androidx.compose.animation.fadeOut()) {
+        HomeActionTooltip(label = label) {
+            IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+                com.example.chat.ui.icons.ChatyIcon(icon, semanticLabel = label, color = tint)
+            }
+        }
+    }
+}
+
 /** Search and account stay visible; secondary actions have an explicit menu,
  *  rather than relying on horizontal scrolling on narrow or large-text layouts. */
 @Composable
@@ -532,20 +633,18 @@ fun HomeOverflowMenu(
         // Previous move retained inactive: New Group belongs in the Home overflow.
         if (menuPreferences.menuShowNewActions) Triple({
 //Icon(Icons.Outlined.GroupAdd, null, tint = Color(theme.secondaryTextColor), modifier = Modifier.size(20.dp))
-        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.groupAdd, Icons.Outlined.GroupAdd, null, tint = Color(theme.secondaryTextColor), modifier = Modifier.size(20.dp)) }, "New Group") { nav.onOpenNewChat(true, false) } else null,
-        if (menuPreferences.menuShowNewActions) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chats, color = Color(theme.secondaryTextColor), size = 20.dp) }, "New Chat") { nav.onOpenNewChat(false, false) } else null,
-        if (menuPreferences.menuShowNewActions) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callAudio, color = Color(theme.secondaryTextColor), size = 20.dp) }, "New Call") { nav.onNewCall() } else null,
+        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.groupAdd, Icons.Outlined.GroupAdd, null, tint = Color(theme.secondaryTextColor), modifier = Modifier.size(20.dp)) }, "New group") { nav.onOpenNewChat(true, false) } else null,
+        if (menuPreferences.menuShowNewActions) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chats, color = Color(theme.secondaryTextColor), size = 20.dp) }, "New chat") { nav.onOpenNewChat(false, false) } else null,
+        if (menuPreferences.menuShowNewActions) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callAudio, color = Color(theme.secondaryTextColor), size = 20.dp) }, "New call") { nav.onNewCall() } else null,
         if (nav.showUpdatesEntry) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.updates, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Updates") { nav.onOpenUpdates() } else null,
         if (nav.showTasksEntry) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.tasks, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Tasks") { nav.onOpenTasks() } else null,
         if (ReleaseFeatures.LINKED_DEVICES) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.desktop, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Linked Devices") { nav.onOpenLinkedDevices() } else null,
-        if (menuPreferences.menuShowSavedChats) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.star, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Starred Messages") { nav.onOpenStarredMessages() } else null,
-        if (menuPreferences.menuShowSavedChats) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.archive, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Archived Chats") { onOpenArchived() } else null,
-        if (menuPreferences.menuShowMarkRead) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.markRead, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Mark All as Read") { onMarkAllAsRead() } else null,
+        if (menuPreferences.menuShowSavedChats) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.star, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Starred messages") { nav.onOpenStarredMessages() } else null,
+        if (menuPreferences.menuShowSavedChats) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.archive, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Archived chats") { onOpenArchived() } else null,
+        if (menuPreferences.menuShowMarkRead) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.markRead, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Mark all as read") { onMarkAllAsRead() } else null,
         // Previous call-audio binding retained: callAudio for Who can call me.
-        Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callPrivacy, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Who can call me?") { nav.onWhoCanCallMe() },
-        if (menuPreferences.menuShowShare) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.share, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Share Chaty") { nav.onShareApp() } else null,
         if (menuPreferences.menuShowMessageNumber) Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.phone, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Message a number", onMessageANumber) else null,
-        onOpenConnectionDetail?.let { openDetails -> Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.signal, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Connection health", openDetails) },
+        onOpenConnectionDetail?.takeIf { com.example.chat.ui.settings.developer.DeveloperMode.enabled }?.let { openDetails -> Triple({ com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.signal, color = Color(theme.secondaryTextColor), size = 20.dp) }, "Connection health", openDetails) },
     )
     DropdownMenu(shape = com.example.chat.ui.kit.ChatyModalShape,
         expanded = expanded,
@@ -554,15 +653,6 @@ fun HomeOverflowMenu(
         containerColor = Color(theme.cardColor),
         border = androidx.compose.foundation.BorderStroke(1.1.dp, Color(argbWithAlpha(theme.secondaryTextColor, 0.2))),
     ) {
-        // Appearance review stays in the Home three-dot menu; Settings is an extra route.
-        onCheckHomeAppearance?.let { checkAppearance ->
-            DropdownMenuItem(
-                leadingIcon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.eye,
-                    color = Color(theme.secondaryTextColor), size = 20.dp) },
-                text = { Text("Check Home appearance") },
-                onClick = { onDismiss(); checkAppearance() },
-            )
-        }
         // Moved Home tools, original menu presentation retained inactive:
 //         // Match the compact header policy; all secondary actions remain in the
 //         // existing, always-visible Home menu instead of a second overflow button.

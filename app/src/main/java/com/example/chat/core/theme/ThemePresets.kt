@@ -308,23 +308,26 @@ object ThemePresets {
         cornerRadius = 14.0,
     )
 
+    // Default pair. Hues step by the golden angle (137.5 degrees) from peacock blue 232: danger 9.5,
+    // success 147, link 284.5. Tints of the base lose chroma by powers of the golden ratio.
+    // IDs are the saved keys and stay as they were. GoldenPaletteTest holds the contrast floor.
     val warmNeutral = ThemeConfig(
         id = "warm_neutral",
         name = "Chaty Light",
         isDark = false,
-        accentColor = 0xFF00A884L,
-        backgroundColor = 0xFFFFFFFFL,
+        accentColor = 0xFF025D7FL,
+        backgroundColor = 0xFFF1F8FCL,
         surfaceColor = 0xFFFFFFFFL,
-        cardColor = 0xFFF0F2F5L,
-        primaryTextColor = 0xFF111B21L,
-        secondaryTextColor = 0xFF667781L,
-        outgoingBubbleColor = 0xFFD9FDD3L,
+        cardColor = 0xFFE7F1F7L,
+        primaryTextColor = 0xFF122028L,
+        secondaryTextColor = 0xFF4F5F68L,
+        outgoingBubbleColor = 0xFFC6E5F6L,
         incomingBubbleColor = 0xFFFFFFFFL,
-        outgoingTextColor = 0xFF111B21L,
-        incomingTextColor = 0xFF111B21L,
-        linkColor = 0xFF027EB5L,
-        dangerColor = 0xFFDC2626L,
-        successColor = 0xFF16A34AL,
+        outgoingTextColor = 0xFF122028L,
+        incomingTextColor = 0xFF122028L,
+        linkColor = 0xFF5544B4L,
+        dangerColor = 0xFFBB1F51L,
+        successColor = 0xFF207633L,
         cornerRadius = 16.0,
     )
 
@@ -332,19 +335,19 @@ object ThemePresets {
         id = "warm_neutral_dark",
         name = "Chaty Dark",
         isDark = true,
-        accentColor = 0xFF00C49AL,
-        backgroundColor = 0xFF050504L,
-        surfaceColor = 0xFF0D0C0BL,
-        cardColor = 0xFF171513L,
-        primaryTextColor = 0xFFF2EFEAL,
-        secondaryTextColor = 0xFF9A948CL,
-        outgoingBubbleColor = 0xFF0B5F4EL,
-        incomingBubbleColor = 0xFF171513L,
-        outgoingTextColor = 0xFFFFFFFFL,
-        incomingTextColor = 0xFFF2EFEAL,
-        linkColor = 0xFF53BDEBL,
-        dangerColor = 0xFFEF4444L,
-        successColor = 0xFF22C55EL,
+        accentColor = 0xFF87D4FCL,
+        backgroundColor = 0xFF081014L,
+        surfaceColor = 0xFF0E191EL,
+        cardColor = 0xFF18252BL,
+        primaryTextColor = 0xFFE9F0F4L,
+        secondaryTextColor = 0xFF9FADB5L,
+        outgoingBubbleColor = 0xFF0D4158L,
+        incomingBubbleColor = 0xFF1B272EL,
+        outgoingTextColor = 0xFFE9F0F4L,
+        incomingTextColor = 0xFFE9F0F4L,
+        linkColor = 0xFFB6B5FCL,
+        dangerColor = 0xFFEC5277L,
+        successColor = 0xFF76D783L,
         cornerRadius = 16.0,
     )
 
@@ -498,6 +501,16 @@ object ThemePresets {
         wallpaperId = "none",
     )
 
+    // Liquid Glass pair: calm pages so the bar at the bottom can bend what passes behind it.
+    val liquidGlass = warmNeutral.copy(id = "liquid_glass", name = "Liquid Glass Light", accentColor = 0xFF2F5BD0L,
+        backgroundColor = 0xFFEDF1F8L, surfaceColor = 0xFFFFFFFFL, cardColor = 0xFFE3E9F4L, primaryTextColor = 0xFF161B26L,
+        secondaryTextColor = 0xFF515A6BL, outgoingBubbleColor = 0xFFD3DEFBL, outgoingTextColor = 0xFF161B26L, incomingTextColor = 0xFF161B26L)
+
+    val liquidGlassDark = warmNeutralDark.copy(id = "liquid_glass_dark", name = "Liquid Glass Dark", accentColor = 0xFFA9C2FFL,
+        backgroundColor = 0xFF0B0D13L, surfaceColor = 0xFF12151EL, cardColor = 0xFF1C212DL, primaryTextColor = 0xFFEDF0F7L,
+        secondaryTextColor = 0xFFA6AEBFL, outgoingBubbleColor = 0xFF243A75L, incomingBubbleColor = 0xFF20252FL,
+        outgoingTextColor = 0xFFEDF0F7L, incomingTextColor = 0xFFEDF0F7L)
+
     /** Registry order exactly as Dart. */
     val all: List<ThemeConfig> = listOf(
         whatsappIosLight,
@@ -523,6 +536,8 @@ object ThemePresets {
         burgundy,
         daylight,
         violetNight,
+        liquidGlass,
+        liquidGlassDark,
     )
 
     /** Overridable platform-brightness probe (the Compose shell installs the

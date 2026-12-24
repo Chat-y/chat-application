@@ -425,7 +425,7 @@ fun ThemeEditorScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         if (scoped) "Choose a theme, then apply it to this chat only. Other chats stay unchanged."
-                        else "Each preview shows that theme's colours on your current layout, including component overrides.",
+                        else "Each theme has its own shapes and typeface as well as its colours.",
                         color = colors.foregroundSecondary,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )

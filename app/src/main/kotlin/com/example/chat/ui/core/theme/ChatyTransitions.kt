@@ -13,6 +13,8 @@ import androidx.compose.animation.slideIn
 import androidx.compose.animation.slideOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import com.example.chat.ui.kit.ChatySprings
+import com.example.chat.ui.kit.spec
 import kotlin.math.roundToInt
 
 /**
@@ -30,6 +32,9 @@ import kotlin.math.roundToInt
  * (flutter 3.44.0 and 3.44.2 widgets/page_transitions_builder.dart; MaterialRouteTransitionMixin reads the builder).
  * Reverse curve: the Dart CurvedAnimation has no reverseCurve, so while a route pops the controller runs 1 -> 0 and the
  * progress is curve(1 - f), i.e. the point-mirrored curve 1 - curve(1 - f). The pop* transitions use FlutterCurve.Flipped.
+ *
+ * Movement and scale now run on [ChatySprings.page], so going back midway keeps its speed. The style picked in Settings
+ * still sets direction, distance, scale and the fade curve above.
  */
 object ChatyTransitions {
     const val durationMs = 300
@@ -41,11 +46,11 @@ object ChatyTransitions {
         val e = easing(if (reverse) FlutterCurve.Flipped(spec.curve) else spec.curve)
         var t: EnterTransition = EnterTransition.None
         if (spec.shiftX != 0.0 || spec.shiftY != 0.0) {
-            t += slideIn(tween(durationMs, easing = e)) { size ->
+            t += slideIn(ChatySprings.page.spec(IntOffset(1, 1))) { size ->
                 IntOffset((size.width * spec.shiftX).roundToInt(), (size.height * spec.shiftY).roundToInt())
             }
         }
-        if (spec.scale != 1.0) t += scaleIn(tween(durationMs, easing = e), initialScale = spec.scale.toFloat())
+        if (spec.scale != 1.0) t += scaleIn(ChatySprings.page.spec(0.001f), initialScale = spec.scale.toFloat())
         if (spec.fade) t += fadeIn(tween(durationMs, easing = e), initialAlpha = 0f)
         return t
     }
@@ -55,11 +60,11 @@ object ChatyTransitions {
         val e = easing(if (reverse) FlutterCurve.Flipped(spec.curve) else spec.curve)
         var t: ExitTransition = ExitTransition.None
         if (spec.shiftX != 0.0 || spec.shiftY != 0.0) {
-            t += slideOut(tween(durationMs, easing = e)) { size ->
+            t += slideOut(ChatySprings.page.spec(IntOffset(1, 1))) { size ->
                 IntOffset((size.width * spec.shiftX).roundToInt(), (size.height * spec.shiftY).roundToInt())
             }
         }
-        if (spec.scale != 1.0) t += scaleOut(tween(durationMs, easing = e), targetScale = spec.scale.toFloat())
+        if (spec.scale != 1.0) t += scaleOut(ChatySprings.page.spec(0.001f), targetScale = spec.scale.toFloat())
         if (spec.fade) t += fadeOut(tween(durationMs, easing = e), targetAlpha = 0f)
         return t
     }

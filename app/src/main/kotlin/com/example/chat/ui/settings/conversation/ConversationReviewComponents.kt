@@ -164,21 +164,5 @@ internal fun ConversationSupportCopy(values: Map<String, Any?>) {
 
 /** Saveable screen-local disclosure, not a new persistent chat behaviour setting. */
 @Composable
-internal fun ConversationSettingsSection(title: String, content: @Composable () -> Unit) {
-    val strings = androidx.compose.ui.platform.LocalContext.current.resources
-    var expanded by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(true) }
-    com.example.chat.ui.kit.GbCardContainer {
-        // Previous stock text action:
-        // TextButton(onClick = { expanded = !expanded }, modifier = Modifier.semantics {
-        //             stateDescription = if (expanded) strings.getString(com.example.chat.R.string.conv_helper_expanded) else strings.getString(com.example.chat.R.string.conv_helper_collapsed)
-        //         }) { Text(if (expanded) "▾ $title" else "▸ $title") }
-        com.example.chat.ui.kit.ChatyTextButton(
-            label = if (expanded) "▾ $title" else "▸ $title",
-            onClick = { expanded = !expanded },
-            modifier = Modifier.semantics {
-            stateDescription = if (expanded) strings.getString(com.example.chat.R.string.conv_helper_expanded) else strings.getString(com.example.chat.R.string.conv_helper_collapsed)
-        },
-        )
-        if (expanded) content()
-    }
-}
+internal fun ConversationSettingsSection(title: String, content: @Composable () -> Unit) =
+    com.example.chat.ui.kit.GbCardContainer(headerText = title, content = content)

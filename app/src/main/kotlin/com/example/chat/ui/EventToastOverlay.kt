@@ -275,12 +275,7 @@ fun ChatyEventToastOverlay(
         }
         // Dart _buildDynamicIsland -> DynamicIslandOverlayHost(controller: locator<DynamicIslandController>()),
         // shown only while heads-up is enabled and the island preference is on.
-        if (n != null && eventEnabled(n) && preferences.gbBool("dynamic_island_notifications", false) &&
-            preferences.notification.enableGlobalNotifications &&
-// Superseded source retained below per additive-only review rule.
-//             !preferences.universal.disableHeadsUpNotification
-            !preferences.universal.disableHeadsUpNotification && !routeSuppressed
-        ) {
+        if (!routeSuppressed) {
             val density = androidx.compose.ui.platform.LocalDensity.current
             val config = androidx.compose.ui.platform.LocalConfiguration.current
             val view = androidx.compose.ui.platform.LocalView.current

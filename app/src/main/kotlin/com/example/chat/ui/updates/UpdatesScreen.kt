@@ -270,7 +270,7 @@ fun UpdatesScreen(
     ProvideStatusTime {
     val titleAlreadyVisible = com.example.chat.ui.navigation.LocalDestinationTitlePresentation.current ==
         com.example.chat.core.templates.ChatyNavigationDestinationIds.updates
-    Column(modifier = modifier.fillMaxSize().semantics { paneTitle = paneLabel }.verticalScroll(rememberScrollState())) {
+    Column(modifier = modifier.fillMaxSize().semantics { paneTitle = paneLabel }.verticalScroll(rememberScrollState()).padding(bottom = com.example.chat.ui.theme.LocalDockClearance.current)) {
         if (!titleAlreadyVisible) Text(
             paneLabel,
             color = colors.foreground,
@@ -285,7 +285,7 @@ fun UpdatesScreen(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true))
                 .background(colors.surfaceElevated)
                 .clickable(enabled = statusAvailable) { composerOpen = true }
                 .padding(8.dp),
@@ -320,7 +320,7 @@ fun UpdatesScreen(
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true))
                     .clickable(enabled = statusAvailable && !cameraBusy && pendingStory == null) { captureAndPublishStory() }
                     .padding(8.dp),
             ) {
@@ -595,7 +595,7 @@ private fun StatusList(
         UpdatesLayoutMode.minimalList -> Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true))
                 .background(colors.surfaceElevated),
         ) {
             statuses.forEach { status ->
@@ -714,7 +714,7 @@ internal fun GridStatusCard(
     androidx.compose.material3.Surface(
         shadowElevation = template.cardElevation.dp,
         color = colors.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true),
         modifier = Modifier.heightIn(min = 174.dp),
     ) {
         Column(
@@ -770,7 +770,7 @@ private fun SquircleStatusCard(
     androidx.compose.material3.Surface(
         shadowElevation = template.cardElevation.dp,
         color = colors.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -782,8 +782,8 @@ private fun SquircleStatusCard(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.5.dp, colors.primary, RoundedCornerShape(18.dp))
+                    .clip(com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true))
+                    .border(1.5.dp, colors.primary, com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true))
                     .padding(3.dp),
             ) {
                 StatusAvatar(status, 44, colors, currentUser, getUser)

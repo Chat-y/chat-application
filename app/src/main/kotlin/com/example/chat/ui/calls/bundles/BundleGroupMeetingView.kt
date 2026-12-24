@@ -1,353 +1,111 @@
 package com.example.chat.ui.calls.bundles
 
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.runtime.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.chat.ui.settings.CallContactOption
-
-/**
- * Universal Group Meeting Calling Screen & Participant Invitation Flow
- * Faithfully ports Reference Image 1 screens:
- * A. Speaker-focused video meeting
- * B. Participant invitation screen with "Ring" pill buttons
- * C. Notification & active ongoing meeting presentation
- * D. Group meeting tile grid with active speakers
- */
+import com.example.chat.ui.calls.CallBackdrop
+import com.example.chat.ui.calls.CallControlItem
+import com.example.chat.ui.calls.CallPalette
+import com.example.chat.ui.calls.CallPanes
+import com.example.chat.ui.calls.CallPerson
+import com.example.chat.ui.calls.CallPortrait
+import com.example.chat.ui.calls.CookieShape
+import com.example.chat.ui.calls.formatCallDuration
+import com.example.chat.ui.calls.rememberCallPalette
+import com.example.chat.ui.icons.ChatyIcon
+import com.example.chat.ui.icons.ChatyIconId
+import com.example.chat.ui.kit.LiquidGlassScene
 
 data class GroupMeetingParticipant(
     val id: String,
     val displayName: String,
-    val username: String,
+    val initials: String,
     val isSpeaking: Boolean = false,
     val isMuted: Boolean = false,
-    val isVideoOn: Boolean = true,
 )
 
-@Composable
-fun BundleGroupMeetingView(
-    bundleId: CallBundleId,
-    meetingTitle: String = "General Meeting",
-    durationSeconds: Int = 305,
-    participants: List<GroupMeetingParticipant>,
-    isSpeakerFocused: Boolean,
-    onToggleSpeakerFocus: () -> Unit,
-    onInviteClicked: () -> Unit,
-    onLeaveMeeting: () -> Unit,
-) {
-// Previous implementation retained:     val tokens = remember(bundleId) { CallBundleRegistry.getTokens(bundleId) }
-    // CALL-R1-47: merge user theme colors over bundle geometry (parity with incoming/ongoing views);
-    // raw registry tokens carried hard-coded secondaryText (#94A3B8) that fails dark-theme contrast.
-    val colors = com.example.chat.ui.theme.LocalAppColors.current
-    val tokens = remember(bundleId, colors) { com.example.chat.ui.calls.themedCallBundleTokens(bundleId, colors) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.surfaceBackground),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Header Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 24.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onToggleSpeakerFocus) {
-                    Icon(
-                        imageVector = if (isSpeakerFocused) Icons.Rounded.GridView else Icons.Rounded.Person,
-                        contentDescription = if (isSpeakerFocused) "Switch to grid view" else "Switch to speaker view",
-                        tint = Color.White,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = meetingTitle,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                    )
-                    Text(
-                        text = "${participants.size} Participants • ${com.example.chat.ui.calls.formatCallDuration(durationSeconds)}",
-                        fontSize = 12.sp,
-                        color = tokens.secondaryText,
-                    )
-                }
-                IconButton(onClick = onInviteClicked) {
-
-//Icon(Icons.Rounded.PersonAdd, "Invite People", tint = tokens.primaryAccent)
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.personAdd, Icons.Rounded.PersonAdd, "Invite People", tint = tokens.primaryAccent)
-                }
-            }
-
-            // Central Area: Grid vs Speaker Focus
-            if (isSpeakerFocused && participants.isNotEmpty()) {
-                // Large Speaker View
-                val activeSpeaker = participants.firstOrNull { it.isSpeaking } ?: participants.first()
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 12.dp)
-                        .clip(RoundedCornerShape(tokens.cardCornerRadiusDp.dp))
-                        .background(tokens.cardBackground),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(96.dp)
-                                .clip(CircleShape)
-                                .background(tokens.primaryAccent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = com.example.chat.ui.calls.callInitials(activeSpeaker.displayName),
-                                fontSize = 38.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = activeSpeaker.displayName,
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (activeSpeaker.isSpeaking) {
-                            Text(
-                                text = "Speaking…",
-                                color = tokens.acceptColor,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                }
-            } else {
-                // 2x2 or Adaptive Responsive Grid
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val rows = participants.chunked(2)
-                    for (row in rows) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            for (p in row) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(tokens.cardBackground),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .background(tokens.primaryAccent.copy(alpha = 0.3f), CircleShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(com.example.chat.ui.calls.callInitials(p.displayName), color = Color.White, fontWeight = FontWeight.Bold)
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(p.displayName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom Call Action Strip
-            Surface(
-                shape = RoundedCornerShape(tokens.pillCornerRadiusDp.dp),
-                color = tokens.controlBarBackground,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // CALL-R1-54: inert concept controls are dimmed so they read as disabled,
-                    // not as live buttons that ignore taps.
-// Previous implementation retained:                     androidx.compose.foundation.layout.Box(Modifier.alpha(0.4f)) { ControlIconButton(Icons.Rounded.Mic, false, tokens.primaryAccent, {}) }
-// Previous implementation retained:                     androidx.compose.foundation.layout.Box(Modifier.alpha(0.4f)) { ControlIconButton(Icons.Rounded.Videocam, false, tokens.primaryAccent, {}) }
-// Previous implementation retained:                     androidx.compose.foundation.layout.Box(Modifier.alpha(0.4f)) { ControlIconButton(Icons.Rounded.VolumeUp, true, tokens.primaryAccent, {}) }
-// Previous implementation retained:                     ControlIconButton(Icons.Rounded.CallEnd, true, tokens.declineColor, onLeaveMeeting)
-                    androidx.compose.foundation.layout.Box(Modifier.alpha(0.4f)) { ControlIconButton(Icons.Rounded.Mic, false, tokens.primaryAccent, {}, contentDescription = "Mute (preview)") }
-                    androidx.compose.foundation.layout.Box(Modifier.alpha(0.4f)) { ControlIconButton(Icons.Rounded.Videocam, false, tokens.primaryAccent, {}, contentDescription = "Camera (preview)") }
-                    androidx.compose.foundation.layout.Box(Modifier.alpha(0.4f)) { ControlIconButton(Icons.Rounded.VolumeUp, true, tokens.primaryAccent, {}, contentDescription = "Speaker (preview)") }
-                    ControlIconButton(Icons.Rounded.CallEnd, true, tokens.declineColor, onLeaveMeeting, contentDescription = "Leave meeting")
-                }
-            }
-        }
-    }
-}
-
 /**
- * Participant Invitation Screen directly from Reference Image 1 (B: "Invite People")
+ * How a group call looks in each design. Chaty has no group calling yet, so only the design preview
+ * shows this, and it says so there. The person speaking is outlined, never marked by hue alone.
  */
 @Composable
-fun BundleParticipantInviteSheet(
-    bundleId: CallBundleId,
-    contacts: List<CallContactOption>,
-    invitedContactIds: Set<String>,
-    onToggleInvite: (String) -> Unit,
-    onClose: () -> Unit,
+internal fun BundleGroupMeetingView(
+    bundleId: CallBundleId, title: String, durationSeconds: Int,
+    participants: List<GroupMeetingParticipant>, controls: List<CallControlItem>, onLeave: () -> Unit,
 ) {
-// Previous implementation retained:     val tokens = remember(bundleId) { CallBundleRegistry.getTokens(bundleId) }
-    // CALL-R1-47: merge user theme colors over bundle geometry (parity with incoming/ongoing views);
-    // raw registry tokens carried hard-coded secondaryText (#94A3B8) that fails dark-theme contrast.
-    val colors = com.example.chat.ui.theme.LocalAppColors.current
-    val tokens = remember(bundleId, colors) { com.example.chat.ui.calls.themedCallBundleTokens(bundleId, colors) }
-    var searchQuery by remember { mutableStateOf("") }
-
-    val filteredContacts = remember(searchQuery, contacts) {
-        if (searchQuery.isBlank()) contacts
-        else contacts.filter { it.displayName.contains(searchQuery, ignoreCase = true) }
+    val lead = participants.firstOrNull { it.isSpeaking } ?: participants.firstOrNull() ?: return
+    val person = CallPerson(lead.displayName, lead.initials)
+    val palette = rememberCallPalette(bundleId, person)
+    val body: @Composable () -> Unit = {
+        CallPanes(
+            side = 16.dp, topInset = 20.dp,
+            identity = { roomy ->
+                Text(title, Modifier.semantics { heading() }, color = palette.ink, fontSize = 22.sp, fontWeight = FontWeight.W700)
+                Text("${participants.size} people · ${formatCallDuration(durationSeconds)}", color = palette.inkSoft, fontSize = 15.sp)
+                Spacer(Modifier.height(16.dp))
+                ParticipantTiles(bundleId, participants, palette, if (roomy) Modifier.weight(1f) else Modifier.height(320.dp))
+                Spacer(Modifier.height(12.dp))
+            },
+            actions = { BundleControls(bundleId, ActiveCall(palette, controls, onLeave, video = true)) },
+        )
     }
+    if (bundleId == CallBundleId.LIQUID_GLASS) LiquidGlassScene(Modifier.fillMaxSize(), backdrop = { CallBackdrop(palette, person, callBackdropStyle(bundleId)) }) { body() }
+    else Box(Modifier.fillMaxSize()) { CallBackdrop(palette, person, callBackdropStyle(bundleId)); body() }
+}
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.surfaceBackground),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-        ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = "Back", color = Color.White)
-                }
-                Text(
-                    text = "Invite People",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
-
-            // Search Bar
-            TextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search", color = tokens.secondaryText) },
-                leadingIcon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.search, semanticLabel = null, color = tokens.secondaryText) },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = tokens.cardBackground,
-                    unfocusedContainerColor = tokens.cardBackground,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = tokens.primaryAccent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-            )
-
-            // Contact List with "Ring" Action Buttons
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(filteredContacts, key = { it.id }) { contact ->
-                    val isRinging = invitedContactIds.contains(contact.id)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tokens.cardBackground.copy(alpha = 0.5f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+@Composable
+private fun ParticipantTiles(bundle: CallBundleId, people: List<GroupMeetingParticipant>, palette: CallPalette, modifier: Modifier) {
+    val radius = when (bundle) {
+        CallBundleId.MONO_CHEVRON_DARK -> 4.dp
+        CallBundleId.NEXTCLOUD_TALK, CallBundleId.GOOGLE_PHONE_CLASSIC -> 14.dp
+        else -> 26.dp
+    }
+    val shape = RoundedCornerShape(radius)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        people.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { p ->
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().clip(shape).background(palette.panel)
+                            .then(if (p.isSpeaking) Modifier.border(3.dp, palette.ink, shape) else Modifier)
+                            .semantics(mergeDescendants = true) { stateDescription = if (p.isSpeaking) "Speaking" else if (p.isMuted) "Muted" else "Listening" },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(tokens.primaryAccent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(com.example.chat.ui.calls.callInitials(contact.displayName), color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(contact.displayName, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            // CALL-R1-55: raw opaque ids are not handles; CallContactOption has no
-                            // username field yet, so the line is dropped instead of faked.
-                            // Text("@${contact.id.take(8)}", color = tokens.secondaryText, fontSize = 12.sp)
-                        }
-
-                        Button(
-                            onClick = { onToggleInvite(contact.id) },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics { contentDescription = if (isRinging) "Cancel ringing ${contact.displayName}" else "Ring ${contact.displayName}" },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isRinging) tokens.declineColor else tokens.primaryAccent
-                            ),
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        ) {
-                            Text(if (isRinging) "Cancel" else "Ring", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        CallPortrait(CallPerson(p.displayName, p.initials), 72.dp, palette,
+                            shape = if (bundle == CallBundleId.GOOGLE_PHONE_LATEST) CookieShape else CircleShape)
+                        Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.displayName, Modifier.weight(1f, fill = false), color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.W600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (p.isMuted) { Spacer(Modifier.width(6.dp)); ChatyIcon(ChatyIconId.microphoneOff, Modifier.size(16.dp), size = 16.dp, color = palette.ink) }
                         }
                     }
                 }
+                if (row.size == 1 && people.size > 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
-

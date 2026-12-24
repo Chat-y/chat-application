@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 draws its own launch screen first; same colour and mark as the window behind it. -->
+    <style name="Theme.Chaty.Launch" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/chaty_launch_window</item>
+        <item name="android:statusBarColor">@color/chaty_launch_background</item>
+        <item name="android:navigationBarColor">@color/chaty_launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/chaty_launch_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/chaty_launch_mark</item>
+    </style>
+</resources>

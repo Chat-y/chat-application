@@ -1,5 +1,6 @@
 package com.example.chat.ui.chats.detail
 
+import com.example.chat.ui.kit.specOrSnap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -69,7 +70,7 @@ internal fun MediaDownloadTile(
         is S.Failed -> scheme.error
         else -> scheme.primary
     }
-    val tick by animateFloatAsState(if (state == S.Done) 1f else 0f, animationSpec = if (reduceMotion) tween(0) else tween(220), label = "tick")
+    val tick by animateFloatAsState(if (state == S.Done) 1f else 0f, animationSpec = com.example.chat.ui.kit.ChatySprings.reaction.specOrSnap(reduceMotion), label = "tick")
     val kindWord = if (video) "Video" else "Photo"
     val label = when (state) {
         is S.Idle -> state.totalBytes?.let { "$kindWord  ${MediaDownloadFormat.size(it)}" } ?: "Tap to download"

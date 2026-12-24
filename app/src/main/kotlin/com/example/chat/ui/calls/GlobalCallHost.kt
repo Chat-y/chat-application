@@ -57,8 +57,6 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         }
     }
     var revision by remember { mutableIntStateOf(0) }
-// Previous implementation retained:     DisposableEffect(service, presentation) {
-// Previous implementation retained:         val l: () -> Unit = { revision++ }
     DisposableEffect(service, presentation, prefsStore) {
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         var attached = true
@@ -114,7 +112,6 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
     val hostView = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(service, hostView) {
         val waiting: () -> Unit = {
-// Previous implementation retained: hostView.post { if (hostView.isAttachedToWindow) com.example.chat.ui.kit.ChatyHapticsPort.error(hostView) }
             val activeCallId = service.currentSession?.callId
             val waitingOwner = ServiceLocator.apiBackend.authSnapshot()
             val name = service.lastWaitingCallerName ?: "Unknown caller"
@@ -134,6 +131,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         onDispose { service.removeCallWaitingListener(waiting) }
     }
     @Suppress("UNUSED_EXPRESSION") revision
+    CallGoodbye(service, presentation, locked = feedbackLocked, revision = revision)
     val notificationPreviewOwner = remember(service.currentSession?.callId) { IncomingPreviewOwner() }
     DisposableEffect(notificationPreviewOwner) { onDispose { notificationPreviewOwner.close() } }
     // "Answer" tapped on the incoming-call notification: accept as soon as the offer is here
@@ -170,7 +168,6 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
                     id = "call_${cs.callId}",
                     type = if (cs.state == CallSessionState.incoming) com.example.chat.ui.island.IslandPayloadType.incomingCall
                     else com.example.chat.ui.island.IslandPayloadType.ongoingCall,
-                    // Previous implementation retained: title = cs.remoteDisplayName,
                     title = ServiceLocator.apiBackend.callDisplayNameFor(cs.remoteUserId)
                         ?: com.example.chat.data.services.CallContactName.meaningful(cs.remoteDisplayName) ?: "Unknown caller",
                     message = if (cs.isVideo) "Video Call" else "Voice Call",
@@ -197,7 +194,6 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             islandCtrl.removePayloadsWhere { it.id.startsWith("call_") }
         }
     }
-// Previous implementation retained: val session = service.currentSession ?: return
     val liveSession = service.currentSession ?: return
     val session = liveSession.copy(remoteDisplayName =
         ServiceLocator.apiBackend.callDisplayNameFor(liveSession.remoteUserId)
@@ -244,6 +240,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         com.example.chat.ui.calls.bundles.resolveCallBundlePresentation(prefs.callExperienceBundleId, session.state)
     }
     val activeBundle = bundlePresentation.bundleId
+    val photoUrl = callPhotoUrl(session.remoteUserId)
 
     val incomingGate = remember(session.callId) { IncomingCallActionGate() }
     var incomingActionPending by remember(session.callId) { mutableStateOf(false) }
@@ -270,6 +267,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             actionPending = incomingActionPending,
             banner = incomingBanner,
             localPreviewOwner = incomingPreviewOwner,
+            photoUrl = photoUrl,
             onExpand = { incomingBanner = false },
             onMinimize = { incomingPreviewOwner.close(); incomingBanner = true },
             onAccept = { incomingAction {
@@ -301,15 +299,10 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
     }
     var toolsOpen by remember(session.callId) { mutableStateOf(false) }
     if (toolsOpen && !terminalNotice) {
-        CallToolsDialog(session.isLocallyHeld, service.canHoldLocally, service.canNotifyHold,
-// Previous implementation retained: onHold = { service.toggleLocalHold() },
-            onHold = {
-                if (!service.toggleLocalHold()) android.widget.Toast.makeText(hostContext,
-                    "Hold could not be changed. Your call stays in its current state.", android.widget.Toast.LENGTH_SHORT).show()
-            },
+        CallToolsDialog(
             onReaction = { emoji ->
                 if (service.sendLocalCallReaction(emoji)) toolsOpen = false
-                else android.widget.Toast.makeText(hostContext, "Wait a moment before another reaction, or reconnect the call.", android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(hostContext, "Wait a moment, then try again.", android.widget.Toast.LENGTH_SHORT).show()
             }, onDismiss = { toolsOpen = false })
     }
     if (presentation.isFullScreen || terminalNotice) {
@@ -319,10 +312,9 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             hasLocalMedia = service.hasLocalMedia,
             microphoneCapture = service.activeMedia as? com.example.chat.data.services.CallMicrophoneCaptureProvider,
             videoSurfaces = surfaces,
-// Previous implementation retained:             setupError = null,
             setupError = when (session.healthIssue) {
-                com.example.chat.data.services.CallHealthIssue.setupTimedOut -> "Call media setup timed out. Please try again."
-                com.example.chat.data.services.CallHealthIssue.microphoneUnavailable -> "The microphone could not start or stopped working. End the call and check microphone access."
+                com.example.chat.data.services.CallHealthIssue.setupTimedOut -> "The call took too long to connect. Try again."
+                com.example.chat.data.services.CallHealthIssue.microphoneUnavailable -> "The microphone stopped working. End the call and check microphone access."
                 null -> null
             },
             template = bundlePresentation.template,
@@ -334,15 +326,20 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
                 else presentation.minimizeToPipOrIsland()
             },
             onCallTools = if (session.state == CallSessionState.connected) ({ toolsOpen = true }) else null,
+            onToggleHold = if (service.canHoldLocally) ({
+                if (!service.toggleLocalHold()) android.widget.Toast.makeText(hostContext,
+                    "Hold could not be changed. The call is as it was.", android.widget.Toast.LENGTH_SHORT).show()
+            }) else null,
+            // Sending the notice does not prove that it arrived, so the words stop at what is known.
             callToolsStatus = when {
-                // Previous implementation retained: session.isLocallyHeld -> if (service.canNotifyHold) "On hold" else "On hold locally - peer not notified"
-                session.isLocallyHeld -> if (service.localHoldNoticeAttempted) "On hold locally - notice attempted" else "On hold locally - peer notice not confirmed"
-                session.isRemotelyHeld -> "Other person put the call on hold"
-                else -> null
+                !session.isLocallyHeld -> null
+                service.localHoldNoticeAttempted -> "Your microphone, camera and sound are paused."
+                else -> "Your microphone, camera and sound are paused. They may not know you put the call on hold."
             },
-            reactionText = service.callReaction?.let { r -> "${r.emoji} " + if (r.fromPeer) "From ${session.remoteDisplayName}" else if (r.deliveredToPeer) "Sent" else "Only on this device" },
+            photoUrl = photoUrl,
+            reactionText = service.callReaction?.let { r -> "${r.emoji} " + if (r.fromPeer) session.remoteDisplayName else if (r.deliveredToPeer) "Sent" else "Only you can see this" },
             onRequestVideo = if (service.canRequestVideoUpgrade) ({ service.requestVideoUpgrade(); Unit }) else null,
-            videoUpgradeStatus = service.videoUpgradeNotice ?: "Video upgrade pending verified server and peer support",
+            videoUpgradeStatus = service.videoUpgradeNotice,
             onReturnToAudio = if (session.isVideo && service.videoUpgradePhase == com.example.chat.data.services.VideoUpgradeState.Phase.VIDEO) ({ service.returnToAudio() }) else null,
             onEndCall = { service.endCall() },
             onToggleMute = { service.toggleMute() },
@@ -378,4 +375,62 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         )
         }
     }
+}
+
+/** The caller's photo from the directory already on this phone. Honours the setting that hides photos in chats. */
+private fun callPhotoUrl(userId: String): String? {
+    if (ServiceLocator.preferencesController.conversation.hideProfilePicture) return null
+    return ServiceLocator.apiBackend.users.firstOrNull { it.id == userId }?.avatarUrl?.takeIf { it.isNotBlank() }
+}
+
+private class FinishedCall(val session: com.example.chat.data.services.ChatyCallSession, val seconds: Int, val owner: Any)
+
+/**
+ * Keeps a finished call on screen for a moment, so it closes with its result and length instead of
+ * vanishing. Presentation only: the service has already ended the call and forgotten it, nothing
+ * here can act on it, and a new call or the app lock replaces it at once.
+ */
+@Composable
+private fun CallGoodbye(
+    service: com.example.chat.data.services.CallSignalingService, presentation: CallPresentationController, locked: Boolean,
+    // Read so that every published call change is seen here, including the moment the session is cleared.
+    @Suppress("UNUSED_PARAMETER") revision: Int,
+) {
+    val memory = remember { arrayOfNulls<FinishedCall>(1) }
+    var ending by remember { mutableStateOf<FinishedCall?>(null) }
+    val live = service.currentSession
+    val owner = ServiceLocator.apiBackend.authSnapshot()
+    androidx.compose.runtime.SideEffect {
+        val last = memory[0]
+        when {
+            live != null && live.isActive -> {
+                memory[0] = if (presentation.isFullScreen) FinishedCall(live, service.callDurationSeconds, owner) else null
+                ending = null
+            }
+            live != null && !live.state.isTerminal -> { memory[0] = null; ending = null }
+            // Busy and failed calls keep their own, longer notice.
+            live != null && (live.state == CallSessionState.busy || live.state == CallSessionState.failed) -> memory[0] = null
+            last != null -> {
+                memory[0] = null
+                val state = live?.takeIf { it.callId == last.session.callId }?.state ?: CallSessionState.ended
+                if (last.owner === owner) ending = FinishedCall(last.session.copy(state = state), last.seconds, owner)
+            }
+        }
+    }
+    val shown = ending ?: return
+    if (locked || shown.owner !== owner) return
+    val name = ServiceLocator.apiBackend.callDisplayNameFor(shown.session.remoteUserId)
+        ?: com.example.chat.data.services.CallContactName.meaningful(shown.session.remoteDisplayName) ?: "Contact"
+    val done = { ending = null }
+    OngoingCallScreen(
+        session = shown.session.copy(remoteDisplayName = name, isSharingScreen = false),
+        callDurationSeconds = shown.seconds, hasLocalMedia = false, videoSurfaces = null, setupError = null,
+        template = CallScreenTemplate.chatyClassic,
+        bundleId = com.example.chat.ui.calls.bundles.CallBundleId.fromId(ServiceLocator.callPresentationPrefs.value.callExperienceBundleId),
+        pictureInPictureEnabled = false, observeNativePip = false, photoUrl = callPhotoUrl(shown.session.remoteUserId),
+        onBack = done, onSessionGone = done, onEndCall = {}, onToggleMute = {}, onToggleCamera = {}, onSwitchCamera = {},
+        onToggleScreenShare = {}, onToggleAudioRoute = {}, onEnterNativePip = {},
+        // Same number of controls as a moment ago, so the fading grid keeps its shape. None can be pressed.
+        onToggleHold = if (shown.session.connectedAt != null) ({}) else null, onCallTools = if (shown.session.connectedAt != null) ({}) else null,
+    )
 }

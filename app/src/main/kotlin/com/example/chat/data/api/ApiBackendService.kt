@@ -1219,7 +1219,10 @@ class ApiBackendService(
 
     /** Network regained after loss: reconnect the socket now instead of waiting out the backoff.
      *  No-op while connected, connecting or signed out. */
+    fun disconnectForOfflineMode() = realtime.disconnect()
+
     fun onNetworkRegained() {
+        if (OfflineMode.on) return
         realtime.reconnectNow()
         chatScope.launch { flushOutbox() } // send what was typed while offline
         try { retryFcmTokenHook?.invoke() } catch (_: Exception) {}
@@ -2357,11 +2360,13 @@ class ApiBackendService(
 
     /** Dart editMessage: local update first (preview if latest), then PUT. */
     suspend fun editMessage(chatId: String, messageId: String, newText: String) {
+        var replyId: String? = null
         synchronized(chatLock) {
             val list = _messages[chatId]
             if (list != null) {
                 val idx = list.indexOfFirst { it.id == messageId }
                 if (idx != -1) {
+                    replyId = list[idx].replyToMessageId
                     list[idx] = list[idx].copy(text = newText, editedAt = Instant.now())
                     if (idx == list.size - 1) {
                         val convIdx = _conversations.indexOfFirst { it.id == chatId }
@@ -2375,7 +2380,9 @@ class ApiBackendService(
         schedulePersistRoomMessages(chatId)
         schedulePersistConversations()
         notifyChatListeners()
-        withContext(Dispatchers.IO) { chat.editMessage(chatId, messageId, newText) }
+        withContext(Dispatchers.IO) {
+            chat.editMessage(chatId, messageId, com.example.chat.core.messages.ReplyLinkCodec.encode(newText, replyId))
+        }
     }
 
     /** Dart deleteMessage: local removal + preview recompute, then DELETE. */
@@ -2573,7 +2580,11 @@ class ApiBackendService(
         expectedScope: ApiAccountScope? = null,
         /** Exact local identity for action callers that need a durable-queue receipt. */
         onDurablyQueued: ((String) -> Unit)? = null,
+        /** The message this text answers. Travels as an id inside the text; see ReplyLinkCodec. */
+        replyTo: ChatMessage? = null,
+        replyToSenderName: String? = null,
     ): ChatMessage? {
+        require(replyTo == null || (attachment == null && type == MessageType.text)) { "Only text can carry a reply." }
         val expected = expectedScope ?: authSnapshot()
         check(authSnapshot() === expected && !expected.userId.isNullOrBlank() && !expected.token.isNullOrBlank()) { "Account changed or signed out." }
         if (com.example.chat.ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING && !DemoMode.isDemoUser(expected.userId)) {
@@ -2610,6 +2621,9 @@ class ApiBackendService(
                 text = text,
                 attachment = attachment,
                 metadata = extraMetadata?.toMap().orEmpty(),
+                replyToMessageId = replyTo?.id,
+                replyToPreviewText = replyTo?.text,
+                replyToSenderName = replyToSenderName,
                 createdAt = Instant.now(),
                 deliveryState = DeliveryState.queued,
             )
@@ -2649,7 +2663,7 @@ class ApiBackendService(
             o.put("duration", attachment.durationSeconds)
             extraMetadata?.forEach { (k, v) -> o.put(k, v ?: org.json.JSONObject.NULL) }
             o.toString()
-        } else text
+        } else com.example.chat.core.messages.ReplyLinkCodec.encode(text, replyTo?.id)
         val tempId = "temp_" + java.util.UUID.randomUUID().toString()
         val tempMsg = ChatMessage(
             id = tempId,
@@ -2660,6 +2674,9 @@ class ApiBackendService(
             attachment = attachment,
             // Keep protection/forward hints on the optimistic row too. Metadata is not authority.
             metadata = extraMetadata?.toMap().orEmpty(),
+            replyToMessageId = replyTo?.id,
+            replyToPreviewText = replyTo?.text,
+            replyToSenderName = replyToSenderName,
             createdAt = Instant.now(),
             deliveryState = DeliveryState.sending, // clock until the server has it
         )
@@ -2827,6 +2844,7 @@ class ApiBackendService(
                     type = runCatching { MessageType.valueOf(o.optString("type", "text")) }.getOrDefault(MessageType.text),
                     text = o.optString("text"),
                     attachment = att,
+                    replyToMessageId = com.example.chat.core.messages.ReplyLinkCodec.decode(o.optString("content")).replyToMessageId,
                     // Prior: sticker-only restore. Now also restores the allowlisted envelope metadata
                     // (view_once, forwarded, album, p2p) through the normal decoder, fail-closed for view_once.
                     metadata = runCatching {

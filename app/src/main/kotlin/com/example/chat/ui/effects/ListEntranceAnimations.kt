@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -52,54 +51,65 @@ fun Modifier.listEntrance(style: String, key: Any): Modifier {
         progress.animateTo(1f, tween(durationMillis = 420))
         arrived.value = true
     }
-    val p = if (arrived.value) 1f else progress.value
+    // Read only inside each layer block: an arriving row moves without recomposing its content.
+    fun settledProgress(): Float = if (arrived.value) 1f else progress.value
     return when (style) {
-        "Fade" -> this.alpha(p)
+        "Fade" -> this.graphicsLayer { alpha = settledProgress() }
         "Grow" -> this.graphicsLayer {
+            val p = settledProgress()
             val s = 0.5f + 0.5f * p
             scaleX = s; scaleY = s; alpha = p
         }
         "Cards" -> this.graphicsLayer {
+            val p = settledProgress()
             translationX = (1f - p) * 260f
             rotationZ = (1f - p) * 6f
             alpha = p
         }
         "Curl" -> this.graphicsLayer {
+            val p = settledProgress()
             transformOrigin = TransformOrigin(0.5f, 0f)
             rotationX = -90f * (1f - p)
             alpha = p
         }
         "Wave" -> this.graphicsLayer {
+            val p = settledProgress()
             translationY = (1f - p) * 120f
             rotationZ = (1f - p) * 4f
             alpha = p
         }
         "Flip" -> this.graphicsLayer {
+            val p = settledProgress()
             transformOrigin = TransformOrigin(0.5f, 0.5f)
             cameraDistance = 16f
             rotationY = -90f * (1f - p)
             alpha = p
         }
         "Fly" -> this.graphicsLayer {
+            val p = settledProgress()
             translationX = -(1f - p) * size.width
             alpha = p
         }
         "Reverse Fly" -> this.graphicsLayer {
+            val p = settledProgress()
             translationX = (1f - p) * size.width
             alpha = p
         }
         "Helix" -> this.graphicsLayer {
+            val p = settledProgress()
             rotationZ = 360f * (1f - p)
             val s = 0.3f + 0.7f * p
             scaleX = s; scaleY = s
             alpha = p
         }
         "Fan" -> this.graphicsLayer {
+            val p = settledProgress()
             transformOrigin = TransformOrigin(0.5f, 1f)
             rotationZ = -45f * (1f - p)
             alpha = p
         }
         "Tilt" -> this.graphicsLayer {
+            val p = settledProgress()
             transformOrigin = TransformOrigin(0.5f, 0.5f)
             rotationX = 30f * (1f - p)
             val s = 0.7f + 0.3f * p
@@ -107,16 +117,19 @@ fun Modifier.listEntrance(style: String, key: Any): Modifier {
             alpha = p
         }
         "Zipper" -> this.graphicsLayer {
+            val p = settledProgress()
             translationY = (1f - p) * size.height
             alpha = p
         }
         "Twirl" -> this.graphicsLayer {
+            val p = settledProgress()
             rotationZ = 720f * (1f - p)
             val s = p
             scaleX = s; scaleY = s
             alpha = p
         }
         "Slide In" -> this.graphicsLayer {
+            val p = settledProgress()
             translationY = (1f - p) * size.height
             alpha = 0.3f + 0.7f * p
         }

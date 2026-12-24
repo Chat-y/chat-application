@@ -58,11 +58,17 @@ internal fun InfoAvatarHero(
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val wide = maxWidth.coerceAtMost(Metrics.identityExpandedMaxWidthDp.dp)
+        // The same outline this person has everywhere else in the app.
+        val restingCorner = with(density) {
+            val shape = com.example.chat.ui.theme.LocalChatyForm.current.avatarShape(collapsedSize)
+            (shape as? androidx.compose.foundation.shape.CornerBasedShape)?.topStart
+                ?.toPx(androidx.compose.ui.geometry.Size(collapsedSize.toPx(), collapsedSize.toPx()), density)?.toDp() ?: (collapsedSize / 2)
+        }
         val width by animateDpAsState(if (expanded) wide else collapsedSize,
             tween(if (reduced) 0 else ChatyMotionTokens.BASE_MS, easing = ChatyMotionTokens.enter), label = "infoAvatarWidth")
         val height by animateDpAsState(if (expanded) wide.coerceAtMost(Metrics.identityExpandedMaxHeightDp.dp) else collapsedSize,
             tween(if (reduced) 0 else ChatyMotionTokens.BASE_MS, easing = ChatyMotionTokens.enter), label = "infoAvatarHeight")
-        val corner by animateDpAsState(if (expanded) 0.dp else collapsedSize / 2,
+        val corner by animateDpAsState(if (expanded) 0.dp else restingCorner,
             tween(if (reduced) 0 else ChatyMotionTokens.BASE_MS, easing = ChatyMotionTokens.enter), label = "infoAvatarCorner")
         // Decode for the largest displayed state, not every intermediate animation frame.
         val target = with(density) { wide.roundToPx().coerceAtLeast(1) }

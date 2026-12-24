@@ -25,8 +25,8 @@ class CallBundlePresentationPolicyTest {
         assertEquals(CallBundleId.CHATY_DEFAULT, old.bundleId)
         assertEquals(CallBundleId.APPLE_IOS, fresh.bundleId)
         assertNotEquals(old.template, fresh.template)
-        assertEquals("Apple iOS Call Experience", old.bundleId.displayName)
-        assertEquals("Chaty Default", fresh.bundleId.displayName)
+        assertEquals("Immersive", old.bundleId.displayName)
+        assertEquals("Chaty default", fresh.bundleId.displayName)
         assertEquals("Default", fresh.bundleId.badge)
     }
     @Test fun outgoingStatesNeverOfferAnswerOrPrematureTimer() {
@@ -43,5 +43,12 @@ class CallBundlePresentationPolicyTest {
             assertFalse(spec.incoming)
             assertFalse(spec.showConnectedDuration)
         }
+    }
+    @Test fun tenDesignsAreOfferedAndEveryEarlierSavedIdStillResolves() {
+        assertEquals(10, CallBundleId.all.size)
+        assertEquals(CallBundleId.entries.toSet(), CallBundleId.all.toSet())
+        assertEquals(10, CallBundleId.all.map { it.displayName }.toSet().size)
+        for (id in listOf("chaty_default", "apple_ios", "samsung_one_ui", "google_phone_latest", "google_phone_classic", "vivo_iqoo",
+            "azure_ring_vertical", "mono_chevron_dark", "nextcloud_talk", "liquid_glass")) assertEquals(id, CallBundleId.fromId(id).id)
     }
 }

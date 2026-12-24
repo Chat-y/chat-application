@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,7 +72,11 @@ fun GbCustomSwitch(
     val view = androidx.compose.ui.platform.LocalView.current
     val active = activeColor ?: Color(config.accentColor)
     val track by animateColorAsState(if (value) active else colors.foregroundSecondary.copy(alpha = 0.22f), tween(200), label = "gbTrack")
-    val thumbOffset by animateDpAsState(if (value) 22.dp else 0.dp, tween(200), label = "gbThumb")
+    val reduceMotion = rememberChatyReduceMotion()
+    val travel = androidx.compose.animation.core.animateFloatAsState(
+        if (value) 1f else 0f, ChatySprings.toggle.specOrSnap(reduceMotion), label = "gbThumb")
+    val thumbColor = if (value) colors.onPrimary else colors.foregroundSecondary
+    val thumbShadow = colors.shadow
     Box(
         Modifier.size(width = 52.dp, height = 30.dp)
             .clip(RoundedCornerShape(15.dp))
@@ -81,15 +85,33 @@ fun GbCustomSwitch(
             .then(if (interactive) Modifier.clickable { ChatyHapticsPort.selection(view); onChanged(!value) } else Modifier)
             .padding(3.dp),
     ) {
+        // The thumb stretches toward its destination and settles round. Drawing and the glyph's
+        // placement read the spring; the 52 x 30 dp control is never re-measured.
+        Box(Modifier.matchParentSize().drawBehind {
+            val diameter = 22.dp.toPx()
+            val f = travel.value.coerceIn(0f, 1f)
+            val run = size.width - diameter
+            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+            val span = LiquidIndicatorPolicy.span(
+                LiquidSpan(if (rtl) run else 0f, if (rtl) run + diameter else diameter),
+                LiquidSpan(if (rtl) 0f else run, if (rtl) diameter else run + diameter), f)
+            // A quarter of the full stretch reads as elastic without smearing across the track.
+            val centre = (span.left + span.right) / 2f
+            val width = diameter + (span.width - diameter) * 0.25f
+            val left = (centre - width / 2f).coerceIn(0f, size.width - width)
+            val top = (size.height - diameter) / 2f
+            val radius = androidx.compose.ui.geometry.CornerRadius(diameter / 2f)
+            drawRoundRect(thumbShadow, androidx.compose.ui.geometry.Offset(left, top + 1.dp.toPx()),
+                androidx.compose.ui.geometry.Size(width, diameter), radius)
+            drawRoundRect(thumbColor, androidx.compose.ui.geometry.Offset(left, top),
+                androidx.compose.ui.geometry.Size(width, diameter), radius)
+        })
         Box(
-            Modifier.offset(x = thumbOffset)
-                .size(22.dp)
-                .shadow(4.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                .background(if (value) colors.onPrimary else colors.foregroundSecondary, CircleShape),
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((22.dp.toPx() * travel.value.coerceIn(0f, 1f)).toInt(), 0) }
+                .size(22.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (value) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = null, color = active, modifier = Modifier.size(14.dp))
-            else Box(Modifier.size(width = 8.dp, height = 2.dp).background(colors.surface, RoundedCornerShape(1.dp)))
         }
     }
 }
@@ -122,7 +144,7 @@ fun GbSettingRow(
     val view = androidx.compose.ui.platform.LocalView.current
     val accent = Color(config.accentColor)
     val effIcon = iconColor ?: accent
-    val effBg = iconBgColor ?: effIcon.copy(alpha = 0.12f)
+    val effBg = iconBgColor ?: effIcon.copy(alpha = 0.15f)
     var effColor: Long? = colorValue
     if (effColor == null && colorHex != null) {
         effColor = when (colorHex) {
@@ -153,7 +175,7 @@ fun GbSettingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(38.dp).background(effBg, CircleShape).border(1.2.dp, effIcon.copy(alpha = 0.25f), CircleShape),
+            Modifier.size(42.dp).background(effBg, com.example.chat.ui.theme.LocalChatyForm.current.wellShape(42.dp)),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -164,11 +186,11 @@ fun GbSettingRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color(config.primaryTextColor), fontSize = 14.5.sp, fontWeight = FontWeight.W600, letterSpacing = (-0.1).sp)
+            Text(title, color = Color(config.primaryTextColor), fontSize = 16.sp, fontWeight = FontWeight.W600, letterSpacing = (-0.1).sp)
             if (!subtitle.isNullOrEmpty()) {
                 Spacer(Modifier.height(3.dp))
                 // Previous subtitle used unlimited lines; default remains unlimited.
-                Text(subtitle, color = Color(config.secondaryTextColor), fontSize = 12.sp, lineHeight = 15.sp,
+                Text(subtitle, color = Color(config.secondaryTextColor), fontSize = 13.sp, lineHeight = 17.sp,
                     maxLines = subtitleMaxLines.coerceAtLeast(1), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
@@ -239,18 +261,7 @@ fun GbSliderTile(
 
 @Composable
 fun GbSectionDivider(label: String, accent: Color? = null) {
-    val eff = accent ?: Color(LocalThemeConfig.current.accentColor)
-    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(eff.copy(alpha = 0f), eff.copy(alpha = 0.4f)))))
-        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(5.dp).background(eff, CircleShape))
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = eff, fontSize = 12.5.sp, fontWeight = FontWeight.W700, letterSpacing = 0.4.sp)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(5.dp).background(eff, CircleShape))
-        }
-        Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(eff.copy(alpha = 0.4f), eff.copy(alpha = 0f)))))
-    }
+    ConnectedGroupHeading(label, color = accent ?: Color(LocalThemeConfig.current.accentColor))
 }
 
 @Composable
@@ -262,7 +273,7 @@ fun GbCardContainer(
     content: @Composable () -> Unit,
 ) {
     GbCardContainer(
-        containerColor = LocalAppColors.current.surface,
+        containerColor = chatyTileColor(),
         modifier = modifier, padding = padding, margin = margin, headerText = headerText, content = content,
     )
 }
@@ -277,28 +288,14 @@ fun GbCardContainer(
     headerText: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val config = LocalThemeConfig.current
-    val colors = LocalAppColors.current
-    val shape = RoundedCornerShape(config.cornerRadius.toFloat().dp)
-    val card: @Composable () -> Unit = {
-        Column(
-            modifier.fillMaxWidth().padding(margin)
-                .shadow(8.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                .clip(shape)
-                .background(containerColor, shape)
-                .border(0.9.dp, colors.borderSubtle, shape)
-                .padding(padding),
-        ) { content() }
+    // Rows become connected tiles. A card with its own side padding is free-form and stays one surface.
+    val rows = padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) == 0.dp
+    val shape = com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true)
+    Column {
+        if (!headerText.isNullOrEmpty()) ConnectedGroupHeading(headerText)
+        if (rows) ConnectedGroup(modifier.padding(margin), containerColor, content)
+        else Column(modifier.fillMaxWidth().padding(margin).clip(shape).background(containerColor).padding(padding)) { content() }
     }
-    if (!headerText.isNullOrEmpty()) {
-        Column {
-            Text(
-                headerText, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp).semantics { heading() },
-                color = Color(config.accentColor), fontSize = 13.sp, fontWeight = FontWeight.W700, letterSpacing = 0.4.sp,
-            )
-            card()
-        }
-    } else card()
 }
 
 @Composable

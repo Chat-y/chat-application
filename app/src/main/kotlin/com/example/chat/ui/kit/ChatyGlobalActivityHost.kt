@@ -94,7 +94,7 @@ private fun ActivitySlot(activity: ChatyActivity?, ignorePointer: Boolean, verti
         targetState = activity?.key,
         transitionSpec = {
             (fadeIn(tween(ms, easing = ChatyMotion.enter)) +
-                slideInVertically(tween(ms, easing = ChatyMotion.enter)) { (it * fraction).roundToInt() }) togetherWith
+                slideInVertically(ChatySprings.arrive.specOrSnap(ms == 0)) { (it * fraction).roundToInt() }) togetherWith
                 (fadeOut(tween(ms, easing = ChatyMotion.exit)) +
                     slideOutVertically(tween(ms, easing = ChatyMotion.exit)) { (it * fraction).roundToInt() }) using
                 SizeTransform(clip = false)

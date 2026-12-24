@@ -25,7 +25,7 @@ class InactiveAccountPushBridge(context: Context, private val api: ApiBackendSer
     private val local = this.context.getSharedPreferences("chaty_api_backend", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS)
         .connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        .addInterceptor(OfflineMode.gate).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     private fun current(t: InactiveAccountCatchUp.Target): Boolean = !DemoMode.active &&
         api.currentAccountKey() != t.key && api.multiAccount.accountByKey(t.key)?.sessionExpired == false &&
         api.multiAccount.credentialsFor(t.key)?.accessToken == t.token

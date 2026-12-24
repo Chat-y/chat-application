@@ -345,25 +345,26 @@ fun BackupAndRestoreScreen(
     }
 
     SettingsPage(title = "Backup and restore", onBack = onBack) {
-        com.example.chat.ui.kit.GbSettingRow(
-            title = context.getString(com.example.chat.R.string.conv_proposal_backup_include_appearance),
-            subtitle = context.getString(com.example.chat.R.string.conv_proposal_backup_include_appearance_scope),
-            switchValue = includeAppearanceSettings,onSwitchChanged = { if (!portableBusy && !isBackingUp) includeAppearanceSettings = it })
-        Text(context.getString(com.example.chat.R.string.conv_proposal_backup_conversation_disclosure))
+        SettingsSection(title = null) {
+            com.example.chat.ui.kit.GbSettingRow(
+                title = "Include chat appearance", subtitle = "Bubble, colour and message box choices",
+                switchValue = includeAppearanceSettings, onSwitchChanged = { if (!portableBusy && !isBackingUp) includeAppearanceSettings = it },
+                iconContent = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.palette, size = 20.dp, color = colors.primary) },
+            )
+        }
 
-        // SECTION: Chaty Data
-        SettingsSection(title = "Chaty Data") {
+        SettingsSection(title = "On this phone") {
             BackupRow(
                 icon = Icons.Rounded.CloudUpload,
-                title = "Backup Chaty settings",
-                subtitle = "Encrypted local backup of appearance and settings, plus a snapshot of your chat list. Media and account data are not included. Nothing is uploaded.",
+                title = "Back up settings",
+                subtitle = "Saves an encrypted copy here. Media and account details are not included, and nothing is uploaded.",
                 busy = isBackingUp,
                 onClick = { if (!isBackingUp) runBackup("Chaty database") },
             )
             BackupRow(
                 icon = Icons.Rounded.SettingsBackupRestore,
-                title = "Restore Chaty settings",
-                subtitle = "Restores appearance and settings from your newest encrypted backup. Readable only on this device while Chaty stays installed. Only appearance and settings are restored; chats and media are not changed.",
+                title = "Restore settings",
+                subtitle = "Uses your newest copy. It is lost if you uninstall Chaty. Chats and media do not change.",
                 busy = isRestoring,
                 onClick = { if (!isRestoring) runRestore("Chaty database") },
             )
@@ -371,18 +372,18 @@ fun BackupAndRestoreScreen(
 
 
         // SECTION: Portable backup
-        SettingsSection(title = "Portable backup (settings + downloaded media)") {
+        SettingsSection(title = "Backup file") {
             BackupRow(
                 icon = Icons.Rounded.CloudUpload,
-                title = "Create portable backup",
-                subtitle = "Encrypted with a passphrase you choose. Carries settings and downloaded media; it does not contain chat history. Works across devices and reinstalls.",
+                title = "Create a backup file",
+                subtitle = "Settings and downloaded media, protected by a passphrase you choose. Use it on a new phone. It does not contain your chats.",
                 busy = portableBusy,
                 onClick = { if (!portableBusy) showExportDialog = true },
             )
             BackupRow(
                 icon = Icons.Rounded.RestorePage,
-                title = "Restore portable backup",
-                subtitle = "Pick a backup file, enter its passphrase, review what will be restored and where, then confirm. Only restores into the same account.",
+                title = "Restore from a file",
+                subtitle = "You see what will be restored before anything changes. Works only with the same account.",
                 busy = portableBusy,
                 onClick = { if (!portableBusy) {
                     portableBusy = true
@@ -393,43 +394,19 @@ fun BackupAndRestoreScreen(
         }
 
         // SECTION: Media
-        SettingsSection(title = "Media") {
-            BackupRow(
-                icon = Icons.Rounded.PermMedia,
-                title = "Backup Media",
-                subtitle = "Not available here yet. Use Portable backup above to include downloaded media.",
-                busy = false,
-                enabled = false,
-                showChevron = false,
-                // BKP-R1-006: was onClick = { runBackup("Media archives") }, which ran the settings backup under a Media label.
-                onClick = {},
-            )
-            BackupRow(
-                icon = Icons.Rounded.RestorePage,
-                title = "Restore Media",
-                subtitle = "Not available here yet. Use Portable backup above to restore downloaded media.",
-                busy = false,
-                enabled = false,
-                showChevron = false,
-                // BKP-R1-006: was onClick = { runRestore("Media archives") }.
-                onClick = {},
-            )
-        }
-
-        // SECTION: Chaty Storage Cleanup
-        SettingsSection(title = "Storage Maintenance") {
+        SettingsSection(title = "Space") {
             BackupRow(
                 icon = Icons.Rounded.Storage,
-                title = "Storage Footprint",
-                subtitle = if (isCalculating) "Calculating…" else "Current Size: ${logic.formatMb(totalStorageBytes)} MB",
+                title = "Space used",
+                subtitle = if (isCalculating) "Calculating…" else "${logic.formatMb(totalStorageBytes)} MB. Tap to check again.",
                 busy = false,
                 showChevron = false,
                 onClick = { refreshStorage() },
             )
             BackupRow(
                 icon = Icons.Rounded.DeleteSweep,
-                title = "Clear",
-                subtitle = "Deletes temporary files and all but the newest old backup file in the folder below",
+                title = "Clear old backups",
+                subtitle = "Deletes temporary files and every old backup except the newest",
                 busy = false,
                 showChevron = false,
                 onClick = { runClear() },
@@ -437,25 +414,6 @@ fun BackupAndRestoreScreen(
         }
 
         // SECTION: Location
-        SettingsSection(title = "Location") {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    "• Old (unencrypted) backup files, if any: ${logic.backupPath}",
-                    color = colors.foregroundSecondary,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 17.sp,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "• Database location: ${logic.databasePath}",
-                    color = colors.foregroundSecondary,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 17.sp,
-                )
-            }
-        }
     }
 
     // Passphrase dialog for export (entry + confirmation + recovery warning).
@@ -597,21 +555,21 @@ private fun BackupRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(38.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
+            Modifier.size(42.dp).background(colors.primary.copy(alpha = 0.15f), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(42.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = colors.foreground, fontSize = 15.sp, fontWeight = FontWeight.W600)
+            Text(title, color = colors.foreground, fontSize = 16.sp, fontWeight = FontWeight.W600)
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, color = colors.foregroundSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(subtitle, color = colors.foregroundSecondary, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (busy) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         } else if (showChevron) {
-            Text("›", color = colors.foregroundSecondary, fontSize = 22.sp)
+            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, size = 18.dp, color = colors.foregroundSecondary)
         }
     }
 }

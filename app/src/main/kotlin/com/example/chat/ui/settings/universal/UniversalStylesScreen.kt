@@ -168,9 +168,9 @@ fun UniversalStylesScreen(
     }
 
   androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    SettingsPage(title = "Styles (Look and feel)", onBack = onBack) {
+    SettingsPage(title = "App icon, fonts and emoji", onBack = onBack) {
         // SECTION 1: LAUNCHER ICONS
-        SettingsSection(title = "LAUNCHER ICONS") {
+        SettingsSection(title = "App icon") {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 val widthDp = LocalConfiguration.current.screenWidthDp
                 val columns = UniversalStylesCatalog.launcherGridColumns(widthDp)
@@ -226,7 +226,7 @@ fun UniversalStylesScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
                                     color = if (isSelected) colors.foreground else colors.foregroundSecondary,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.W800 else FontWeight.W500,
                                 )
                                 Spacer(Modifier.height(2.dp))
@@ -246,7 +246,7 @@ fun UniversalStylesScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        if (showAllLauncherIcons) "• Less •" else "• More •",
+                        if (showAllLauncherIcons) "Show fewer" else "Show all",
                         color = accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.W600,
@@ -259,32 +259,32 @@ fun UniversalStylesScreen(
         SettingsSection(title = null) {
             StylesNavRow(
                 icon = Icons.Rounded.EmojiEmotions,
-                title = "Emoji variant",
-                subtitle = "Selected: ${ChatyEmojiPack.normalize(prefs.emojiStyle)}\nChoose the emoji artwork used in chats",
+                title = "Emoji style",
+                subtitle = ChatyEmojiPack.normalize(prefs.emojiStyle),
                 onClick = { sheet = 3 },
             )
             StylesNavRow(
                 icon = Icons.Rounded.NotificationsActive,
-                title = "Change Notification Icon",
-                subtitle = "Selected: ${prefs.notificationIcon}\nThis is the icon that will appear in your status bar",
+                title = "Notification icon",
+                subtitle = "${prefs.notificationIcon}, shown in your status bar",
                 onClick = { sheet = 1 },
             )
             StylesNavRow(
                 icon = Icons.Rounded.FontDownload,
-                title = "Font Style",
-                subtitle = "Selected: ${prefs.fontStyle}\nChange font style for Chaty",
+                title = "Font",
+                subtitle = prefs.fontStyle,
                 onClick = { sheet = 2 },
             )
             StylesNavRow(
                 icon = Icons.Rounded.FolderOpen,
-                title = "Load Font...",
+                title = "Use your own font",
                 subtitle = if (prefs.loadFontCustom && prefs.customFontFileName?.let { name ->
                     name.startsWith("custom_font_") && java.io.File(name).name == name && java.io.File(context.filesDir, name).isFile
-                } == true) "Custom Font: Loaded & Active" else "Tap to select .ttf or .otf file",
+                } == true) "On. Tap to go back to the normal font." else "Choose a .ttf or .otf file",
                 onClick = {
                     if (prefs.loadFontCustom) {
                         preferences.updateUniversal(prefs.copy(loadFontEnabled = false))
-                        onMessage("Custom font disabled; reverted to app default.")
+                        onMessage("Your font is off. Chaty uses its normal font again.")
                         return@StylesNavRow
                     }
                     val picker = pickFontFile
@@ -390,29 +390,5 @@ fun UniversalStylesScreen(
 }
 
 @Composable
-private fun StylesNavRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    val colors = LocalAppColors.current
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = colors.foreground, fontSize = 15.sp, fontWeight = FontWeight.W600)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, color = colors.foregroundSecondary, fontSize = 12.sp, lineHeight = 16.sp)
-        }
-        Text("›", color = colors.foregroundSecondary, fontSize = 22.sp)
-    }
-}
+private fun StylesNavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) =
+    com.example.chat.ui.kit.GbSettingRow(title = title, icon = icon, subtitle = subtitle, hasSubScreen = true, onTap = onClick)

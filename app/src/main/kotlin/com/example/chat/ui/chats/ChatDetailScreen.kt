@@ -109,9 +109,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.chat.ui.chats.detail.messageArrival
+import com.example.chat.ui.kit.specOrSnap
+import com.example.chat.ui.chats.detail.avatarFlightTarget
+import com.example.chat.ui.chats.detail.replyFocusDim
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -434,6 +438,11 @@ fun ChatDetailScreen(
             })
     }
     var replyTarget by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<ChatMessage?>(null) }
+    // Reply context is a local view over loaded messages. Only ids are kept, so a revoked message
+    // leaves the panel as soon as the list changes, and nothing here reaches the send path.
+    var quoteContextId by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<String?>(null) }
+    var replyContextExpanded by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf(false) }
+    var replyContextReturn by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Pair<String, Int>?>(null) }
     var editingMessage by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<ChatMessage?>(null) }
     var selectedIds by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Set<String>>(emptySet()) }
     val contextMenuMessageState = remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<ChatMessage?>(null) }
@@ -770,6 +779,9 @@ fun ChatDetailScreen(
         currentUserMentionHandles.map { it.trim().removePrefix("@") }.filter { it.isNotEmpty() }.distinct()
             .map { handle -> Regex("(?<![\\p{L}\\p{N}_])@" + Regex.escape(handle) + "(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE) }
     }
+    // Only people in this chat can be suggested or highlighted.
+    val mentionMembers = conversation.participantIds.mapNotNull(resolveQuoteSender)
+    val mentionHandles = remember(mentionMembers) { mentionMembers.mapNotNull { it.username.lowercase().ifBlank { null } }.toSet() }
     val mentionMessageIds = remember(messages, currentUserId, mentionPatterns) {
         messages.mapNotNull { m ->
             if (m.senderId == currentUserId || m.isDeletedForEveryone || m.isDeletedForMe || m.isRevokedBySender) return@mapNotNull null
@@ -897,6 +909,12 @@ fun ChatDetailScreen(
     }
     // Previous per-recomposition allocation: val orderedMessageIds = messages.map { it.id }
     val orderedMessageIds = remember(messages) { messages.map { it.id } }
+    // Decoration only. Resolved with the same composition that adds the row, so it never flashes in place first.
+    val arrivalMotion = remember(conversation.id, currentUserId, messageSessionIdentity) { com.example.chat.ui.chats.detail.MessageArrivalMotionPolicy() }
+    val arrivalsPlayed = remember(conversation.id, currentUserId, messageSessionIdentity) { mutableSetOf<String>() }
+    val arrivingMessageIds = remember(arrivalMotion, orderedMessageIds, initialPositionSettled) {
+        arrivalMotion.arrivals(orderedMessageIds, initialPositionSettled)
+    }
     LaunchedEffect(orderedMessageIds) {
         val appended = com.example.chat.core.messages.ConversationArrivalPolicy.appendedIds(previousMessageIds, orderedMessageIds)
         previousMessageIds = orderedMessageIds.toSet()
@@ -938,6 +956,28 @@ fun ChatDetailScreen(
         flashHighlight(messageId)
         pendingScrollTarget = messageId
     }
+
+    // A reply arrives as an id. Its quote comes from the loaded original, so an edit or removal shows here too.
+    val quotable = remember(messages, conversation.id) {
+        if (messages.none { !it.replyToMessageId.isNullOrBlank() }) emptyMap()
+        else messages.filter { com.example.chat.ui.chats.detail.ReplyContextPolicy.readable(it, conversation.id) }.associateBy { it.id }
+    }
+    fun withQuote(message: ChatMessage): ChatMessage {
+        val id = message.replyToMessageId?.takeIf { it.isNotBlank() } ?: return message
+        val original = quotable[id]
+        return when {
+            original != null -> message.copy(replyToSenderName = resolveSenderName(original.senderId),
+                replyToPreviewText = com.example.chat.ui.chats.detail.ReplyContextPolicy.excerpt(original))
+            message.replyToPreviewText.isNullOrBlank() -> message.copy(replyToSenderName = "Earlier message",
+                replyToPreviewText = "Not available on this phone")
+            else -> message
+        }
+    }
+    // While a reply is being written the other messages step back and the one being answered stays sharp.
+    val replyFocus = animateFloatAsState(if (replyTarget != null && !isSelectionMode) 1f else 0f,
+        com.example.chat.ui.kit.ChatySprings.expand.specOrSnap(viewerAnchorReduceMotion), label = "replyFocus")
+    var focusedReplyId by remember(conversation.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(replyTarget?.id) { replyTarget?.let { focusedReplyId = it.id } }
 
     // Dart call-site lookup (chat_detail_screen.dart:2966-2984): firstWhere with a
     // synthesized placeholder task in orElse, so a linked id missing from the tasks
@@ -1505,7 +1545,13 @@ fun ChatDetailScreen(
                         // MV-R3-050: anchor membership includes non-anchor album members, matching rowIndex.
                         val viewerAnchor = viewerAnchorId
                         Column(Modifier.fillMaxWidth().listEntrance(conversationListAnimation, row.anchor.id)
+                            // A chosen list effect replaces the default arrival, never adds to it.
+                            .messageArrival(row.anchor.id,
+                                arriving = row.anchor.id in arrivingMessageIds && conversationListAnimation == "Standard",
+                                isMine = row.anchor.senderId == currentUserId,
+                                reduceMotion = viewerAnchorReduceMotion, played = arrivalsPlayed)
                             // MV-R3-050: only the viewer-close anchor's containing row takes input focus.
+                            .then(if (row.messages.any { it.id == focusedReplyId }) Modifier else Modifier.replyFocusDim { replyFocus.value })
                             .then(if (viewerAnchor != null && row.messages.any { it.id == viewerAnchor }) Modifier.focusRequester(viewerAnchorFocusRequesters.getOrPut(viewerAnchor) { FocusRequester() }).focusable() else Modifier)) {
                         if (rowIndex == firstUnreadRowIndex && firstUnreadRowIndex >= 0) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -1540,8 +1586,8 @@ fun ChatDetailScreen(
                         val localText = remember(message, localOverrideAccountKey, conversation.id, localMessageRevision) { localMessageStore.text(message) }
                         if (localText != null) Text("Modified locally - only on this device", color = Color(theme.secondaryTextColor), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp))
                         if (message.id in readAlertWatchedIds) Text("You'll be notified when this is read", color = Color(theme.secondaryTextColor), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp))
-                        val bubble: @Composable () -> Unit = { ChatMessageBubble(
-                            message = if (localText != null) message.copy(text = localText) else message,
+                        val bubble: @Composable () -> Unit = { androidx.compose.runtime.CompositionLocalProvider(com.example.chat.ui.chats.detail.LocalMentionHandles provides if (conversation.isGroup) mentionHandles else emptySet()) { ChatMessageBubble(
+                            message = withQuote(if (localText != null) message.copy(text = localText) else message),
                             isMe = isMine,
                             currentUserId = currentUserId,
                             theme = theme,
@@ -1606,6 +1652,16 @@ fun ChatDetailScreen(
                             }) else null,
                             // Previous swipe reply stayed active while selecting: if (row.messages.size > 1) null else ...
                             onSwipeReply = if (isSelectionMode || row.messages.size > 1) null else ({ replyTarget = message }),
+                            onQuoteTap = message.replyToMessageId?.takeIf { it.isNotBlank() && !isSelectionMode }?.let { quotedId ->
+                                {
+                                    if (quotable[quotedId] == null) quoteContextId = quotedId
+                                    else {
+                                        if (replyContextReturn == null) replyContextReturn = message.id to 0
+                                        quoteContextId = quotedId
+                                        highlightAndJump(quotedId)
+                                    }
+                                }
+                            },
                             onDoubleTap = if (disableDoubleTapReaction || !ReleaseFeatures.MESSAGE_REACTIONS || row.messages.size > 1 || com.example.chat.ui.chats.detail.SelectionAction.star !in com.example.chat.ui.chats.detail.SelectionActionPolicy.available(listOf(message))) {
                                 null
                             } else {
@@ -1654,7 +1710,7 @@ fun ChatDetailScreen(
                             onTaskMenu = { rect ->
                                 resolveTask(message)?.let { taskMenuTarget = it to rect }
                             },
-                        ) }
+                        ) } }
                         if (isSelectionMode) {
                             Box(Modifier.fillMaxWidth().background(highlightColor)) {
                                 bubble()
@@ -1727,15 +1783,19 @@ fun ChatDetailScreen(
                 // Scroll-to-bottom FAB with unseen-count badge.
                 val fabVisible = !isNearBottom && messages.isNotEmpty()
                 val fabReduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
-                val fabScale by animateFloatAsState(if (fabVisible) 1f else 0.4f, animationSpec = if (fabReduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(), label = "fabScale")
-                val fabAlpha by animateFloatAsState(if (fabVisible) 1f else 0f, animationSpec = if (fabReduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(), label = "fabAlpha")
+                val fabArrival = animateFloatAsState(if (fabVisible) 1f else 0f,
+                    animationSpec = com.example.chat.ui.kit.ChatySprings.arrive.specOrSnap(fabReduceMotion), label = "fabArrival")
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 14.dp, bottom = 12.dp)
                         .size(48.dp).testTag("chat-scroll-to-latest")
-                        .scale(fabScale)
-                        .alpha(fabAlpha)
+                        .graphicsLayer {
+                            val p = fabArrival.value
+                            scaleX = 0.4f + 0.6f * p
+                            scaleY = scaleX
+                            alpha = p.coerceIn(0f, 1f)
+                        }
                         .background(Color(theme.cardColor), CircleShape)
                         .border(1.dp, Color(theme.surfaceColor), CircleShape)
                         .clickable(
@@ -1903,21 +1963,50 @@ fun ChatDetailScreen(
                 },
                 )
             }
-            // Reply banner (Dart _replyTarget section).
-            replyTarget?.let { target ->
-                BannerRow(
-                    theme = theme,
-                    icon = {
-                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.reply, semanticLabel = null,
-                            color = Color(theme.accentColor), modifier = Modifier.size(18.dp))
-                    },
-                    title = "Replying to ${resolveSenderName(target.senderId)}",
-                    closeLabel = "Cancel reply",
-                    titleColor = Color(theme.accentColor),
-                    subtitle = target.text,
-                    onClose = { replyTarget = null },
-                )
+            val mentionQuery = if (conversation.isGroup && !isSelectionMode) com.example.chat.ui.chats.detail.MentionPolicy.query(composerText) else null
+            val mentionable = remember(mentionQuery, mentionMembers) {
+                mentionQuery?.let { com.example.chat.ui.chats.detail.MentionPolicy.suggest(it, mentionMembers, currentUserId) }.orEmpty()
             }
+            com.example.chat.ui.chats.detail.MentionStrip(mentionable, theme) { user ->
+                handleComposerChanged(com.example.chat.ui.chats.detail.MentionPolicy.complete(composerText, user))
+            }
+            // Reply banner (Dart _replyTarget section).
+            // The reply being written outranks a quote the reader opened.
+            val contextId = replyTarget?.id ?: quoteContextId
+            val replyContext = remember(messages, conversation.id, contextId) {
+                contextId?.let { com.example.chat.ui.chats.detail.ReplyContextPolicy.resolve(messages, conversation.id, it) }
+            }
+            LaunchedEffect(contextId) { replyContextExpanded = false; if (contextId == null) replyContextReturn = null }
+            LaunchedEffect(replyTarget?.id) { if (replyTarget != null) quoteContextId = null }
+            fun closeReplyContext() {
+                if (replyTarget != null) replyTarget = null
+                quoteContextId = null
+            }
+            com.example.chat.ui.chats.detail.ReplyContextSlot(
+                context = replyContext.takeIf { !isSelectionMode },
+                mode = if (replyTarget != null) com.example.chat.ui.chats.detail.ReplyContextMode.Replying
+                    else com.example.chat.ui.chats.detail.ReplyContextMode.Reading,
+                theme = theme,
+                resolveSenderName = resolveSenderName,
+                expanded = replyContextExpanded,
+                onExpandedChange = { replyContextExpanded = it },
+                onOpenMessage = { id ->
+                    if (replyContextReturn == null) replyContextReturn =
+                        timelineRows.getOrNull(listState.firstVisibleItemIndex)?.anchor?.id?.let { it to listState.firstVisibleItemScrollOffset }
+                    highlightAndJump(id)
+                },
+                onReturn = replyContextReturn?.let { (anchorId, offset) ->
+                    {
+                        replyContextReturn = null
+                        pendingScrollTarget = null
+                        val index = com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.rowIndex(timelineRows, anchorId)
+                        if (index >= 0) scope.launch {
+                            if (viewerAnchorReduceMotion) listState.scrollToItem(index, offset) else listState.animateScrollToItem(index, offset)
+                        }
+                    }
+                },
+                onClose = ::closeReplyContext,
+            )
 
             if (isSelectionMode) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -2689,7 +2778,7 @@ internal fun ConversationHeader(
     val marqueeActive = com.example.chat.ui.chats.detail.conversationHeaderMarqueeActive(
         appearance.statusMarqueeOnTap, marqueeRequested, systemAnimationsAllowed)
 
-    val avatarShape = if (appearance.roundedSquareAvatar) RoundedCornerShape(8.dp) else CircleShape
+    val headerAvatarFill = conversation.avatarColorHex?.let { parseHexColor(it) } ?: Color(theme.accentColor)
     val chosenNameWeight = FontWeight(appearance.nameWeightValue())
     /* Previous inline weight selection retained.
     val chosenNameWeight = when (appearance.nameWeight) {
@@ -2752,26 +2841,12 @@ internal fun ConversationHeader(
         ) {
             if (showHeaderAvatar) {
                 Box {
-                    Box(
-                        modifier = Modifier
-                            .then(Modifier.testTag("conversation-header-avatar"))
-                            // Previous: .size(38.dp)
-                            .size(appearance.avatarSizeDp.dp)
-                            .background(
-                                conversation.avatarColorHex?.let { parseHexColor(it) }
-                                    ?: Color(theme.accentColor),
-                                avatarShape, // Previous default shape:CircleShape
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            conversation.avatarInitials
-                                ?: conversation.title.take(2).uppercase(),
-                            color = Color(theme.onAccentColor),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                    com.example.chat.ui.chats.home.HomeAvatar(
+                        initials = conversation.avatarInitials ?: conversation.title.take(2).uppercase(),
+                        color = headerAvatarFill, size = appearance.avatarSizeDp.toFloat(),
+                        shape = if (appearance.roundedSquareAvatar) "roundedSquare" else "circle", url = conversation.avatarUrl,
+                        modifier = Modifier.testTag("conversation-header-avatar").avatarFlightTarget(conversation.id),
+                    )
                     if (conversation.isDirect && presenceIsOnline) {
                         Box(
                             Modifier
@@ -2796,7 +2871,7 @@ internal fun ConversationHeader(
                         textAlign = if (appearance.centeredTitle) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                         color = Color(headerPrimaryColor), // Previous/default:theme.primaryTextColor
                         // R4: fixed header - system font scales up to 1.3x, then clamps.
-                        fontSize = com.example.chat.ui.kit.clampedLabelSp((15.5 * theme.fontScale).toFloat()),
+                        fontSize = com.example.chat.ui.kit.clampedLabelSp((17.5 * theme.fontScale).toFloat()),
                         fontWeight = chosenNameWeight, // Previous/default:FontWeight.W800
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2810,7 +2885,7 @@ internal fun ConversationHeader(
                             if (translucent && readablePresenceBackground == null) transparencyPlan.foreground else readablePresenceText
                                 ?: if (presenceIsOnline) theme.successColor else theme.secondaryTextColor,
                         ),
-                        fontSize = (10.5 * theme.fontScale).sp,
+                        fontSize = (12.5 * theme.fontScale).sp,
                         fontWeight = FontWeight.W500,
                         // Previous status maximum: 1 line. Allow two lines at large font scales.
                         // Previous/default: maxLines = 2, overflow = TextOverflow.Ellipsis,

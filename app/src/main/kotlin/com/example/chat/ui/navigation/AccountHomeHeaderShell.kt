@@ -80,6 +80,7 @@ internal fun AccountHomeHeaderShell(
     val reserveSearch = model?.searchEnabled == true && !headerActionSearch
     val entry = controller.entry(activeId)
     val headerReady = !isHome || entry.receiverReady
+    val phoneSearch = com.example.chat.ui.kit.rememberAdaptiveWindowSize().widthDp < 600f
     val reduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion() ||
         com.example.chat.ui.kit.LocalReferenceLayoutPresentation.current.animationsDisabled
     val motionMs = if (reduceMotion) 0 else com.example.chat.ui.kit.ChatyMotionTokens.BASE_MS
@@ -131,7 +132,7 @@ internal fun AccountHomeHeaderShell(
                             while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                         }
                     }), contentAlignment = Alignment.Center) {
-                Box(Modifier.then(if (headerActionSearch && entry.searchOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
+                Box(Modifier.then(if (headerActionSearch && entry.searchOpen && !phoneSearch) Modifier.clearAndSetSemantics { } else Modifier)) {
 // Inactive large-identity path retained:                 if (isHome) CompositionLocalProvider(LocalReferenceHeaderCollapse provides
 // Inactive large-identity path retained:                     (if (identityExtent > 0f) (collapsed / identityExtent).coerceIn(0f, 1f) else 0f)) {
                 if (isHome) CompositionLocalProvider(LocalReferenceHeaderCollapse provides 0f) {
@@ -143,7 +144,7 @@ internal fun AccountHomeHeaderShell(
                     }
                 }
                 }
-                androidx.compose.animation.AnimatedVisibility(visible = isHome && headerReady && headerActionSearch && entry.searchOpen,
+                androidx.compose.animation.AnimatedVisibility(visible = isHome && headerReady && headerActionSearch && entry.searchOpen && !phoneSearch,
                     enter = fadeIn(tween(motionMs)) + scaleIn(tween(motionMs), initialScale = 0f,
                         transformOrigin = TransformOrigin(originX, 0.5f)),
                     exit = fadeOut(tween(motionMs)) + scaleOut(tween(motionMs), targetScale = 0f,

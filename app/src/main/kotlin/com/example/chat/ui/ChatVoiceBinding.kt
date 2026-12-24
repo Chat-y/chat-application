@@ -276,12 +276,13 @@ fun rememberChatVoice(conversationId: String, afterSend: () -> Unit, clearTyping
                 afterSend()
             },
             showError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
-            onState = { ui = it },
+            onState = { ui = it; com.example.chat.ui.island.showRecordingOnIsland(it) },
         )
     }
     DisposableEffect(session) {
         onDispose {
             session.dispose() // Synchronously invalidates start/resume/send, independent of scope cancellation.
+            com.example.chat.ui.island.showRecordingOnIsland(VoiceUiState())
             ServiceLocator.appScope.launch(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                 // The leaving composition's scope cannot own microphone teardown.
                 runCatching { session.disposeAndAwait() }

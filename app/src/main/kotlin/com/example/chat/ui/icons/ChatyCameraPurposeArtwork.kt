@@ -2,6 +2,9 @@ package com.example.chat.ui.icons
 
 import com.example.chat.R
 
+/** One path of an icon on the 24 unit grid: 's' = stroked, 'f' = filled. */
+internal data class S(val role: Char, val d: String)
+
 /** Original, purpose-directed camera artwork. Monochrome carrier only; all rendering is caller-tinted.
  * Shared original supplements, not vendor-authored family matches. Definitions must bind by purpose ID.
  */

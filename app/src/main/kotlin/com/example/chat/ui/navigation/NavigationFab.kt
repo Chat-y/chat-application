@@ -1,5 +1,6 @@
 package com.example.chat.ui.navigation
 
+import com.example.chat.ui.kit.specOrSnap
 import com.example.chat.ui.kit.chatyDepth
 import com.example.chat.core.templates.ChatyNavigationDestinationIds
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ScheduleSend
 import androidx.compose.material.icons.rounded.Settings
 import com.example.chat.ui.kit.ChatyActionButton
+import com.example.chat.ui.kit.springInteractiveScale
 import com.example.chat.ui.kit.ChatyConfirmationDialog as AlertDialog
 import com.example.chat.ui.kit.ChatyTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,7 +143,7 @@ fun ContextualNavigationFab(
     var directNumberOpen by remember { mutableStateOf(false) }
 
     val referenceShape = LocalReferenceDefaultPresentation.current && activeDestinationId in setOf(ChatyNavigationDestinationIds.chats, ChatyNavigationDestinationIds.groups)
-    val mainFabShape: androidx.compose.ui.graphics.Shape = CircleShape
+    val mainFabShape: androidx.compose.ui.graphics.Shape = com.example.chat.ui.theme.LocalChatyForm.current.actionShape
     val accent = colors.primary
     val effectiveFabColor = prefs.fabNormalColor?.let(::Color) ?: accent
     val effectiveIconColor = prefs.fabIconsColor?.let(::Color) ?: colors.onPrimary
@@ -215,7 +217,7 @@ fun ContextualNavigationFab(
         val fabReducedMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
         val fabScale by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (fabPressed && !fabReducedMotion) 0.94f else 1f,
-            animationSpec = androidx.compose.animation.core.tween(durationMillis = if (fabReducedMotion) 0 else 90),
+            animationSpec = com.example.chat.ui.kit.ChatySprings.release.specOrSnap(fabReducedMotion),
             label = "fabPressScale",
         )
         Box(
@@ -229,7 +231,7 @@ fun ContextualNavigationFab(
                 // A11Y: the icon is decorative, so name the control for TalkBack; focusable by default for keyboard.
                 .semantics(mergeDescendants = true) { contentDescription = spec.tooltip }
                 .clickable(interactionSource = fabInteraction, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick)
-                .padding(16.dp),
+                .padding(18.dp),
         ) {
             fabIcon { defaultDestinationIcon() }
         }
@@ -246,7 +248,7 @@ fun ContextualNavigationFab(
                 openPalette()
             })
         }
-        // Refresh and Privacy curtain moved here from the Home bottom chips (those stay as a fallback when no FAB hosts them).
+        // Privacy curtain lives here; the Home chip stays as a fallback when no FAB hosts it.
         // Actions go through the scoped header event queue, which drops them if the Home page is not mounted.
         val homeToolsController = LocalHomeHeaderController.current
         val homeToolsEntry = homeToolsController?.entry("chats")
@@ -256,12 +258,6 @@ fun ContextualNavigationFab(
         }
         if (homeToolsController != null && homeToolsEntry != null) {
             val homeSelecting = homeToolsEntry.selectedIds.isNotEmpty()
-            if (!homeSelecting && homeToolsEntry.canRefresh) {
-                quickActions.add(DialActionLike("home-refresh", if (homeToolsEntry.refreshing) "Refreshing…" else "Refresh", Icons.Rounded.Refresh,
-                    enabled = !homeToolsEntry.refreshing) {
-                    homeToolsController.emit("chats", HeaderEvent(HeaderAction.RefreshHome))
-                })
-            }
             // The curtain only has an effect over displayed entries; offer it then, or to turn an active curtain off.
             if (homeToolsEntry.privacyCurtainOn || (!homeSelecting && homeToolsEntry.hasVisibleChats)) {
                 quickActions.add(DialActionLike("home-privacy-curtain", if (homeToolsEntry.privacyCurtainOn) "Show content" else "Privacy curtain",
@@ -273,7 +269,8 @@ fun ContextualNavigationFab(
         if (!prefs.hideNewMessageFab) {
             quickActions.add(DialActionLike("new-message", "New message", Icons.Rounded.MarkChatUnread) { spec.action() })
         }
-        if (!prefs.hideLastSeenFab) {
+        val developer = com.example.chat.ui.settings.developer.DeveloperMode.enabled
+        if (developer && !prefs.hideLastSeenFab) {
             quickActions.add(
                 DialActionLike(
                     "freeze-last-seen",
@@ -286,16 +283,13 @@ fun ContextualNavigationFab(
                 },
             )
         }
-        if (!prefs.hideCutEditFab) {
+        if (developer && !prefs.hideCutEditFab) {
             quickActions.add(DialActionLike("restart-chaty", "Restart Chaty", Icons.Rounded.RestartAlt) { restartConfirm = true })
-        }
-        if (!prefs.hidePluginsList) {
-            quickActions.add(DialActionLike("features", "Features & plugins", Icons.Rounded.Extension) { actions.onOpenSettings() })
         }
         if (!prefs.hideGbwaSettingsFab) {
             quickActions.add(DialActionLike("chaty-settings", "Settings", Icons.Rounded.Settings) { actions.onOpenSettings() })
         }
-        quickActions.add(DialActionLike("more-tools", "More Actions & Tools", Icons.Rounded.GridView) { quickActionsOpen = true })
+        quickActions.add(DialActionLike("more-tools", "More tools", Icons.Rounded.GridView) { quickActionsOpen = true })
 
         /* Removed unreachable fallback, preserved for review:
         if (quickActions.isEmpty()) {
@@ -379,20 +373,21 @@ private fun HomeSpeedDialFab(
     var expanded by remember { mutableStateOf(false) }
     val themeColors = com.example.chat.ui.theme.LocalAppColors.current
     val typography = androidx.compose.material3.MaterialTheme.typography
-    val buttonShape = com.example.chat.ui.kit.ChatyActionShape
+    val buttonShape = mainFabShape
+    val menuTurn by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0f,
+        com.example.chat.ui.kit.ChatySprings.toggle.specOrSnap(com.example.chat.ui.kit.rememberChatyReduceMotion()), label = "fabTurn")
     // The shared popup is anchored to this control, not to the full screen.
     Box(modifier = modifier) {
-        ChatyActionButton(
-            onClick = { expanded = !expanded },
-            containerColor = normalColor,
-            contentColor = iconColor,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(if (leftHandedCompose) androidx.compose.ui.AbsoluteAlignment.TopLeft else Alignment.TopEnd)
-                .heightIn(min = ReferenceQuickActionMetrics.quickActionsMinHeightDp.dp)
-                .shadow(
-                    ReferenceQuickActionMetrics.quickActionsElevationDp.dp, buttonShape,
-                    ambientColor = themeColors.shadow, spotColor = themeColors.shadow,
-                )
+                .springInteractiveScale(0.94f, enableHaptic = false)
+                .size(60.dp)
+                .chatyDepth(ReferenceQuickActionMetrics.quickActionsElevationDp.dp, buttonShape)
+                .clip(buttonShape)
+                .background(normalColor)
+                .clickable(role = Role.Button) { expanded = !expanded }
                 .semantics(mergeDescendants = true) {
                     contentDescription = "Quick actions"
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -401,7 +396,7 @@ private fun HomeSpeedDialFab(
             if (expanded) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close,
                     semanticLabel = null, color = iconColor,
-                    modifier = Modifier.size(ReferenceQuickActionMetrics.quickActionsIconSizeDp.dp))
+                    modifier = Modifier.size(ReferenceQuickActionMetrics.quickActionsIconSizeDp.dp).graphicsLayer { rotationZ = -90f * (1f - menuTurn) })
             } else {
                 Box {
                     com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chats,
@@ -423,8 +418,6 @@ private fun HomeSpeedDialFab(
                     }
                 }
             }
-            Spacer(Modifier.width(ReferenceQuickActionMetrics.quickActionsLabelGapDp.dp))
-            Text("Quick actions", color = iconColor, style = typography.labelLarge)
         }
         com.example.chat.ui.kit.ChatyDropdownMenu(
             expanded = expanded,

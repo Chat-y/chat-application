@@ -11,7 +11,26 @@ object HomeUiStyles {
         "Chaty Default", "ONE UI", "WhatsApp UI Stock", "IOS STYLE", "BUBBLES TAB STYLE", "BASIC TAB STYLE",
         "WhatsApp OLD UI", "Floating Rail", "3D Perspective Drawer", "Modern Side Menu",
         "Curved Radial Menu", "Instagram Style", "Telegram Style",
+        "Material Expressive", "Minimal", "Liquid Glass",
     )
+
+    /** Name shown to people. The list above holds the saved values, which never change. */
+    fun title(style: String): String = when (style) {
+        "Chaty Default" -> "Chaty Original"
+        "ONE UI" -> "One UI"
+        "WhatsApp UI Stock" -> "Modern Classic"
+        "IOS STYLE" -> "Cupertino"
+        "BUBBLES TAB STYLE" -> "Compact"
+        "BASIC TAB STYLE" -> "Square tabs"
+        "WhatsApp OLD UI" -> "Top tabs"
+        "Floating Rail" -> "Floating navigation"
+        "3D Perspective Drawer" -> "3D drawer"
+        "Modern Side Menu" -> "Side menu"
+        "Curved Radial Menu" -> "Curved menu"
+        "Instagram Style" -> "Icon dock"
+        "Telegram Style" -> "Labelled dock"
+        else -> style
+    }
     val storiesStyles = listOf("Instagram", "Facebook", "Stock", "Circular", "Squircle", "Card", "Wide Card")
     // GB-reference mapping: 0 = default (plain pager, identity) + the named
     // transformers; "Default" is GB's 0 and the corrected app default. Chaty's five
@@ -85,6 +104,9 @@ object HomeUiStyles {
         "Curved Radial Menu" -> "Circular icon positions inside a themed curved menu"
         "Instagram Style" -> "Clean icon-only bottom dock with creator-style hierarchy"
         "Telegram Style" -> "Compact labeled navigation dock inspired by Telegram"
+        "Material Expressive" -> "Very round, separate cards with a softer typeface"
+        "Minimal" -> "Small corners, tight joins and no stories"
+        "Liquid Glass" -> "Round tiles and a clear bar that bends what passes behind it"
         else -> "Home layout and navigation preview"
     }
 }

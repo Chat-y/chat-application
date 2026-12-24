@@ -40,20 +40,15 @@ class CallBundleMatrixProofTest {
         dev.dumpWindowHierarchy(File(dir, "$name.xml"))
         File(dir, "SCOPE.txt").writeText("Production composables; synthetic sessions; no real media/signalling/account; no 144Hz claim")
     }
-    private fun isIos(bundle: CallBundleId) = bundle == CallBundleId.APPLE_IOS || bundle == CallBundleId.CHATY_DEFAULT
-    private fun endDescription(bundle: CallBundleId) = if (isIos(bundle)) "End" else "Hang up"
     private fun assertAudioControls(bundle: CallBundleId, video: Boolean = false, more: Boolean = false) {
-        val labels = if (isIos(bundle)) listOf("Speaker", "Mute", "End") else listOf("Mute", "Speaker", "Video", "Hang up")
-        for (label in labels) assertTrue("Audio control missing: $label / ${bundle.id}", dev.hasObject(By.text(label)))
-        assertTrue("End action missing ${bundle.id}", dev.hasObject(By.desc(endDescription(bundle))))
-        if (isIos(bundle)) {
-            assertEquals("Video must follow callback availability", video, dev.hasObject(By.text("Video")))
-            assertEquals("More must follow callback availability", more, dev.hasObject(By.text("More")))
-            for (label in listOf("FaceTime", "Voicemail", "Keypad", "Translation")) assertFalse(dev.hasObject(By.text(label)))
-        }
+        for (label in listOf("Speaker", "Mute")) assertTrue("Audio control missing: $label / ${bundle.id}", dev.hasObject(By.text(label)))
+        assertTrue("End action missing ${bundle.id}", dev.hasObject(By.textStartsWith("End")))
+        assertEquals("Video must follow callback availability", video, dev.hasObject(By.text("Video")))
+        assertEquals("Reactions must follow callback availability", more, dev.hasObject(By.text("React")))
+        for (label in listOf("FaceTime", "Voicemail", "Keypad", "Translation")) assertFalse(dev.hasObject(By.text(label)))
     }
     private fun fireEnd(bundle: CallBundleId, count: java.util.concurrent.atomic.AtomicInteger) {
-        val action = dev.wait(Until.findObject(By.desc(endDescription(bundle)).clickable(true)), 5000)
+        val action = dev.wait(Until.findObject(By.textStartsWith("End")), 5000)
         assertNotNull("Real end action ${bundle.id}", action)
         action!!.click(); ins.waitForIdleSync()
         assertEquals("End must invoke real callback exactly once ${bundle.id}", 1, count.get())
@@ -84,12 +79,13 @@ class CallBundleMatrixProofTest {
                         }
                     } }
                     assertTrue("Caller missing ${bundle.id}/$state", dev.wait(Until.hasObject(By.text("Synthetic Caller")), 8000))
+                    val over = state == CallSessionState.busy || state == CallSessionState.failed
                     if (state != CallSessionState.incoming) {
                         assertFalse("Outgoing/active must not offer Answer", dev.hasObject(By.text("Answer")))
-                        assertAudioControls(bundle)
+                        if (over) assertTrue("A finished call offers Close", dev.hasObject(By.text("Close"))) else assertAudioControls(bundle)
                     }
                     capture("${bundle.id}-$state-voice")
-                    if (state != CallSessionState.incoming) fireEnd(bundle, ended)
+                    if (state != CallSessionState.incoming && !over) fireEnd(bundle, ended)
                 } finally { scenario.close() }
             }
         }
@@ -199,8 +195,8 @@ class CallBundleMatrixProofTest {
                     assertTrue(dev.wait(Until.hasObject(By.text("Synthetic Caller")), 8000))
                     assertAudioControls(bundle, video, more)
                     capture("ios-supported-${bundle.id}-video$video-more$more")
-                    if (video) { dev.findObject(By.desc("Video").clickable(true)).click(); ins.waitForIdleSync() }
-                    if (more) { dev.findObject(By.desc("More").clickable(true)).click(); ins.waitForIdleSync() }
+                    if (video) { dev.findObject(By.text("Video")).click(); ins.waitForIdleSync() }
+                    if (more) { dev.findObject(By.text("React")).click(); ins.waitForIdleSync() }
                     assertEquals(if (video) 1 else 0, videos.get())
                     assertEquals(if (more) 1 else 0, tools.get())
                     fireEnd(bundle, ended)

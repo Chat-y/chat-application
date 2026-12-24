@@ -28,7 +28,7 @@ internal fun microphoneCaptureLabelResource(state: CallMicrophoneCaptureState, m
     CallMicrophoneCaptureState.unavailable -> R.string.call_microphone_unavailable
 }
 
-/** Native capture state, separate from mute/transmission and Android's own privacy indicator. */
+/** Speaks up when the microphone is not available to the call. Silent in every other state. */
 @Composable
 internal fun CallMicrophoneIndicator(provider: CallMicrophoneCaptureProvider?, muted: Boolean) {
     val unavailable = remember { kotlinx.coroutines.flow.MutableStateFlow(CallMicrophoneCaptureState.unknown) }
@@ -39,6 +39,8 @@ internal fun CallMicrophoneIndicator(provider: CallMicrophoneCaptureProvider?, m
             flow.collect { value = it }
         }
     }
+    // Only trouble is worth space on a call. Android already shows its own microphone sign.
+    if (state != CallMicrophoneCaptureState.unavailable) return
     val colors = LocalAppColors.current
     Text(stringResource(microphoneCaptureLabelResource(state, muted)),
         style = MaterialTheme.typography.labelSmall, color = colors.foreground,

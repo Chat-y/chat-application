@@ -1,444 +1,365 @@
 package com.example.chat.ui.calls.bundles
 
-import androidx.compose.ui.semantics.Role
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.chat.data.services.ChatyCallSession
+import com.example.chat.core.theme.ThemePresets
+import com.example.chat.data.services.AudioRouteType
 import com.example.chat.data.services.CallSessionState
-import com.example.chat.ui.settings.CallContactOption
+import com.example.chat.data.services.ChatyCallSession
+import com.example.chat.ui.calls.BundleApplyTarget
+import com.example.chat.ui.calls.CallControlItem
+import com.example.chat.ui.calls.CallMotion
+import com.example.chat.ui.calls.LocalCallMotion
+import com.example.chat.ui.calls.OngoingCallScreen
+import com.example.chat.ui.icons.ChatyIcon
+import com.example.chat.ui.icons.ChatyIconId
+import com.example.chat.ui.kit.ChatyActionButton
+import com.example.chat.ui.kit.ChatyAppBar
+import com.example.chat.ui.kit.ChatyDropdownMenu
+import com.example.chat.ui.kit.ChatyDropdownMenuItem
+import com.example.chat.ui.kit.chatyTileColor
+import com.example.chat.ui.kit.rememberChatyReduceMotion
+import com.example.chat.ui.theme.ChatyTheme
+import com.example.chat.ui.theme.LocalAppColors
+import com.example.chat.ui.theme.LocalChatyForm
+import com.example.chat.ui.theme.LocalThemeConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
-/**
- * Interactive preview and atomic selection screen for all Call Experience Bundles.
- * Accessible from: Settings -> Calls -> Call Experience Bundles
- */
+/** The person in every preview. No contact, camera, sound or call is involved. */
+private val PreviewSession = ChatyCallSession(
+    callId = "preview", remoteUserId = "preview", remoteDisplayName = "Sophia Martinez", remoteAvatarInitials = "SM",
+    isVideo = false, isOutgoing = false, state = CallSessionState.incoming, startedAt = java.time.Instant.EPOCH, isDemo = true,
+)
+private const val PREVIEW_SECONDS = 142
+
+/** Designs with a message layout under the same name can be used for chats as well. */
+private val CallBundleId.hasMessageDesign: Boolean get() = this != CallBundleId.LIQUID_GLASS
+
+/** Settings, Calls, Call screen style: every design as real miniatures, a full preview, and Apply. */
 @Composable
 fun CallExperienceBundlePickerScreen(
     currentBundleId: String,
     onApplyBundle: (String) -> Unit,
     onBack: () -> Unit,
-    onApplyScopedBundle: (suspend (String, com.example.chat.ui.calls.BundleApplyTarget) -> Unit)? = null,
+    onApplyScopedBundle: (suspend (String, BundleApplyTarget) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    var selectedId by remember { mutableStateOf(currentBundleId) }
-    var previewBundleId by remember { mutableStateOf<CallBundleId?>(null) }
-    var pendingBundle by remember { mutableStateOf<CallBundleId?>(null) }
+    val colors = LocalAppColors.current
+    var selected by remember(currentBundleId) { mutableStateOf(CallBundleId.fromId(currentBundleId)) }
+    var preview by remember { mutableStateOf<CallBundleId?>(null) }
     var applying by remember { mutableStateOf(false) }
-    var applyError by remember { mutableStateOf<String?>(null) }
-    val applyScope = rememberCoroutineScope()
-    pendingBundle?.let { pending ->
-        AlertDialog(onDismissRequest = { if (!applying) pendingBundle = null },
-            title = { Text("Apply ${pending.displayName}") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Choose which layouts to change. Your other selection stays unchanged.")
-                com.example.chat.ui.calls.BundleApplyTarget.entries.forEach { target ->
-                    TextButton(enabled = !applying, modifier = Modifier.heightIn(min = 48.dp), onClick = {
-                        applying = true; applyError = null
-                        applyScope.launch {
-                            try {
-                                val scoped = onApplyScopedBundle
-                                if (scoped != null) scoped(pending.id, target)
-                                else if (target == com.example.chat.ui.calls.BundleApplyTarget.CALLS) onApplyBundle(pending.id)
-                                else error("Message bundle application is unavailable on this screen.")
-                                if (target != com.example.chat.ui.calls.BundleApplyTarget.MESSAGES) selectedId = pending.id
-                                pendingBundle = null; previewBundleId = null
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) { applyError = error.message ?: "Unable to apply bundle" }
-                            finally { applying = false }
-                        }
-                    }) { Text(when (target) {
-                        com.example.chat.ui.calls.BundleApplyTarget.CALLS -> "Calls only"
-                        com.example.chat.ui.calls.BundleApplyTarget.MESSAGES -> "Messages only"
-                        com.example.chat.ui.calls.BundleApplyTarget.BOTH -> "Both"
-                    }) }
-                }
-                applyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            } }, confirmButton = { TextButton(enabled = !applying, onClick = { pendingBundle = null }) { Text("Cancel") } })
+    val messages = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+
+    fun apply(bundle: CallBundleId, target: BundleApplyTarget) {
+        if (applying) return
+        applying = true
+        scope.launch {
+            val saved = try {
+                if (onApplyScopedBundle != null) onApplyScopedBundle(bundle.id, target)
+                else if (target == BundleApplyTarget.CALLS) onApplyBundle(bundle.id)
+                else error("No message design here")
+                true
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { false }
+            finally { applying = false }
+            if (!saved) { messages.showSnackbar("The design could not be saved. Try again."); return@launch }
+            if (target != BundleApplyTarget.MESSAGES) selected = bundle
+            preview = null
+            val offer = target == BundleApplyTarget.CALLS && bundle.hasMessageDesign && onApplyScopedBundle != null
+            val answer = messages.showSnackbar(
+                when (target) {
+                    BundleApplyTarget.CALLS -> "Calls now use ${bundle.displayName}"
+                    BundleApplyTarget.MESSAGES -> "Messages now use ${bundle.displayName}"
+                    BundleApplyTarget.BOTH -> "Calls and messages now use ${bundle.displayName}"
+                },
+                actionLabel = if (offer) "Messages too" else null,
+            )
+            if (answer == SnackbarResult.ActionPerformed) apply(bundle, BundleApplyTarget.BOTH)
+        }
     }
 
-    if (previewBundleId != null) {
-        CallBundleLivePreviewScreen(
-            bundleId = previewBundleId!!,
-            onClose = { previewBundleId = null },
-            onApply = {
-                pendingBundle = previewBundleId
-            },
-        )
-        return
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        val open = preview
+        if (open != null) {
+            androidx.activity.compose.BackHandler { preview = null }
+            CallBundleLivePreviewScreen(open, onClose = { preview = null }, onApply = { apply(open, BundleApplyTarget.CALLS) },
+                inUse = open == selected, applying = applying,
+                onApplyTo = if (onApplyScopedBundle != null && open.hasMessageDesign) ({ apply(open, it) }) else null)
+        } else Column(Modifier.fillMaxSize()) {
+            ChatyAppBar("Call screen style", onBack = onBack)
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(), state = list,
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(CallBundleId.all, key = { it.id }) { bundle ->
+                    DesignCard(bundle, bundle == selected, applying, onOpen = { preview = bundle }, onApply = { apply(bundle, BundleApplyTarget.CALLS) })
+                }
+            }
+        }
+        SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
     }
+}
 
-    Scaffold(
-        topBar = {
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = "Back")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Call Experience Bundles",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "One-tap global calling redesign across all call states",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+@Composable
+private fun DesignCard(bundle: CallBundleId, inUse: Boolean, applying: Boolean, onOpen: () -> Unit, onApply: () -> Unit) {
+    val colors = LocalAppColors.current
+    val shape = LocalChatyForm.current.tileShape(first = true, last = true)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(chatyTileColor())
+            .then(if (inUse) Modifier.border(2.5.dp, colors.primary, shape) else Modifier)
+            .clickable(onClickLabel = "Open the full preview", role = Role.Button, onClick = onOpen)
+            .semantics { if (inUse) stateDescription = "In use" }
+            .padding(14.dp),
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(Modifier.widthIn(max = 380.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CallMiniature(Modifier.weight(1f)) {
+                    BundleIncomingCallView(bundle, PreviewSession, onAccept = {}, onDecline = {}, locked = bundle == CallBundleId.APPLE_IOS)
                 }
+                CallMiniature(Modifier.weight(1f)) { PreviewCall(bundle, PreviewSession.copy(state = CallSessionState.connected)) }
             }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(CallBundleId.all, key = { it.id }) { bundle ->
-                val isSelected = bundle.id == selectedId
-                val tokens = com.example.chat.ui.calls.themedCallBundle(bundle)
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (isSelected) Modifier.border(2.dp, tokens.primaryAccent, RoundedCornerShape(20.dp))
-                            else Modifier
-                        )
-                        // CALL-R1-57: tapping the card previews; only the Apply button opens the dialog.
-                        .clickable(onClickLabel = "Preview ${bundle.displayName}", role = Role.Button) {
-                            previewBundleId = bundle
-                        },
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                    ) {
-                        // Title + Badges
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.primaryAccent),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = bundle.displayName,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            if (bundle.badge != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = tokens.primaryAccent.copy(alpha = 0.15f),
-                                ) {
-                                    Text(
-                                        text = bundle.badge,
-                                        color = tokens.primaryAccent,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = bundle.subtitle,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 18.sp,
-                        )
-
-                        Spacer(Modifier.height(16.dp))
-
-                        // Actions: Preview & Immediate Apply
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedButton(
-                                onClick = { previewBundleId = bundle },
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.eye, semanticLabel = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Interactive Preview", fontSize = 13.sp)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            // CALL-R1-58: "Applied" is state, not an action - no re-open of the same dialog.
-                            Button(
-                                enabled = !isSelected,
-                                onClick = {
-                                    pendingBundle = bundle
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isSelected) tokens.primaryAccent else MaterialTheme.colorScheme.primary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                if (isSelected) {
-                                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Applied", fontSize = 13.sp)
-                                } else {
-                                    Text("Apply", fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-                }
+            // The miniatures are pictures: their buttons never receive the touch.
+            Box(Modifier.matchParentSize().pointerInput(onOpen) { detectTapGestures { onOpen() } })
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(bundle.displayName, color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.W700)
+                Spacer(Modifier.height(2.dp))
+                Text(bundle.subtitle, color = colors.foregroundSecondary, fontSize = 14.sp, lineHeight = 19.sp)
             }
+            Spacer(Modifier.width(12.dp))
+            if (inUse) Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                ChatyIcon(ChatyIconId.check, size = 20.dp, color = colors.primary)
+                Spacer(Modifier.width(6.dp))
+                Text("In use", color = colors.primary, fontSize = 15.sp, fontWeight = FontWeight.W600)
+            } else ChatyActionButton(onClick = onApply, label = "Apply", enabled = !applying)
         }
     }
 }
 
-/**
- * Preview of production 1:1 rendering plus explicitly labelled group concept fixtures.
- */
+/** The real screen laid out for a 360 by 720 phone and drawn small. Still, silent and untouchable. */
+@Composable
+private fun CallMiniature(modifier: Modifier, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val still = remember { CallMotion(reduce = true, still = true, ownsWindow = false) }
+    BoxWithConstraints(modifier.aspectRatio(0.5f).clip(RoundedCornerShape(16.dp)).clearAndSetSemantics { }) {
+        val scale = maxWidth / 360.dp
+        CompositionLocalProvider(LocalDensity provides Density(density.density * scale, 1f), LocalCallMotion provides still) {
+            Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.safeDrawing)) { content() }
+        }
+    }
+}
+
+/** A call screen fed by a made-up session. Controls work on local state only when callbacks are given. */
+@Composable
+private fun PreviewCall(
+    bundle: CallBundleId, session: ChatyCallSession, live: Boolean = false, onEnd: () -> Unit = {}, onBack: () -> Unit = {},
+    onChange: (ChatyCallSession) -> Unit = {},
+) = OngoingCallScreen(
+    session = session, callDurationSeconds = if (session.state == CallSessionState.connected || session.state == CallSessionState.ended) PREVIEW_SECONDS else 0,
+    hasLocalMedia = false, videoSurfaces = null, setupError = null, template = resolveCallBundlePresentation(bundle.id, session.state).template,
+    pictureInPictureEnabled = false, onBack = onBack, onSessionGone = {}, onEndCall = onEnd,
+    onToggleMute = { onChange(session.copy(isMuted = !session.isMuted)) },
+    onToggleCamera = { onChange(session.copy(isCameraOff = !session.isCameraOff)) },
+    onSwitchCamera = { onChange(session.copy(isFrontCamera = !session.isFrontCamera)) },
+    onToggleScreenShare = {}, onToggleAudioRoute = { onChange(session.copy(audioRoute = it)) }, onEnterNativePip = {},
+    autoHideControls = live, bundleId = bundle, observeNativePip = false,
+    onToggleHold = if (session.state == CallSessionState.connected || session.state == CallSessionState.ended) ({ onChange(session.copy(isLocallyHeld = !session.isLocallyHeld)) }) else null,
+    onCallTools = null, standInVideo = session.isVideo,
+)
+
+private enum class PreviewStage(val label: String) {
+    Incoming("Incoming"), Calling("Calling"), Voice("Voice"), Video("Video"), Ended("Ended"), Group("Group")
+}
+
+private val Progress = listOf(
+    CallSessionState.ringing to "Ringing", CallSessionState.connecting to "Connecting", CallSessionState.reconnecting to "Reconnecting",
+)
+private val Outcomes = listOf(
+    CallSessionState.ended to "Ended", CallSessionState.declined to "Declined", CallSessionState.missed to "No answer",
+    CallSessionState.busy to "Busy", CallSessionState.failed to "Failed",
+)
+
+/** One design at full size, in every state. Buttons work here and change nothing outside. */
 @Composable
 fun CallBundleLivePreviewScreen(
     bundleId: CallBundleId,
     onClose: () -> Unit,
     onApply: () -> Unit,
+    inUse: Boolean = false,
+    applying: Boolean = false,
+    onApplyTo: ((BundleApplyTarget) -> Unit)? = null,
 ) {
-    val previewColors = MaterialTheme.colorScheme
-    var previewTab by remember { mutableIntStateOf(0) }
-    // 0: Incoming, 1: Active 1:1, 2: Group Meeting, 3: Invite Screen, 4: Compact Cards
+    val colors = LocalAppColors.current
+    val config = LocalThemeConfig.current
+    var stage by remember(bundleId) { mutableStateOf(PreviewStage.Incoming) }
+    var locked by remember(bundleId) { mutableStateOf(false) }
+    var video by remember(bundleId) { mutableStateOf(false) }
+    var progress by remember(bundleId) { mutableStateOf(CallSessionState.ringing) }
+    var outcome by remember(bundleId) { mutableStateOf(CallSessionState.ended) }
+    var dark by remember(bundleId) { mutableStateOf(config.isDark) }
+    var session by remember(bundleId) { mutableStateOf(PreviewSession.copy(audioRoute = AudioRouteType.earpiece)) }
+    var menu by remember { mutableStateOf(false) }
+    val slides = bundleId == CallBundleId.APPLE_IOS || bundleId == CallBundleId.CHATY_DEFAULT || bundleId == CallBundleId.LIQUID_GLASS
 
-    val mockSession = remember {
-        ChatyCallSession(
-            callId = "preview_call_101",
-            remoteUserId = "user_42",
-            remoteDisplayName = "Sophia Martinez",
-            remoteAvatarInitials = "SM",
-            remoteAvatarColorHex = "#8B5CF6",
-            isVideo = true,
-            isOutgoing = false,
-            state = CallSessionState.connected,
-            startedAt = java.time.Instant.EPOCH,
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        ChatyAppBar(bundleId.displayName, onBack = onClose, actions = {
+            if (bundleId.followsTheme) IconAction(if (dark) ChatyIconId.sun else ChatyIconId.moon, if (dark) "Preview in light" else "Preview in dark") { dark = !dark }
+            if (inUse) Text("In use", Modifier.padding(horizontal = 12.dp), color = colors.primary, fontSize = 15.sp, fontWeight = FontWeight.W600)
+            else ChatyActionButton(onClick = onApply, label = "Apply", enabled = !applying)
+            if (onApplyTo != null) Box {
+                IconAction(ChatyIconId.more, "More ways to apply") { menu = true }
+                ChatyDropdownMenu(menu, { menu = false }) {
+                    ChatyDropdownMenuItem({ Text("Calls and messages") }, { menu = false; onApplyTo(BundleApplyTarget.BOTH) }, enabled = !applying)
+                    ChatyDropdownMenuItem({ Text("Messages only") }, { menu = false; onApplyTo(BundleApplyTarget.MESSAGES) }, enabled = !applying)
+                }
+            }
+        })
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PreviewStage.entries.forEach { item ->
+                Choice(item.label, item == stage) { stage = item }
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            when (stage) {
+                PreviewStage.Incoming -> {
+                    Choice("Video call", video) { video = !video }
+                    if (slides) Choice("Phone locked", locked) { locked = !locked }
+                }
+                PreviewStage.Calling -> Progress.forEach { (state, label) -> Choice(label, progress == state) { progress = state } }
+                PreviewStage.Ended -> Outcomes.forEach { (state, label) -> Choice(label, outcome == state) { outcome = state } }
+                PreviewStage.Voice, PreviewStage.Video, PreviewStage.Group -> Unit
+            }
+        }
+        if (stage == PreviewStage.Group) Text(
+            "Group calls are not in Chaty yet. This is how they would look.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            color = colors.foregroundSecondary, fontSize = 14.sp,
         )
-    }
-
-    val mockParticipants = remember {
-        listOf(
-            GroupMeetingParticipant("1", "Sophia Martinez", "smartinez", isSpeaking = true),
-            GroupMeetingParticipant("2", "Alexander Wright", "awright", isSpeaking = false),
-            GroupMeetingParticipant("3", "Emily Chen", "echen", isSpeaking = false),
-            GroupMeetingParticipant("4", "David Kim", "dkim", isSpeaking = false),
-        )
-    }
-
-    val mockContacts = remember {
-        listOf(
-            CallContactOption("c1", "Miracle Donin"),
-            CallContactOption("c2", "Skylar Workman"),
-            CallContactOption("c3", "Ann Calzoni"),
-            CallContactOption("c4", "James Workman"),
-            CallContactOption("c5", "Mira Bergson"),
-        )
-    }
-
-    var previewMuted by remember(bundleId) { mutableStateOf(false) }
-    var previewCameraOff by remember(bundleId) { mutableStateOf(false) }
-    var previewFrontCamera by remember(bundleId) { mutableStateOf(true) }
-    var previewSharing by remember(bundleId) { mutableStateOf(false) }
-    var previewRoute by remember(bundleId) { mutableStateOf(com.example.chat.data.services.AudioRouteType.speaker) }
-    var invitedIds by remember { mutableStateOf(setOf<String>()) }
-    var previewSpeakerFocused by remember(bundleId) { mutableStateOf(true) }
-
-    Scaffold(
-        topBar = {
-            // Prior preview chrome: fixed dark surface and white foregrounds.
-            Surface(color = previewColors.surface) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onClose) {
-                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = "Close", color = previewColors.onSurface)
-                            }
-                            Text(
-                                text = "Preview: ${bundleId.displayName}",
-                                color = previewColors.onSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
+        Spacer(Modifier.height(6.dp))
+        val reduce = rememberChatyReduceMotion()
+        val motion = remember(reduce) { CallMotion(reduce, ownsWindow = false) }
+        val previewConfig = if (dark == config.isDark) config else ThemePresets.getSystemDefaultTheme(platformIsLight = !dark)
+        Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+            ChatyTheme(previewConfig) {
+                CompositionLocalProvider(LocalCallMotion provides motion) {
+                    when (stage) {
+                        PreviewStage.Incoming -> BundleIncomingCallView(
+                            bundleId, PreviewSession.copy(isVideo = video), onAccept = { stage = if (video) PreviewStage.Video else PreviewStage.Voice },
+                            onDecline = { outcome = CallSessionState.declined; stage = PreviewStage.Ended }, locked = locked,
+                        )
+                        PreviewStage.Group -> PreviewGroup(bundleId) { outcome = CallSessionState.ended; stage = PreviewStage.Ended }
+                        else -> {
+                            val shown = session.copy(
+                                state = when (stage) {
+                                    PreviewStage.Calling -> progress
+                                    PreviewStage.Ended -> outcome
+                                    else -> CallSessionState.connected
+                                },
+                                isOutgoing = stage == PreviewStage.Calling || stage == PreviewStage.Ended, isVideo = stage == PreviewStage.Video,
                             )
-                        }
-                        Button(
-                            onClick = onApply,
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        ) {
-                            Text("Apply Bundle")
-                        }
-                    }
-
-                    // CALL-R1-56: nine peer tabs -> three phase groups with sub-chips (Hick).
-                    val previewGroups = listOf(
-                        "Call states" to listOf(0 to "Incoming", 5 to "Outgoing", 6 to "Connecting", 7 to "Reconnecting"),
-                        "Active" to listOf(1 to "Active 1:1", 8 to "Active video", 4 to "Production PiP"),
-                        "Concepts" to listOf(2 to "Group concept", 3 to "Invite concept"),
-                    )
-                    var previewGroup by remember { mutableIntStateOf(0) }
-                    androidx.compose.material3.TabRow(
-                        selectedTabIndex = previewGroup,
-                        containerColor = Color.Transparent,
-                        contentColor = previewColors.onSurface,
-                    ) {
-                        previewGroups.forEachIndexed { gi, group ->
-                            Tab(
-                                selected = previewGroup == gi,
-                                onClick = { previewGroup = gi; previewTab = group.second.first().first },
-                                text = { Text(group.first) },
-                            )
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        previewGroups[previewGroup].second.forEach { entry ->
-                            val chipSelected = previewTab == entry.first
-                            TextButton(onClick = { previewTab = entry.first }) {
-                                Text(
-                                    entry.second,
-                                    color = if (chipSelected) previewColors.onSurface else previewColors.onSurfaceVariant,
-                                    fontWeight = if (chipSelected) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 13.sp,
-                                )
-                            }
+                            PreviewCall(bundleId, shown, live = true, onEnd = { outcome = CallSessionState.ended; stage = PreviewStage.Ended }, onBack = onClose, onChange = { session = it })
                         }
                     }
                 }
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            when (previewTab) {
-                0 -> BundleIncomingCallView(
-                    bundleId = bundleId,
-                    session = mockSession.copy(state = CallSessionState.incoming),
-                    onAccept = { previewTab = 1 },
-                    onDecline = onClose,
-                )
-                1, 5, 6, 7, 8 -> {
-                    val state = when (previewTab) {
-                        5 -> CallSessionState.ringing
-                        6 -> CallSessionState.connecting
-                        7 -> CallSessionState.reconnecting
-                        else -> CallSessionState.connected
-                    }
-                    val presentation = resolveCallBundlePresentation(bundleId.id, state)
-                    val previewSession = mockSession.copy(
-                        state = state, isVideo = previewTab == 8, isOutgoing = previewTab == 5,
-                        isMuted = previewMuted, isCameraOff = previewCameraOff,
-                        isFrontCamera = previewFrontCamera, isSharingScreen = previewSharing,
-                        audioRoute = previewRoute, isDemo = true,
-                    )
-                    com.example.chat.ui.calls.OngoingCallScreen(
-                        session = previewSession,
-                        callDurationSeconds = if (presentation.showConnectedDuration) 142 else 0,
-                        hasLocalMedia = false, videoSurfaces = null, setupError = null,
-                        template = presentation.template, bundleId = presentation.bundleId,
-                        pictureInPictureEnabled = false, autoHideControls = false, observeNativePip = false,
-                        onBack = onClose, onSessionGone = onClose, onEndCall = onClose,
-                        onToggleMute = { previewMuted = !previewMuted },
-                        onToggleCamera = { previewCameraOff = !previewCameraOff },
-                        onSwitchCamera = { previewFrontCamera = !previewFrontCamera },
-                        onToggleScreenShare = { previewSharing = !previewSharing },
-                        onToggleAudioRoute = { previewRoute = it }, onEnterNativePip = onClose,
-                    )
-                }
-                2 -> BundleGroupMeetingView(
-                    bundleId = bundleId,
-                    meetingTitle = "Weekly Sync",
-                    durationSeconds = 240,
-                    participants = mockParticipants,
-                    isSpeakerFocused = previewSpeakerFocused,
-                    onToggleSpeakerFocus = { previewSpeakerFocused = !previewSpeakerFocused },
-                    onInviteClicked = { previewTab = 3 },
-                    onLeaveMeeting = onClose,
-                )
-                3 -> BundleParticipantInviteSheet(
-                    bundleId = bundleId,
-                    contacts = mockContacts,
-                    invitedContactIds = invitedIds,
-                    onToggleInvite = { id ->
-                        invitedIds = if (invitedIds.contains(id)) invitedIds - id else invitedIds + id
-                    },
-                    onClose = { previewTab = 2 },
-                )
-                4 -> com.example.chat.ui.calls.InAppCallPip(
-                    bundleId = bundleId,
-                    session = mockSession.copy(state = CallSessionState.connected),
-                    videoSurfaces = null,
-                    durationSeconds = 142,
-                    onTap = { previewTab = 8 },
-                    onCollapseToIsland = { previewTab = 1 },
-                    onEndCall = onClose,
-                )
-            }
-            if (previewTab == 2 || previewTab == 3) {
-                Text(
-                    text = "Concept fixture only: group calling is not available in the current runtime.",
-                    color = previewColors.onSurface,
-                    fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.BottomCenter).background(previewColors.surface).padding(8.dp),
-                )
             }
         }
     }
 }
+
+@Composable
+private fun PreviewGroup(bundle: CallBundleId, onLeave: () -> Unit) {
+    var muted by remember { mutableStateOf(false) }
+    var camera by remember { mutableStateOf(true) }
+    var speaker by remember { mutableStateOf(true) }
+    val people = remember {
+        listOf(
+            GroupMeetingParticipant("1", "Sophia Martinez", "SM", isSpeaking = true), GroupMeetingParticipant("2", "Alex Wright", "AW"),
+            GroupMeetingParticipant("3", "Emily Chen", "EC", isMuted = true), GroupMeetingParticipant("4", "David Kim", "DK"),
+        )
+    }
+    BundleGroupMeetingView(
+        bundle, "Weekend trip", 240, people,
+        listOf(
+            CallControlItem("Mute", if (muted) ChatyIconId.microphoneOff else ChatyIconId.microphone, on = muted, toggle = true) { muted = !muted },
+            CallControlItem("Speaker", ChatyIconId.speaker, on = speaker, toggle = true) { speaker = !speaker },
+            CallControlItem("Camera", if (camera) ChatyIconId.callVideo else ChatyIconId.callVideoOff, on = camera, toggle = true) { camera = !camera },
+        ),
+        onLeave,
+    )
+}
+
+@Composable
+private fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Box(Modifier.heightIn(min = 48.dp).selectable(chosen, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(
+            label, Modifier.clip(CircleShape).background(if (chosen) colors.primary else colors.background).padding(horizontal = 14.dp, vertical = 8.dp),
+            color = if (chosen) colors.onPrimary else colors.foregroundSecondary, fontSize = 14.sp, fontWeight = FontWeight.W600,
+        )
+    }
+}
+
+@Composable
+private fun IconAction(icon: ChatyIconId, label: String, onClick: () -> Unit) = Box(
+    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center,
+) { ChatyIcon(icon, size = 22.dp, color = LocalAppColors.current.foreground, semanticLabel = label) }

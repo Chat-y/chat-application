@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's chat bubble. 288dp is the size Android 12 draws a launch icon at, so the system screen,
+     the window behind it and the first app frame all show the mark at the same size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+    <group android:scaleX="1.86" android:scaleY="1.86" android:translateX="43.56" android:translateY="43.56">
+        <path android:fillColor="@color/chaty_launch_mark" android:fillType="evenOdd"
+            android:pathData="M54,26c-15.46,0 -28,10.4 -28,23.2c0,7.3 3.6,13.8 9.4,18.1L34,82l15.5,-8.1c1.5,0.2 2.9,0.3 4.5,0.3c15.46,0 28,-10.4 28,-23.2c0,-12.8 -12.54,-25 -28,-25zM42,47h24v4h-24zM42,55h16v4h-16z" />
+    </group>
+</vector>

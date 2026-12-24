@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The default theme background and accent. The launch screen and SplashScreen both read these. -->
+    <color name="chaty_launch_background">#FFF1F8FC</color>
+    <color name="chaty_launch_mark">#FF025D7F</color>
+</resources>

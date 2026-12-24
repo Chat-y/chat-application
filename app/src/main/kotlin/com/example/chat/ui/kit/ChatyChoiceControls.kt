@@ -107,6 +107,8 @@ fun ChatyTaskField(
     val c = LocalAppColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
+    val fieldShape = androidx.compose.foundation.shape.RoundedCornerShape(
+        if (com.example.chat.ui.theme.LocalChatyForm.current.id == com.example.chat.ui.theme.ChatyFormId.Crisp) 8.dp else 18.dp)
     // Semantics and the caller modifier stay on the actual editor, not an outer layout.
     BasicTextField(
         value = value, onValueChange = onValueChange, enabled = enabled, readOnly = readOnly,
@@ -124,8 +126,8 @@ fun ChatyTaskField(
         decorationBox = { input ->
             Column {
                 Row(
-                    Modifier.clip(ChatyModalShape).background(if (enabled || !styleDisabled) c.inputFill else c.disabled)
-                        .border(ChatyFieldMetrics.borderWidth, if (errorMessage != null) c.error else if (emphasizeFocus && focused && enabled) c.accent else c.inputBorder, ChatyModalShape)
+                    Modifier.clip(fieldShape).background(if (enabled || !styleDisabled) chatyTileColor() else c.disabled)
+                        .border(ChatyFieldMetrics.borderWidth, if (errorMessage != null) c.error else if (emphasizeFocus && focused && enabled) c.accent else c.foreground.copy(alpha = 0.07f), fieldShape)
                         .heightIn(min = ChatyFieldMetrics.minimumHeight(!textArea, density)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -223,15 +225,22 @@ fun ChatyChoiceTile(
 ) {
     val c = LocalAppColors.current
     val filled = prominent || selected
+    val stillTile = rememberChatyReduceMotion()
+    // Picking a tile rounds it into a full pill and fills it; the others keep their softer corners.
+    val round by androidx.compose.animation.core.animateFloatAsState(if (filled) 24f else 13f,
+        ChatySprings.toggle.specOrSnap(stillTile), label = "choiceCorner")
+    val tileShape = androidx.compose.foundation.shape.RoundedCornerShape(round.coerceAtLeast(0f).dp)
+    val container by androidx.compose.animation.animateColorAsState(
+        if (prominent && !enabled) c.disabled else if (filled) c.accent else chatyTileColor(),
+        ChatySprings.release.specOrSnap(stillTile), label = "choiceFill")
     Row(
         modifier
             .then(if (errorMessage != null || statusMessage != null) Modifier.semantics {
                 errorMessage?.let { error(it) }
                 statusMessage?.let { stateDescription = it }
             } else Modifier)
-            .clip(ChatyActionShape)
-            .background(if (prominent && !enabled) c.disabled else if (prominent) c.accent else if (selected) c.accent.copy(alpha = 0.12f) else c.surface)
-            .border(1.dp, if (prominent && !enabled) c.border else if (filled) c.accent.copy(alpha = 0.6f) else c.border, ChatyActionShape)
+            .clip(tileShape)
+            .background(container)
 //             .then(if (role == Role.Checkbox) Modifier.toggleable(value = selected, enabled = enabled, role = role, onValueChange = { onClick() })
 //                 else Modifier.selectable(selected = selected, enabled = enabled, role = role, onClick = onClick))
             .then(if (onLongClick != null) Modifier.semantics { this.selected = selected }
@@ -239,12 +248,12 @@ fun ChatyChoiceTile(
                     onLongClickLabel = onLongClickLabel, onLongClick = onLongClick)
                 else if (role == Role.Checkbox) Modifier.toggleable(value = selected, enabled = enabled, role = role, onValueChange = { onClick() })
                 else Modifier.selectable(selected = selected, enabled = enabled, role = role, onClick = onClick))
-            .sizeIn(minWidth = 48.dp, minHeight = 38.dp).padding(horizontal = if (compact) 4.dp else 14.dp, vertical = 8.dp),
+            .sizeIn(minWidth = 48.dp, minHeight = 40.dp).padding(horizontal = if (compact) 4.dp else 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         val promFill = if (enabled) c.accent else c.disabled
-        val foreground = if (!enabled) (if (prominent) chatyReadableOn(promFill, c.foregroundSecondary, c.foreground) else c.disabledForeground) else if (prominent) chatyReadableOn(promFill, c.onAccent, c.foreground) else if (selected) c.accent else c.foreground
+        val foreground = if (!enabled) (if (prominent) chatyReadableOn(promFill, c.foregroundSecondary, c.foreground) else c.disabledForeground) else if (prominent) chatyReadableOn(promFill, c.onAccent, c.foreground) else if (selected) chatyReadableOn(c.accent, c.onAccent, c.foreground) else c.foreground
         // Semantic IDs resolve through the active app icon pack, including future defaults.
         val actionIcon = leadingIcon ?: when (label) {
             "Apply" -> ChatyIconId.check
@@ -264,7 +273,7 @@ fun ChatyChoiceTile(
             Text(label, color = foreground, fontSize = 13.sp,
                 fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1, softWrap = false)
-            Text(message, color = if (prominent) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp,
+            Text(message, color = if (filled) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp,
                 maxLines = 1, softWrap = false)
         }
     }

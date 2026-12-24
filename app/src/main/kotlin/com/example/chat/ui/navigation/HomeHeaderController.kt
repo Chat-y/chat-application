@@ -6,7 +6,7 @@ import com.example.chat.domain.models.HomePreferences
 import com.example.chat.ui.chats.home.*
 
 /** Account-owned values/events only. No page composable or execution callback is retained. */
-internal enum class HeaderAction { RefreshHome, TogglePrivacyCurtain, ClearSelection, TogglePin, Delete, ToggleMute, ToggleArchive, ToggleLock, MarkUnread, MarkRead, SelectAll, Invert, Inspect, ExitSelection, SplitChat, ToggleSearch, IdentityTap, IdentityLongPress, OpenOverflowMenu, CheckHomeAppearance, Dismiss, OpenViewOptions, OpenScratchpad, OpenSavedViews, OpenViewHistory, OpenShortcutHelp, MarkAllAsRead, MessageANumber, OpenArchived, ChangeQuery, SetGhostMode, ShowNotice, OpenPlan, OpenConnectionDetail, NavOpenProfile, NavOpenAccountSwitcher, NavOpenSettings, NavOpenNotifications, NavOpenSecuritySettings, NavOpenGlobalSearch, NavOpenQr, NavOpenLinkedDevices, NavNewCall, NavOpenStarredMessages, NavOpenMessageManagement, NavOpenLockedVault, NavOpenCameraEffects, NavWhoCanCallMe, NavShareApp, NavRestartApp, NavToggleBrightness, NavSelectPlan, NavOpenTasks, NavOpenUpdates, NavOpenSplitChat, NavOpenNewChat, NavMessageNumber }
+internal enum class HeaderAction { TogglePrivacyCurtain, ClearSelection, TogglePin, Delete, ToggleMute, ToggleArchive, ToggleLock, MarkUnread, MarkRead, SelectAll, Invert, Inspect, ExitSelection, SplitChat, ToggleSearch, IdentityTap, IdentityLongPress, OpenOverflowMenu, CheckHomeAppearance, Dismiss, OpenViewOptions, OpenScratchpad, OpenSavedViews, OpenViewHistory, OpenShortcutHelp, MarkAllAsRead, MessageANumber, OpenArchived, ChangeQuery, SetGhostMode, ShowNotice, OpenPlan, OpenConnectionDetail, NavOpenProfile, NavOpenAccountSwitcher, NavOpenSettings, NavOpenNotifications, NavOpenSecuritySettings, NavOpenGlobalSearch, NavOpenQr, NavOpenLinkedDevices, NavNewCall, NavOpenStarredMessages, NavOpenMessageManagement, NavOpenLockedVault, NavOpenCameraEffects, NavWhoCanCallMe, NavShareApp, NavRestartApp, NavToggleBrightness, NavSelectPlan, NavOpenTasks, NavOpenUpdates, NavOpenSplitChat, NavOpenNewChat, NavMessageNumber }
 internal val HeaderAction.selectionSensitive: Boolean get() = this in setOf(
     HeaderAction.ClearSelection, HeaderAction.TogglePin, HeaderAction.Delete, HeaderAction.ToggleMute,
     HeaderAction.ToggleArchive, HeaderAction.ToggleLock, HeaderAction.MarkUnread, HeaderAction.MarkRead,
@@ -45,7 +45,7 @@ internal data class QueuedHeaderEvent(val sequence: Long, val mount: Long, val s
         receiverReady = false; mountGeneration++; events.clear(); model = null
         overflowOpen = false
         // Published Home-tool facts are cleared with the receiver so a stale FAB entry cannot act.
-        canRefresh = false; refreshing = false; hasVisibleChats = false
+        hasVisibleChats = false
     }
     fun recoverReceiverAfterFailure() {
         // Drop the failed event and all possibly related queued operations; never replay effects.
@@ -69,8 +69,6 @@ internal data class QueuedHeaderEvent(val sequence: Long, val mount: Long, val s
     // Home tools hosted by the chats FAB menu. ChatsHomeScreen publishes read-only facts at its page root;
     // the FAB sends RefreshHome / TogglePrivacyCurtain through the scoped HeaderEvent queue (no raw callbacks).
     // fabHostsHomeTools is set only by a mounted chats FAB, so the old chips stay when no FAB hosts them.
-    var canRefresh by mutableStateOf(false)
-    var refreshing by mutableStateOf(false)
     // True when the Home list shows entries (the same predicate that gates the old curtain chip).
     var hasVisibleChats by mutableStateOf(false)
     var fabHostsHomeTools by mutableStateOf(false)

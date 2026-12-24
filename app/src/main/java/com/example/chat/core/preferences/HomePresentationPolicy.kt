@@ -6,19 +6,22 @@ object HomePresentationPolicy {
     fun storedStyle(value: String): String {
         val named = listOf("Chaty Default", "ONE UI", "WhatsApp UI Stock", "IOS STYLE", "BUBBLES TAB STYLE",
             "BASIC TAB STYLE", "WhatsApp OLD UI", "Floating Rail", "3D Perspective Drawer", "Modern Side Menu",
-            "Curved Radial Menu", "Instagram Style", "Telegram Style")
+            "Curved Radial Menu", "Instagram Style", "Telegram Style",
+            "Material Expressive", "Minimal", "Liquid Glass")
         return named.firstOrNull { it.equals(value.trim(), ignoreCase = true) }
             ?: if (isDefault(value)) "Chaty Default" else HomePresetNormalizer.homeStyle(value)
     }
+    /** Templates that keep Chaty's layout and replace its shapes, type and bottom bar. */
+    private val shapedStyles = setOf("material expressive", "minimal", "liquid glass")
     fun isDefault(value: String): Boolean = value.trim().lowercase() in setOf("chaty", "default", "chaty default")
     fun isOneUi(value: String): Boolean = value.trim().lowercase() in setOf("cards", "one ui")
     fun listStyle(value: String): String = when {
-        isDefault(value) -> "Cards"
+        isDefault(value) || value.trim().lowercase() in setOf("material expressive", "liquid glass") -> "Cards"
         isOneUi(value) -> "Chaty Default"
         else -> HomePresetNormalizer.homeStyle(value)
     }
     fun navigationStyle(value: String): String = when {
-        isDefault(value) -> "ONE UI"
+        isDefault(value) || value.trim().lowercase() in shapedStyles -> "ONE UI"
         isOneUi(value) -> "WhatsApp UI Stock"
         else -> value
     }

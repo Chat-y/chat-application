@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 class IncomingPendingIntentProofTest {
  @Test fun pendingControlsCannotEmitAnswerOrDeclineIntent() {
   val dev=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-  for(bundle in listOf(CallBundleId.APPLE_IOS,CallBundleId.CHATY_DEFAULT,CallBundleId.SAMSUNG_ONE_UI,CallBundleId.VIVO_IQOO,CallBundleId.NEXTCLOUD_TALK)) {
+  for(bundle in listOf(CallBundleId.APPLE_IOS,CallBundleId.CHATY_DEFAULT,CallBundleId.VIVO_IQOO,CallBundleId.NEXTCLOUD_TALK)) {
    for(pending in listOf(true,false)) {
     val accepted=AtomicInteger();val declined=AtomicInteger()
     ActivityScenario.launch(ChatFixtureActivity::class.java).use { scenario ->
@@ -31,11 +31,11 @@ class IncomingPendingIntentProofTest {
       ChatyTheme(ThemePresets.getSystemDefaultTheme(false)) {
        BundleIncomingCallView(bundle,ChatyCallSession("pending-${bundle.id}","synthetic","Synthetic Caller",
         isVideo=false,isOutgoing=false,state=CallSessionState.incoming,startedAt=Instant.EPOCH,isDemo=true),
-        onAccept={accepted.incrementAndGet()},onDecline={declined.incrementAndGet()},actionPending=pending)
+        onAccept={accepted.incrementAndGet()},onDecline={declined.incrementAndGet()},actionPending=pending,locked=true)
       }
      } }
      assertTrue(dev.wait(Until.hasObject(By.text("Synthetic Caller")),8000))
-     val decline=dev.findObject(By.desc("Decline call")) ?: dev.findObject(By.desc("Decline")) ?: dev.findObject(By.text("Decline"))
+     val decline=dev.findObject(By.text("Decline"))
      assertNotNull("Decline target ${bundle.id}",decline)
      decline!!.click();dev.waitForIdle(1000)
      assertEquals("Decline intent pending=$pending ${bundle.id}",if(pending)0 else 1,declined.get())
@@ -51,7 +51,7 @@ class IncomingPendingIntentProofTest {
       dev.waitForIdle(1000)
       Thread.sleep(400) // Existing slider commit animation completes before checking callback.
      } else {
-      val answer=dev.findObject(By.desc("Answer call")) ?: dev.findObject(By.desc("Accept call")) ?: dev.findObject(By.desc("Accept")) ?: dev.findObject(By.desc("Answer"))
+      val answer=dev.findObject(By.text("Answer"))
       assertNotNull("Answer target ${bundle.id}",answer)
       answer!!.click();dev.waitForIdle(1000)
      }

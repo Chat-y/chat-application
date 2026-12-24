@@ -1,5 +1,6 @@
 package com.example.chat.ui.auth
 
+import com.example.chat.ui.kit.specOrSnap
 import com.example.chat.ui.core.components.auth.ChatyUiTokens
 
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -8,9 +9,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.LocalFocusManager
@@ -36,17 +33,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.LockReset
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -55,31 +44,23 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.chat.core.theme.ThemeConfig
 import com.example.chat.core.theme.argbWithAlpha
 import com.example.chat.ui.theme.LocalAppColors
 
 private fun c(argb: Long): Color = Color(argb)
 
-/**48dp clickable accessibility target around a24dp decorative chevron. */
+/** Back button with a 48dp target, also used by a few pages outside sign-in. */
 @Composable
 fun AuthBackButton(onClick: () -> Unit) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
     com.example.chat.ui.core.components.auth.ChatyBackButton(onClick, com.example.chat.ui.theme.LocalThemeConfig.current)
 }
 
@@ -104,6 +85,8 @@ fun AuthTextField(
     imeAction: ImeAction = ImeAction.Next,
     onDone: (() -> Unit)? = null,
     autofillTypes: List<String> = emptyList(),
+    /** Shown under the field while there is no error. */
+    supporting: String? = null,
 ) {
     com.example.chat.ui.core.components.auth.AuthInputPrivacy {
     val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
@@ -126,17 +109,20 @@ fun AuthTextField(
     val focused by interaction.collectIsFocusedAsState()
     val reduced = com.example.chat.ui.kit.rememberChatyReduceMotion()
     val focusTint by androidx.compose.animation.animateColorAsState(
-        targetValue = if (focused) c(theme.accentColor) else colors.border,
+        targetValue = if (focused) c(theme.accentColor) else colors.foreground.copy(alpha = 0.07f),
         animationSpec = androidx.compose.animation.core.tween(if (reduced) 0 else com.example.chat.ui.kit.ChatyMotion.fastMs),
         label = authCopy("auth-focus-outline"),
     )
-    val floatingLabel: (@Composable () -> Unit)? = if (capsule) null else ({ Text(label) })
+    // The label sits above the field at all times, so it is never hidden by what is typed.
+    val fieldFill = com.example.chat.ui.kit.chatyTileColor()
+    val fieldInk = fieldFill.toArgb()
     Column(modifier = modifier.padding(vertical=ChatyUiTokens.touchGap / 2)) {
         Text(
             label,
-            color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor),
-            fontSize = ChatyUiTokens.text14,
-            fontWeight = FontWeight.Bold,
+            color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
+            fontSize = ChatyUiTokens.text13,
+            fontWeight = FontWeight.W600,
+            modifier = Modifier.padding(start = ChatyUiTokens.space4),
         )
         Spacer(Modifier.height(ChatyUiTokens.space8))
         OutlinedTextField(
@@ -153,13 +139,12 @@ fun AuthTextField(
                     if (autofillTypes.isNotEmpty() && !readOnly) {
                         if (state.isFocused) autofill?.requestAutofillForNode(node) else autofill?.cancelAutofillForNode(node)
                     }
-                }.heightIn(min = if (capsule) AuthCapsuleTokens.controlHeight else ChatyUiTokens.space0).testTag("auth-field-" + label.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-'))
+                }.heightIn(min = AuthCapsuleTokens.controlHeight).testTag("auth-field-" + label.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-'))
                 .semantics { contentDescription = label },
-            label = floatingLabel,
             placeholder = {
                 Text(
                     hintText,
-                    color = Color(AuthPresentationPolicy.readableText(theme.secondaryTextColor.toInt(), colors.inputFill.toArgb())),
+                    color = Color(AuthPresentationPolicy.readableText(theme.secondaryTextColor.toInt(), fieldInk)),
                     fontSize = ChatyUiTokens.text14,
                 )
             },
@@ -169,14 +154,9 @@ fun AuthTextField(
                 onNext = { if (!focus.moveFocus(FocusDirection.Next)) focus.clearFocus() },
                 onDone = { focus.clearFocus(); onDone?.invoke() }),
             isError = error != null,
-            supportingText = (error ?: if (capsLockOn && keyboardType == KeyboardType.Password) authCopy("Caps Lock is on") else null)?.let { message -> {
-                Row(verticalAlignment = Alignment.Top) {
-                    if (capsule) {
-                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.errorOutline, size = ChatyUiTokens.space16, color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor))
-                        Spacer(Modifier.width(ChatyUiTokens.touchGap))
-                    }
-                    Text(authCopy(message), color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor), fontSize = ChatyUiTokens.text12)
-                }
+            supportingText = (error ?: if (capsLockOn && keyboardType == KeyboardType.Password) authCopy("Caps Lock is on") else supporting)?.let { message -> {
+                Text(authCopy(message), color = if (error != null) com.example.chat.ui.auth.authReadable(theme, theme.dangerColor)
+                    else com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor), fontSize = ChatyUiTokens.text12)
             } },
             leadingIcon = prefixIcon,
             trailingIcon = suffixIcon ?: if(value.contains('@') && keyboardType==KeyboardType.Email && error==null && com.example.chat.core.validators.ChatyValidators.validateEmail(value)==null) ({
@@ -184,15 +164,15 @@ fun AuthTextField(
             }) else null,
             singleLine = true,
             interactionSource = interaction,
-            shape = if (capsule) AuthCapsuleTokens.shape else ChatyUiTokens.cardShape,
+            shape = authFieldShape(),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color(AuthPresentationPolicy.readableText(theme.primaryTextColor.toInt(),colors.inputFill.toArgb())),
-                unfocusedTextColor = Color(AuthPresentationPolicy.readableText(theme.primaryTextColor.toInt(),colors.inputFill.toArgb())),
-                focusedContainerColor = colors.inputFill,
-                unfocusedContainerColor = colors.inputFill,
-                errorContainerColor = colors.inputFill,
+                focusedTextColor = Color(AuthPresentationPolicy.readableText(theme.primaryTextColor.toInt(),fieldInk)),
+                unfocusedTextColor = Color(AuthPresentationPolicy.readableText(theme.primaryTextColor.toInt(),fieldInk)),
+                focusedContainerColor = fieldFill,
+                unfocusedContainerColor = fieldFill,
+                errorContainerColor = fieldFill,
                 focusedBorderColor = if (microMotion) focusTint else c(theme.accentColor),
-                unfocusedBorderColor = colors.border,
+                unfocusedBorderColor = colors.foreground.copy(alpha = 0.07f),
                 errorBorderColor = c(theme.dangerColor),
                 cursorColor = c(theme.accentColor),
             ),
@@ -222,14 +202,14 @@ fun AuthPrimaryButton(
         if (isLoading) { kotlinx.coroutines.delay(8_000L); stillTrying = true }
     }
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed && !reduced) .98f else 1f,
-        androidx.compose.animation.core.tween(if(reduced) 0 else 90), label = authCopy("auth-press"))
+        if (pressed && !reduced) .97f else 1f,
+        com.example.chat.ui.kit.ChatySprings.release.specOrSnap(reduced), label = authCopy("auth-press"))
     Button(
         onClick = onClick,
         interactionSource = interaction,
         enabled = enabled && !isLoading,
         modifier = Modifier.fillMaxWidth().padding(vertical=ChatyUiTokens.touchGap / 2).graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = if (capsule) AuthCapsuleTokens.controlHeight else ChatyUiTokens.space52),
-        shape = if (capsule) AuthCapsuleTokens.shape else ChatyUiTokens.cardShape,
+        shape = com.example.chat.ui.theme.LocalChatyForm.current.actionShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = c(theme.accentColor),
             contentColor = c(AuthPresentationPolicy.readableText(theme.onAccentColor.toInt(), theme.accentColor.toInt()).toLong() and 0xffffffffL),
@@ -239,45 +219,45 @@ fun AuthPrimaryButton(
             disabledContainerColor = c(argbWithAlpha(theme.accentColor, 0.3)),
             disabledContentColor = c(argbWithAlpha(theme.primaryTextColor, 0.6)),
         ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = ChatyUiTokens.controlElevation),
+        elevation = null,
     ) {
         if (isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(ChatyUiTokens.space22),
                 strokeWidth = ChatyUiTokens.space2_2,
-                color = c(theme.onAccentColor),
+                color = androidx.compose.material3.LocalContentColor.current,
             )
-            if (stillTrying) {
-                Spacer(Modifier.width(ChatyUiTokens.space8))
+            Spacer(Modifier.width(ChatyUiTokens.space8))
+            if (!stillTrying) Text(authCopy("Working..."), fontSize = ChatyUiTokens.text16, fontWeight = FontWeight.Bold)
+            else {
                 Text(authCopy("Still trying…"), fontSize = ChatyUiTokens.text14,
                     modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
             }
         } else {
-            Box(Modifier.fillMaxWidth(), contentAlignment=Alignment.Center) {
-                Text(authCopy(text), fontSize = ChatyUiTokens.text16, fontWeight = FontWeight.Bold, letterSpacing = ChatyUiTokens.text0_2)
-                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.arrowRight,
-                    color=c(theme.onAccentColor),size=ChatyUiTokens.space24,modifier=Modifier.align(Alignment.CenterEnd))
-            }
+            Text(authCopy(text), fontSize = ChatyUiTokens.text16, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
 
-/** Outlined button for secondary actions (AuthSecondaryButton). */
+/** Quieter button on a tile, for the action next to the main one. */
 @Composable
-fun AuthSecondaryButton(text: String, theme: ThemeConfig, onClick: () -> Unit) {
+fun AuthSecondaryButton(text: String, theme: ThemeConfig, onClick: () -> Unit, enabled: Boolean = true) {
     val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    val colors = LocalAppColors.current
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical=ChatyUiTokens.touchGap / 2).heightIn(min = ChatyUiTokens.space52),
-        shape = ChatyUiTokens.cardShape,
-        border = androidx.compose.foundation.BorderStroke(
-            ChatyUiTokens.space1_5,
-            c(argbWithAlpha(theme.secondaryTextColor, 0.65)),
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = c(theme.primaryTextColor)),
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val reduced = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed && !reduced) .97f else 1f, com.example.chat.ui.kit.ChatySprings.release.specOrSnap(reduced), label = "authSecondaryPress")
+    val fill = com.example.chat.ui.kit.chatyTileColor()
+    Button(
+        onClick = onClick, enabled = enabled, interactionSource = interaction, elevation = null,
+        modifier = Modifier.fillMaxWidth().padding(vertical=ChatyUiTokens.touchGap / 2).graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = ChatyUiTokens.space52),
+        shape = com.example.chat.ui.theme.LocalChatyForm.current.actionShape,
+        colors = ButtonDefaults.buttonColors(containerColor = fill, disabledContainerColor = fill,
+            contentColor = authReadable(theme, theme.primaryTextColor, com.example.chat.ui.theme.chatyTileArgb(theme)),
+            disabledContentColor = c(argbWithAlpha(theme.primaryTextColor, 0.5))),
     ) {
-        Text(authCopy(text), fontSize = ChatyUiTokens.text16, fontWeight = FontWeight.Bold, letterSpacing = ChatyUiTokens.text0_2)
+        Text(authCopy(text), fontSize = ChatyUiTokens.text16, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -299,101 +279,18 @@ fun AuthOrDivider(theme: ThemeConfig) {
     }
 }
 
-/** Custom vector-style illustration for auth screens (AuthIllustration).
- *  type: 'welcome', 'forgot_password', 'otp'. */
+/** The brand mark. [type] and [height] are kept for existing callers. */
 @Composable
-fun AuthIllustration(type: String, theme: ThemeConfig, height: Int = 180) {
-    // Previous decorative illustrations retained inactive; auth headers now
-    // use only the shared message icon, independent of purpose.
-    Box(Modifier.fillMaxWidth().padding(vertical = ChatyUiTokens.space16), contentAlignment = Alignment.Center) {
-        com.example.chat.ui.core.components.auth.ChatyAppAuthIcon()
-    }
-}
-//     val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-//     val colors = LocalAppColors.current
-//     val (mainIcon: ImageVector, badgeText: String) = remember(type,authCopy) { when (type) {
-//         "forgot_password" -> Icons.Rounded.LockReset to authCopy("Reset Access")
-//         "otp" -> Icons.Rounded.VerifiedUser to authCopy("Email verification")
-//         "login" -> Icons.Rounded.Forum to authCopy("Welcome back")
-//         "register" -> Icons.Rounded.VerifiedUser to authCopy("Your new account")
-//         "success" -> Icons.Rounded.VerifiedUser to authCopy("You're ready")
-//         else -> Icons.Rounded.Forum to authCopy("Fast & Private")
-//     }}
-//     Box(
-//         modifier = Modifier
-//             .fillMaxWidth()
-//             .heightIn(min = height.dp)
-//             .padding(vertical = ChatyUiTokens.space16)
-//             .border(
-//                 ChatyUiTokens.space1_5,
-//                 c(argbWithAlpha(theme.accentColor, 0.15)),
-//                 ChatyUiTokens.cardShape,
-//             )
-//             .background(
-//                 c(argbWithAlpha(theme.cardColor, 0.6)),
-//                 ChatyUiTokens.cardShape,
-//             ),
-//         contentAlignment = Alignment.Center,
-//     ) {
-//         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-//             Box(
-//                 modifier = Modifier
-//                     .size(ChatyUiTokens.space76)
-//                     .background(c(argbWithAlpha(theme.accentColor, 0.15)), CircleShape),
-//                 contentAlignment = Alignment.Center,
-//             ) {
-//                 Icon(mainIcon, contentDescription = null, tint = c(theme.accentColor), modifier = Modifier.size(ChatyUiTokens.space40))
-//             }
-//             Spacer(Modifier.height(ChatyUiTokens.touchGap))
-//             Box(
-//                 modifier = Modifier
-//                     .background(c(argbWithAlpha(theme.accentColor, 0.12)), ChatyUiTokens.cardShape)
-//                     .padding(horizontal = ChatyUiTokens.space16, vertical = ChatyUiTokens.space8),
-//             ) {
-//                 Text(badgeText, color = com.example.chat.ui.auth.authReadable(theme, theme.accentColor), fontSize = ChatyUiTokens.text12, fontWeight = FontWeight.Bold)
-//             }
-//         }
-//     }
-// }
-
-@Composable
-fun WorkspaceModeSelector(
-    theme: ThemeConfig,
-    useOrganization: Boolean,
-    onSelect: (Boolean) -> Unit,
-) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    com.example.chat.ui.core.components.auth.ChatyModeToggle(theme, useOrganization, onSelect)
+fun AuthIllustration(@Suppress("UNUSED_PARAMETER") type: String, @Suppress("UNUSED_PARAMETER") theme: ThemeConfig, @Suppress("UNUSED_PARAMETER") height: Int = 180) {
+    Box(Modifier.fillMaxWidth().padding(vertical = ChatyUiTokens.space16), contentAlignment = Alignment.Center) { AuthBrandMark(ChatyUiTokens.space76) }
 }
 
-/** Approved capsule login tokens, opt-in until each later screen is approved. */
+/** Shared control sizes. */
 internal object AuthCapsuleTokens {
     val tapTarget = ChatyUiTokens.space48
     const val checkboxMs = 180
     val controlHeight = ChatyUiTokens.space56
     val shape = CircleShape
-}
-
-@Composable
-internal fun AuthTextLink(
-    text: String,
-    theme: ThemeConfig,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    com.example.chat.ui.core.components.auth.ChatyAuthLink(text, theme, onClick, enabled, Modifier.fillMaxWidth())
-}
-
-/** No destination, persistence or authentication changes: caller owns mode state. */
-@Composable
-internal fun AuthCapsuleModeSelector(
-    theme: ThemeConfig,
-    useOrganization: Boolean,
-    onSelect: (Boolean) -> Unit,
-) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    com.example.chat.ui.core.components.auth.ChatyModeToggle(theme, useOrganization, onSelect)
 }
 
 /** Resolve through the persisted selected pack, including per-icon variants. */

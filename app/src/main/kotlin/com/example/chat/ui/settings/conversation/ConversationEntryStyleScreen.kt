@@ -258,58 +258,56 @@ fun ConversationEntryStyleScreen(preferences: ChatyPreferencesController, onBack
                 ConversationContrastNote(com.example.chat.ui.kit.themeGlyphColor(composerColors.sendFill, config), composerColors.sendFill, 3f, strings.getString(com.example.chat.R.string.conv_ui_send_icon_ff1d9a))
                 Spacer(Modifier.height(16.dp))
                 GbCardContainer(headerText = strings.getString(com.example.chat.R.string.conv_ui_style_99a0ef)) {
-                    Column {
-                        com.example.chat.ui.kit.GbSettingRow(title = strings.getString(com.example.chat.R.string.conv_proposal_style_rollout),
-                            subtitle = strings.getString(com.example.chat.R.string.conv_proposal_style_rollout_scope),switchValue = entryRollout,
-                            onSwitchChanged = { preferences.updateGbFeature(CONVERSATION_ENTRY_ROLLOUT,it) })
-                        ConversationComposerAppearanceControls(preferences, composerAppearance)
-                        com.example.chat.ui.kit.GbSettingRow(
-                            title = strings.getString(com.example.chat.R.string.conv_proposal_entry_haptics),
-                            subtitle = strings.getString(com.example.chat.R.string.conv_proposal_session_only),
-                            switchValue = selectionHaptics, onSwitchChanged = { selectionHaptics = it },
-                            iconContent = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.tune, semanticLabel = null) })
-                        ConversationStyleGallery(
-                            title = strings.getString(com.example.chat.R.string.conv_ui_message_bar_style_91e972),
-                            subtitle = strings.getString(com.example.chat.R.string.conv_ui_preview_the_choices_apply_sa_4217ca),
-                            values = com.example.chat.core.theme.ConversationEntryStyles.options,
-                            enhanced = entryRollout,
-                            quickPickCount = 3, quickPickKeys = conversationRecommendedEntryKeys,
-                            quickPickTitle = strings.getString(com.example.chat.R.string.conv_proposal_recommended_entries),
-                            keyOf = { it.id },
-                            selected = com.example.chat.core.theme.ConversationEntryStyles.resolve(p.entryStyle),
-                            labelOf = { if (entryRollout) it.label else it.legacyName },
-                            familyOf = { it.family },
-                            onSelected = { option ->
-                                /* Previous callback-owned write/snackbar:
-                                val previous = preferences.conversation.entryStyle
-                                preferences.editConversation { latest -> latest.copy(entryStyle = option.id) }
-                                scope.launch {
-                                    snackbar.currentSnackbarData?.dismiss()
-                                    val result = snackbar.showSnackbar("${option.label} applied", actionLabel = strings.getString(com.example.chat.R.string.conv_ui_undo_39fc72))
-                                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed &&
-                                        preferences.conversation.entryStyle == option.id) {
-                                        preferences.editConversation { latest -> latest.copy(entryStyle = previous) }
-                                    }
+                    com.example.chat.ui.kit.GbSettingRow(title = strings.getString(com.example.chat.R.string.conv_proposal_style_rollout),
+                        subtitle = strings.getString(com.example.chat.R.string.conv_proposal_style_rollout_scope),switchValue = entryRollout,
+                        onSwitchChanged = { preferences.updateGbFeature(CONVERSATION_ENTRY_ROLLOUT,it) })
+                    ConversationComposerAppearanceControls(preferences, composerAppearance)
+                    com.example.chat.ui.kit.GbSettingRow(
+                        title = strings.getString(com.example.chat.R.string.conv_proposal_entry_haptics),
+                        subtitle = strings.getString(com.example.chat.R.string.conv_proposal_session_only),
+                        switchValue = selectionHaptics, onSwitchChanged = { selectionHaptics = it },
+                        iconContent = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.tune, semanticLabel = null) })
+                    ConversationStyleGallery(
+                        title = strings.getString(com.example.chat.R.string.conv_ui_message_bar_style_91e972),
+                        subtitle = strings.getString(com.example.chat.R.string.conv_ui_preview_the_choices_apply_sa_4217ca),
+                        values = com.example.chat.core.theme.ConversationEntryStyles.options,
+                        enhanced = entryRollout,
+                        quickPickCount = 3, quickPickKeys = conversationRecommendedEntryKeys,
+                        quickPickTitle = strings.getString(com.example.chat.R.string.conv_proposal_recommended_entries),
+                        keyOf = { it.id },
+                        selected = com.example.chat.core.theme.ConversationEntryStyles.resolve(p.entryStyle),
+                        labelOf = { if (entryRollout) it.label else it.legacyName },
+                        familyOf = { it.family },
+                        onSelected = { option ->
+                            /* Previous callback-owned write/snackbar:
+                            val previous = preferences.conversation.entryStyle
+                            preferences.editConversation { latest -> latest.copy(entryStyle = option.id) }
+                            scope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                val result = snackbar.showSnackbar("${option.label} applied", actionLabel = strings.getString(com.example.chat.R.string.conv_ui_undo_39fc72))
+                                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed &&
+                                    preferences.conversation.entryStyle == option.id) {
+                                    preferences.editConversation { latest -> latest.copy(entryStyle = previous) }
                                 }
-                                */
-                                if (shouldPlayEntrySelectionHaptic(selectionHaptics,
-                                    com.example.chat.core.theme.ConversationEntryStyles.resolve(p.entryStyle).id, option.id)) {
-                                    com.example.chat.ui.kit.ChatyHapticsPort.light(selectionView)
-                                }
-                                model.onEvent(EntryStyleEvent.SelectStyle(option.id))
-                            },
-                        ) { option ->
-                            com.example.chat.ui.chats.detail.ChatEntryBar(
-                                entryStyle = option.legacyName, colors = composerColors,
-                                appearance = composerAppearance,
-                                template = com.example.chat.core.templates.ComposerTemplate(com.example.chat.core.templates.ComposerActionPlacement.integrated),
-                                theme = config, text = strings.getString(com.example.chat.R.string.conv_ui_preview_f1fbb2), onTextChange = {}, onCamera = {}, onSend = {},
-                            )
-                        }
+                            }
+                            */
+                            if (shouldPlayEntrySelectionHaptic(selectionHaptics,
+                                com.example.chat.core.theme.ConversationEntryStyles.resolve(p.entryStyle).id, option.id)) {
+                                com.example.chat.ui.kit.ChatyHapticsPort.light(selectionView)
+                            }
+                            model.onEvent(EntryStyleEvent.SelectStyle(option.id))
+                        },
+                    ) { option ->
+                        com.example.chat.ui.chats.detail.ChatEntryBar(
+                            entryStyle = option.legacyName, colors = composerColors,
+                            appearance = composerAppearance,
+                            template = com.example.chat.core.templates.ComposerTemplate(com.example.chat.core.templates.ComposerActionPlacement.integrated),
+                            theme = config, text = strings.getString(com.example.chat.R.string.conv_ui_preview_f1fbb2), onTextChange = {}, onCamera = {}, onSend = {},
+                        )
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                GbCardContainer(headerText = strings.getString(com.example.chat.R.string.conv_ui_colours_eb4e91)) {
+                Column(Modifier.fillMaxWidth()) {
                     Column {
                 ConversationSettingsSection(title = "Bar and icons") {
                 ConversationColorRow(

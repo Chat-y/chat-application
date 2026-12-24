@@ -205,6 +205,25 @@ private fun ChatDetailHostContent(
         check(secureChannelResolved) { "Encryption preference could not be checked. Sending is blocked; reopen this chat to retry." }
         check(!secureChannel || secureRoutingAvailable) { "Secure routing is not available in this build. Nothing was sent." }
     }
+    /**
+     * Returns once the message is safely stored on this phone, so the composer clears at the tap instead of
+     * after the server answers. Delivery continues, and a later refusal shows on the message itself.
+     */
+    suspend fun sendOnceQueued(text: String, replyTo: com.example.chat.domain.models.ChatMessage? = null, replyToName: String? = null) {
+        val stored = kotlinx.coroutines.CompletableDeferred<Unit>()
+        scope.launch {
+            try {
+                api.sendMessage(conversation.id, text, expectedScope = secureRoutingAccount,
+                    onDurablyQueued = { stored.complete(Unit) }, replyTo = replyTo, replyToSenderName = replyToName)
+                stored.complete(Unit)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                stored.cancel(cancelled); throw cancelled
+            } catch (error: Exception) {
+                if (!stored.completeExceptionally(error)) Toast.makeText(context, error.message ?: "This message could not be sent.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        stored.await()
+    }
     val deviceKeyReviews by ServiceLocator.mls.deviceKeyReviews.collectAsState()
     val deviceKeyFingerprints by ServiceLocator.mls.deviceKeyFingerprints.collectAsState()
     var keySafetyOpen by remember(secureRoutingAccount) { mutableStateOf(false) }
@@ -887,23 +906,28 @@ private fun ChatDetailHostContent(
                 }
                 rev++
             } else {
-                api.sendMessage(conversation.id, text, expectedScope = secureRoutingAccount)
+                sendOnceQueued(text)
             }
             rt.trackConversation(conversation.id)
         },
-        onSendReply = if (secureChannelResolved && secureChannel) ({ text, target ->
+        onSendReply = { text, target ->
             requireSendRouting()
-            check(secureChannel) { "Reply routing changed. Draft kept." }
+            val quotedName = if (target.senderId == myId) "You" else
+                api.users.firstOrNull { it.id == target.senderId }?.displayName ?: "Team Member"
+            if (!secureChannel) {
+                sendOnceQueued(text, target, quotedName)
+                rt.trackConversation(conversation.id)
+            } else {
             try {
                 repo.sendMessage(conversation.id, text, expectedScope = messageAccountScope, replyToMessageId = target.id,
                     replyToPreviewText = target.text,
-                    replyToSenderName = if (target.senderId == myId) "You" else
-                        api.users.firstOrNull { it.id == target.senderId }?.displayName ?: "Team Member")
+                    replyToSenderName = quotedName)
             } catch (_: com.example.chat.data.messaging.SecureSendPendingException) {
                 toast("Encryption setup is pending. Your reply is queued; do not resend it.")
             }
             rev++
-        }) else null,
+            }
+        },
         resolveSenderName = { id ->
             if (id == myId) "You" else (api.users.firstOrNull { it.id == id }?.displayName ?: "Team Member")
         },

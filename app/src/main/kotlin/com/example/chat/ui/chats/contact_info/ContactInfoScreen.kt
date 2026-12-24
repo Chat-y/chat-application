@@ -314,7 +314,7 @@ fun ContactInfoScreen(
             // GB row order: per-contact privacy sits right under the identity card (GB "Custom Privacy" row).
             // Hidden until the backend enforces overrides server-side (ReleaseFeatures.CONTACT_PRIVACY_OVERRIDES).
             if (com.example.chat.ReleaseFeatures.CONTACT_PRIVACY_OVERRIDES) {
-                Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+                com.example.chat.ui.kit.ConnectedGroup {
                     InfoTile(
                         icon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.tune, semanticLabel = null, color = colors.primary) },
                         title = "Individual Privacy Controls",
@@ -356,7 +356,7 @@ fun ContactInfoScreen(
             Text("Counts include loaded messages only.", color = colors.foregroundSecondary, fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(6.dp))
-            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+            com.example.chat.ui.kit.ConnectedGroup {
                 if (media.isEmpty() && links.isEmpty() && documents.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                         Text(
@@ -458,7 +458,7 @@ fun ContactInfoScreen(
             // Per-chat media auto-download (existing MediaAutoDownloadGate override; no new screen).
             var dlOverride by remember(conversation.id) { mutableStateOf(com.example.chat.ServiceLocator.mediaAutoDownloadGate.overrideFor(conversation.id)) }
             var dlPicker by remember(conversation.id) { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+            com.example.chat.ui.kit.ConnectedGroup {
                 InfoTile(
                     icon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.cloudDownload, semanticLabel = null, color = colors.primary) },
                     title = "Media auto-download",
@@ -511,7 +511,7 @@ fun ContactInfoScreen(
             Spacer(Modifier.height(12.dp))
 
             // Destructive actions stay flat at the bottom like the GB reference (no section header).
-            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+            com.example.chat.ui.kit.ConnectedGroup {
                 InfoTile(
                     icon = {
                         Icon(
@@ -685,8 +685,8 @@ private fun QuickAction(icon: ImageVector, label: String, onTap: () -> Unit) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(46.dp)
-                .background(colors.surfaceSecondary, CircleShape),
+                .size(52.dp)
+                .background(colors.primary.copy(alpha = 0.14f), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(52.dp)),
         ) {
             Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(21.dp))
         }
@@ -699,10 +699,10 @@ private fun QuickAction(icon: ImageVector, label: String, onTap: () -> Unit) {
 internal fun SectionTitle(title: String, colors: com.example.chat.ui.theme.AppColors) {
     Text(
         title,
-        color = colors.foregroundSecondary,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp).semantics { heading() }, // R1-40
+        color = colors.primary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.W700,
+        modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 8.dp).semantics { heading() }, // R1-40
     )
 }
 

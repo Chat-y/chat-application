@@ -1,5 +1,6 @@
 package com.example.chat.ui.settings.home
 
+import com.example.chat.ui.kit.specOrSnap
 import com.example.chat.ReleaseFeatures
 
 import androidx.compose.ui.draw.clip
@@ -108,12 +109,12 @@ fun GbHeaderOverflowMenuDialog(t: ThemeConfig, actions: GbHeaderOverflowActions,
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val p by animateFloatAsState(
-        if (shown) 1f else 0f, tween(presentation.menuEnterMs, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)), label = "overflow",
+        if (shown) 1f else 0f, com.example.chat.ui.kit.ChatySprings.arrive.specOrSnap(presentation.menuEnterMs == 0), label = "overflow",
     )
     fun pick(f: (() -> Unit)?): () -> Unit = { onDismiss(); f?.invoke() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(
-            Modifier.fillMaxSize().alpha(p)
+            Modifier.fillMaxSize().alpha(p.coerceIn(0f, 1f))
                 .background(colors.shadow.copy(alpha = 0.38f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         ) {
@@ -122,7 +123,7 @@ fun GbHeaderOverflowMenuDialog(t: ThemeConfig, actions: GbHeaderOverflowActions,
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(top = 42.dp, end = 12.dp)
                     .graphicsLayer {
-                        val s = 0.92f + 0.08f * p
+                        val s = 0.88f + 0.12f * p
                         scaleX = s; scaleY = s
                         transformOrigin = TransformOrigin(1f, 0f)
                     }

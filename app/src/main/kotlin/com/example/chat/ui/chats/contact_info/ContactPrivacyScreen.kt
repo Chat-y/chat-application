@@ -217,7 +217,7 @@ fun ContactPrivacyScreen(
                 Spacer(Modifier.height(16.dp))
 
                 SectionTitle("Message Receipts", colors)
-                Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+                com.example.chat.ui.kit.ConnectedGroup {
                     PrivacyTile(Icons.Rounded.Done, "Hide delivery receipt (second tick)",
                         "Messages received by you will not expose the delivered state to this contact.",
                         current.hideDeliveryReceipts, saving) { save(current.copy(hideDeliveryReceipts = it)) }
@@ -228,7 +228,7 @@ fun ContactPrivacyScreen(
                 Spacer(Modifier.height(12.dp))
 
                 SectionTitle("Live Indicators", colors)
-                Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+                com.example.chat.ui.kit.ConnectedGroup {
                     PrivacyTile(Icons.Rounded.KeyboardAlt, "Hide typing state",
                         "Do not publish your typing state to this contact.",
                         current.hideTyping, saving) { save(current.copy(hideTyping = it)) }
@@ -239,7 +239,7 @@ fun ContactPrivacyScreen(
                 Spacer(Modifier.height(12.dp))
 
                 SectionTitle("Presence & Timestamp", colors)
-                Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+                com.example.chat.ui.kit.ConnectedGroup {
                     PrivacyTile(com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.presenceDot), "Hide online status",
                         "This contact will receive an offline status projection even while active.",
                         current.hideOnline, saving) { save(current.copy(hideOnline = it)) }

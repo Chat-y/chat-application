@@ -69,8 +69,6 @@ fun ChatsHomeHost(
     expandedListDetail: Boolean = false,
     paneConversation: Conversation? = null,
     chatPane: (@Composable (Conversation) -> Unit)? = null,
-    homeToolRequest: com.example.chat.ui.chats.home.HomeToolRequest? = null,
-    onHomeToolConsumed: (com.example.chat.ui.chats.home.HomeToolRequest) -> Unit = {},
 ) {
     val api = ServiceLocator.apiBackend
     val prefs = ServiceLocator.preferencesController
@@ -184,23 +182,6 @@ fun ChatsHomeHost(
     fun trackedMarkUnread(id: String) = runTracked("unread", id, true, "Could not mark chat as unread. Try again.") { repo.markAsUnread(id, owner) }
     fun trackedMarkAllRead(ids: List<String>) = runTracked("read_all", "", false, "Could not mark all chats as read. Try again.",
         onSuccess = { toast("Mark-all-read request completed") }) { repo.markAllAsRead(owner, ids.toSet()) }
-    // Manual refresh through the existing scope-guarded API only. That call swallows a failed fetch,
-    // so no success or failure is claimed here: the list simply updates if the fetch applied.
-    var homeRefreshing by remember(owner) { androidx.compose.runtime.mutableStateOf(false) }
-    fun refreshHome() {
-        if (homeRefreshing || !ownsRequest()) return
-        homeRefreshing = true
-        scope.launch {
-            try {
-                kotlinx.coroutines.withTimeout(20_000L) { api.loadConversationsIfNeeded(force = true) }
-            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
-                if (ownsRequest()) toast("Refresh took too long. Try again.")
-            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel
-            } catch (e: Exception) {
-                if (ownsRequest()) toast(homeTypedFailureMessage(e, com.example.chat.ui.chats.home.classifyFailure(e), "Could not refresh. Try again."))
-            } finally { if (ownsRequest()) homeRefreshing = false }
-        }
-    }
     // Message-a-number lookup lifecycle: one at a time, token-checked, cancelled on dismiss/account change.
     var lookupState by remember(owner) {
         androidx.compose.runtime.mutableStateOf<com.example.chat.ui.chats.home.HomeLookupState>(com.example.chat.ui.chats.home.HomeLookupState.Idle)
@@ -244,12 +225,8 @@ fun ChatsHomeHost(
         }
     }
     ChatsHomeScreen(
-        homeToolRequest = homeToolRequest?.takeIf { it.owner === owner },
-        onHomeToolConsumed = onHomeToolConsumed,
         opState = opState,
         onRetry = onRetryOp,
-        onRefreshHome = { refreshHome() },
-        homeRefreshing = homeRefreshing,
         accountSessionIdentity = api.authSnapshot(),
         folderAccountKey = api.currentAccountHash().orEmpty(),
         headerBottom = headerBottom,

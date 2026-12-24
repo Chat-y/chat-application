@@ -68,9 +68,17 @@ class TasksController(
 
     // TAS-008: a snapshot loaded for another account is never exposed (conservative: empty list).
     // val tasks: List<ChatTask> get() = synchronized(lock) { _tasks.toList() }
+    /** A move shown before the server answers. Laid over the confirmed list, so a refusal simply removes it. */
+    private data class Moving(val status: TaskStatus, val owner: OperationOwner)
+    private val moving = HashMap<String, Moving>()
+    /** Two quick moves of one task reach the server in the order they were made. */
+    private val moveLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
     val tasks: List<ChatTask> get() = synchronized(lock) {
         // Previous key-only check missed same-user tenant/auth changes.
-        if (hasSnapshot && (loadedAccountKey != accountKey() || loadedOwner != ownerSnapshot())) emptyList() else _tasks.toList()
+        if (hasSnapshot && (loadedAccountKey != accountKey() || loadedOwner != ownerSnapshot())) emptyList()
+        else if (moving.isEmpty()) _tasks.toList()
+        else _tasks.map { task -> moving[task.id]?.takeIf { it.owner == captureOwner() }?.let { task.copy(status = it.status) } ?: task }
     }
 
     /** Account the current snapshot was successfully loaded for; a failed
@@ -200,18 +208,28 @@ class TasksController(
      *  server did not confirm (TAS-001), so callers can report it. */
     suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Boolean {
         val owner = mutationOwner()
-        // TAS-NET-1: blocking client call moved to IO (see loadTasks).
-        val updated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            client.updateTaskStatus(taskId, status, owner.token as? com.example.chat.data.api.ApiAccountScope)
-        } ?: return false
-        synchronized(lock) {
-            // Previously applied the response even after an account switch.
-            requireCurrent(owner)
-            val index = _tasks.indexOfFirst { it.id == taskId }
-            if (index != -1) _tasks[index] = updated
-        }
+        val shown = Moving(status, owner)
+        synchronized(lock) { moving[taskId] = shown }
         notifyListeners()
-        return true
+        val lane = moveLocks.getOrPut(taskId) { kotlinx.coroutines.sync.Mutex() }
+        try {
+            lane.lock()
+            try {
+                val updated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    client.updateTaskStatus(taskId, status, owner.token as? com.example.chat.data.api.ApiAccountScope)
+                } ?: return false
+                synchronized(lock) {
+                    requireCurrent(owner)
+                    val index = _tasks.indexOfFirst { it.id == taskId }
+                    if (index != -1) _tasks[index] = updated
+                }
+                return true
+            } finally { lane.unlock() }
+        } finally {
+            // A later move of the same task owns the overlay now, so only this one's entry is cleared.
+            synchronized(lock) { if (moving[taskId] === shown) moving.remove(taskId) }
+            notifyListeners()
+        }
     }
 
     /** Dart updateTask (full edit): replace at index on 200. */
