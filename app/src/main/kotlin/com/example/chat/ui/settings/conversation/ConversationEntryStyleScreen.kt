@@ -398,7 +398,7 @@ fun ConversationEntryStyleScreen(preferences: ChatyPreferencesController, onBack
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
     pickers.Host()
 }

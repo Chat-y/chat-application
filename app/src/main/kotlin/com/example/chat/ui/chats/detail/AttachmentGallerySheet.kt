@@ -1,5 +1,7 @@
 package com.example.chat.ui.chats.detail
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -60,7 +62,7 @@ internal suspend fun readAttachmentGallery(context: Context): List<AttachmentGal
 @Composable
 internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAction) -> Unit,
     onCamera: () -> Unit, onReviewImages: ((List<Uri>) -> Unit)?,
-    onDirectSendImages: ((List<Uri>) -> Unit)? = null, maxSelection: Int = 30,
+    onDirectSendImages: ((List<Uri>, String, Boolean) -> Unit)? = null, maxSelection: Int = 30,
     secondReference: Boolean = false, onVoiceNote: (() -> Unit)? = null,
     // Host-driven: opens half screen; the sheet grows when the user pulls up.
     heightFraction: Float = 0.5f,
@@ -79,6 +81,8 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var galleryCaption by remember { mutableStateOf("") }
+    var galleryViewOnce by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -110,14 +114,13 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
         .navigationBarsPadding().imePadding().semantics { contentDescription = "Attachment gallery sheet" }) {
         Box(Modifier.padding(10.dp).size(32.dp, 4.dp).align(Alignment.CenterHorizontally)
             .background(Color(theme.secondaryTextColor).copy(alpha = 0.4f), CircleShape))
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Gallery", color = foreground, style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { onAction(AttachmentAction.image) }) { Text("Browse") }
-            if (selected.isNotEmpty()) {
-                if (onReviewImages != null) OutlinedButton(onClick = { onReviewImages(selected.toList()) }) { Text("Review (${selected.size})") }
-                if (onDirectSendImages != null) Button(onClick = { onDirectSendImages(selected.toList()) }) { Text("Send (${selected.size})") }
-            }
+        // Owner, 2026-12-25: Gallery and Browse sat on two different lines. One row: title on the left, Browse on the right,
+        // both centred on the same line. Previous: a FlowRow that wrapped the button below the title.
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Gallery", color = foreground, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onAction(AttachmentAction.image) }) { Text("Browse", color = accent) }
+            // Review and Send now sit at the bottom, within thumb reach, once something is picked.
         }
 
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -127,6 +130,8 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
                 Triple("Contact", Icons.Rounded.Person, AttachmentAction.contact), Triple("Document", Icons.Rounded.InsertDriveFile, AttachmentAction.document),
                 Triple("Poll", Icons.Rounded.Poll, AttachmentAction.poll), Triple("Audio", Icons.Rounded.GraphicEq, AttachmentAction.audio),
                 Triple("Voice note", Icons.Rounded.Mic, null)).filter { it.first != "Voice note" || onVoiceNote != null }
+                // Polls need the server's poll support, which is not ready; the entry stays hidden until it is (ReleaseFeatures.POLLS).
+                .filter { it.third != AttachmentAction.poll || com.example.chat.ReleaseFeatures.POLLS }
             // Wrap at large fonts rather than forcing four clipped labels into a narrow viewport.
             androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(8.dp),
                 maxItemsInEachRow = 4, horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -184,8 +189,68 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
         }
         if (selected.size >= maxSelection.coerceIn(1, 100)) Text("Selection limit reached. Review or remove a photo.", color = foreground,
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
-        if (!secondReference && onVoiceNote != null) TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = onVoiceNote) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.microphone, semanticLabel = null); Text("Record voice note") }
-        if (!secondReference) BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // While photos are picked: their thumbnails in order, Edit and review on the left, a round Send with the count
+        // on the right, all at the bottom where the thumb rests. The attachment types come back when nothing is picked.
+        androidx.compose.animation.AnimatedVisibility(selected.isNotEmpty(),
+            enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom) + androidx.compose.animation.fadeOut()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    items(selected.size, key = { selected[it].toString() }) { i ->
+                        val uri = selected[i]
+                        Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).clickable { selected = selected - uri }
+                            .semantics { contentDescription = "Remove photo ${i + 1}" }) {
+                            AsyncImage(ImageRequest.Builder(context).data(uri).size(128, 128).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(18.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = null, color = Color.White, modifier = Modifier.size(11.dp))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // Type a message to go with the photos, as in other messaging apps. The pencil opens edit and review.
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(Color(theme.cardColor)).padding(start = 18.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
+                            if (galleryCaption.isEmpty()) Text("Add a message", color = foreground.copy(alpha = 0.5f), style = MaterialTheme.typography.bodyLarge)
+                            androidx.compose.foundation.text.BasicTextField(galleryCaption, { galleryCaption = it.take(1024) }, maxLines = 4,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = foreground),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message with the photos" })
+                        }
+                        // View once: the photos open once for the person who gets them, then go.
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(if (galleryViewOnce) accent else Color.Transparent)
+                            .clickable(onClickLabel = if (galleryViewOnce) "Turn off view once" else "Send as view once") { galleryViewOnce = !galleryViewOnce },
+                            contentAlignment = Alignment.Center) {
+                            Text("1", color = if (galleryViewOnce) Color(theme.onAccentColor) else accent, style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.border(1.5.dp, if (galleryViewOnce) Color.Transparent else accent, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp))
+                        }
+                        if (onReviewImages != null) Box(Modifier.size(40.dp).clip(CircleShape)
+                            .clickable(onClickLabel = "Edit and review photos") { onReviewImages(selected.toList()) }, contentAlignment = Alignment.Center) {
+                            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.edit, semanticLabel = "Edit and review", color = accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    if (onDirectSendImages != null) Box {
+                        Box(Modifier.size(60.dp).clip(CircleShape).background(accent)
+                            .clickable(onClickLabel = "Send ${selected.size} photos") { onDirectSendImages(selected.toList(), galleryCaption, galleryViewOnce) }
+                            .semantics { contentDescription = "Send ${selected.size} photos" }, contentAlignment = Alignment.Center) {
+                            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.send, semanticLabel = null, color = Color(theme.onAccentColor), modifier = Modifier.size(24.dp))
+                        }
+                        Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(22.dp).background(Color(theme.surfaceColor), CircleShape)
+                            .padding(2.dp).background(Color(theme.onAccentColor), CircleShape), contentAlignment = Alignment.Center) {
+                            Text("${selected.size}", color = accent, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+        if (selected.isEmpty() && !secondReference && onVoiceNote != null) TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = onVoiceNote) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.microphone, semanticLabel = null); Text("Record voice note") }
+        if (selected.isEmpty() && !secondReference) BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Five primary actions fit the initial viewport; additional actions still scroll.
         // Keep a 48dp touch target in exceptionally narrow split windows.
         val optionWidth = ((maxWidth - 24.dp) / 5).coerceAtLeast(48.dp)
@@ -197,6 +262,7 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
                 Triple("Chaty Direct", Icons.Rounded.Send, AttachmentAction.chatyDirect),
                 Triple("Audio", Icons.Rounded.GraphicEq, AttachmentAction.audio), Triple("Video", Icons.Rounded.Videocam, AttachmentAction.video),
                 Triple("Task", Icons.Rounded.TaskAlt, AttachmentAction.task))
+                .filter { it.third != AttachmentAction.poll || com.example.chat.ReleaseFeatures.POLLS }
             // Keep original dock styling/spacing. Direct gets enough width for its
             // longer label at large fonts; the existing horizontal scroll reveals it.
             val directWidth = (104f * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp

@@ -100,9 +100,13 @@ object IslandSettings {
         fun restore()
     }
     private val stored = arrayListOf<Stored>()
+    // Declared before any setting(...) so the design code can list them (object properties start in file order).
+    private val storedKeys = arrayListOf<String>()
+    private val storedFlows = arrayListOf<MutableStateFlow<*>>()
     private var storage: SharedPreferences? = null
     private fun <T : Any> setting(key: String, initial: T): MutableStateFlow<T> {
         val state = MutableStateFlow(initial)
+        storedKeys.add(key); storedFlows.add(state)
         stored.add(object : Stored {
             @Suppress("UNCHECKED_CAST")
             override fun read(source: SharedPreferences) {
@@ -134,9 +138,40 @@ object IslandSettings {
     val corner = setting("corner", 1f)
     val animSpeed = setting("speed", 1f)
     val glow = setting("glow", true)
+    /** Draws the island as a raised pill: soft shadow under it, light along the top, a darker lower edge. On by default (owner, 2026-12-25). */
+    val depth = setting("depth3d", true)
+    /** The watch face shown when the idle clock is opened: 0 analog, 1 digital, 2 orbit, 3 calendar. */
+    val watchFace = setting("watchFace", 0)
+    /** The person's own picture behind the island, cropped by them; stored as island_bg.png in app files. Off by default. */
+    val customImage = setting("customImage", false)
+    /** Bumped each time a new picture is saved, so the island reloads it. */
+    val customImageRev = setting("customImageRev", 0)
+    /** Width over height of the cropped picture (2.4 wide, 1.6 card, 1.0 square). The open island takes this shape. */
+    val customImageAspect = setting("customImageAspect", 2.4f)
+    /** Privacy: keep the island out of screenshots and screen recordings. Off by default. */
+    val hideInRecordings = setting("hideInRecordings", false)
+    /** Privacy: a quick shake of the phone hides the island for a minute. Off by default. */
+    val panicShake = setting("panicShake", false)
+    /** 0 black (default, runs into the camera hole), 1 graphite, 2 midnight, 3 plum. All dark, so white text stays readable. */
+    val fillTone = setting("fillTone", 0)
+    /** How solid the island is, 0.7 to 1. Below 1, the camera hole shows through. */
+    val fillOpacity = setting("fillOpacity", 1f)
+    /** While the phone's battery saver is on: no outline and no moving sound bars. Off by default. */
+    val batterySaver = setting("batterySaver", false)
     val haptics = setting("haptics", true)
     /** Index into IslandMotionStyle: natural, bouncy, calm. */
     val motionStyle = setting("motionStyle", 0)
+    /** Index into IslandEdgeFrame; 0 is off. */
+    val edgeFrame = setting("edgeFrame", 0)
+    /** Hides one-time codes in the island as dots (owner's island spec). On by default: a code is private. */
+    val hideCodes = setting("hideCodes", true)
+    /** While charging, the pill fills with liquid to the battery level (owner's island spec). Off by default. */
+    val batteryLiquid = setting("batteryLiquid", false)
+    /** What a new notification does on arrival: 0 nothing, 1 the island swells as it takes it in, 2 a ring spreads out, 3 both. */
+    val arrivalEffect = setting("arrivalEffect", 0)
+    val frameThickness = setting("frameThickness", 2f)
+    val frameIntensity = setting("frameIntensity", 0.85f)
+    val frameSpeed = setting("frameSpeed", 1f)
     /** False: a tap opens the card and a hold opens the app. True: the other way round. */
     val expandOnHold = setting("expandOnHold", false)
     /** Seconds a message stays wide. Zero leaves it to the kind of message. */
@@ -151,7 +186,8 @@ object IslandSettings {
     val idlePill = setting("idlePill", true)
     /** Older installs could switch track swipes off here. Read once, to pick the swipe defaults. */
     val swipeSkip = setting("swipeSkip", true)
-    val stickyNotif = setting("stickyNotif", false)
+    /** Keep messages on the island until they are swiped away. On by default, at the owner's request. */
+    val stickyNotif = setting("stickyNotif", true)
     val onboarded = setting("onboarded", false)
     val enabled = setting("enabled", true)
     val kindStyles = MutableStateFlow<Map<String, KindStyle>>(emptyMap())
@@ -174,6 +210,11 @@ object IslandSettings {
         val source = ctx.applicationContext.getSharedPreferences("chaty_island", Context.MODE_PRIVATE)
         storage = source
         stored.forEach { it.read(source) }
+        // Once per install: keeping messages until swiped away became the default. Turning it off later still sticks.
+        if (!source.getBoolean("stickyDefaultOn", false)) {
+            stickyNotif.value = true
+            source.edit().putBoolean("stickyNotif", true).putBoolean("stickyDefaultOn", true).apply()
+        }
         // The island is on only when it was turned on in Chaty. This copy never says otherwise.
         if (!com.example.chat.DynamicIslandNotificationListener.isEnabled(ctx.applicationContext)) enabled.value = false
         (ctx.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(IslandAccessWatch)
@@ -196,6 +237,40 @@ object IslandSettings {
             flow.value = SwipeAction.from(savedAction, flow.value)
             if (direction in setOf(SwipeDir.Left, SwipeDir.Right) && savedAction == null && !swipeSkip.value) flow.value = SwipeAction.None
         }
+    }
+
+    private val notInDesignCode = setOf("enabled", "onboarded", "customImage", "customImageRev", "messageDetail")
+
+    /**
+     * Design code (owner's island spec, 2026-12-25): the island's look and behaviour as one short text that can be
+     * copied, shared and pasted on another phone. Your picture, apps and what messages reveal are never in it.
+     */
+    fun designCode(): String {
+        val parts = storedKeys.indices.filter { storedKeys[it] !in notInDesignCode }.map { i ->
+            val v = storedFlows[i].value
+            "${storedKeys[i]}=" + when (v) { is Boolean -> if (v) "t" else "f"; else -> v.toString() }
+        }
+        return "CHATYISLAND1:" + android.util.Base64.encodeToString(parts.joinToString(";").toByteArray(), android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+    }
+
+    /** Applies a design code; false when the text is not one. */
+    @Suppress("UNCHECKED_CAST")
+    fun applyDesignCode(code: String): Boolean {
+        val body = code.trim().removePrefix("CHATYISLAND1:").takeIf { code.trim().startsWith("CHATYISLAND1:") } ?: return false
+        val text = runCatching { String(android.util.Base64.decode(body, android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)) }.getOrNull() ?: return false
+        var applied = 0
+        text.split(';').forEach { pair ->
+            val key = pair.substringBefore('=', ""); val raw = pair.substringAfter('=', "")
+            val i = storedKeys.indexOf(key); if (i < 0 || key in notInDesignCode) return@forEach
+            val flow = storedFlows[i] as MutableStateFlow<Any>
+            when (flow.value) {
+                is Boolean -> if (raw == "t" || raw == "f") { flow.value = raw == "t"; applied++ }
+                is Int -> raw.toIntOrNull()?.let { flow.value = it; applied++ }
+                is Float -> raw.toFloatOrNull()?.takeIf { it.isFinite() }?.let { flow.value = it; applied++ }
+            }
+        }
+        if (applied > 0) save()
+        return applied > 0
     }
 
     @Synchronized fun save() {

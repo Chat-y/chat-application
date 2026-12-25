@@ -1,5 +1,8 @@
 package com.example.chat.ui.navigation
 
+import com.example.chat.ui.settings.appicon.drawChatyRootMark
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.example.chat.ui.kit.chatyPredictiveBack
 
 import com.example.chat.core.templates.ChatyNavigationDestinationIds
@@ -284,13 +287,16 @@ fun MainNavigationShell(
 
     @Composable
     fun pageContent() {
+        // Owner's crash report, 2026-12-25 21:00 (ClassCastException in the Home shell's composition). An early
+        // return from this local composable is one known way to break Compose's bookkeeping, so both paths are now
+        // plain branches. Previous: if (previewOnly) { ...; return } followed by the pager.
         if (previewOnly) {
             com.example.chat.ui.profile.ProfileBannerSelection(bannerPlaybackSelected) { framedScreen(activeDestinationId) }
-            return
-        }
-        HorizontalPager(
+        } else HorizontalPager(
             state = pagerState,
-            key = { index -> allDestinationIds[index] },
+            // Turning "Separate chats and groups" on or off changes the page list while the pager is laid out;
+            // a stale index must not throw.
+            key = { index -> allDestinationIds.getOrElse(index) { "destination-$index" } },
             userScrollEnabled = !previewOnly,
             modifier = Modifier.chatyPredictiveBack(predictiveBack, enabled = !reduceRootMotion).fillMaxSize(),
             // User directive ("smooth" tab swipes): precompose the adjacent page so a
@@ -776,6 +782,14 @@ fun NavDestinationIcon(
     tint: Color = Color.Unspecified,
     selected: Boolean = false,
 ) {
+    // Chats uses Chaty's own outline mark (owner, 2026-12-25), the same bubble as the app icon.
+    if (id == com.example.chat.core.templates.ChatyNavigationDestinationIds.chats) {
+        val ink = if (tint != Color.Unspecified) tint else com.example.chat.ui.theme.LocalAppColors.current.foreground
+        androidx.compose.foundation.Canvas(modifier.size(size.dp).semantics { contentDescription = NavigationCatalog.labelFor(id) }) {
+            drawChatyRootMark(ink, this.size.width * (if (selected) 0.095f else 0.08f))
+        }
+        return
+    }
     val registryId = com.example.chat.ui.icons.chatyIconIdForNavDestination(id)
     if (registryId != null) {
         com.example.chat.ui.icons.ChatyIcon(

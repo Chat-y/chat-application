@@ -28,7 +28,7 @@ fun CallOnlySurface(
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (session?.isVideo == true && video?.hasRemoteVideo == true) {
             key(session.callId, video) {
-                AndroidView(factory = { context -> SurfaceViewRenderer(context).apply { video.attachRemoteRenderer(this) } },
+                AndroidView(factory = { context -> SurfaceViewRenderer(context).apply { runCatching { video.attachRemoteRenderer(this) }.onFailure { android.util.Log.w("CallVideoRenderer", "Video surface could not attach", it) } } },
                     modifier = Modifier.fillMaxSize(), onRelease = { video.detachRenderer(it) })
             }
         } else {

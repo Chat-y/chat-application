@@ -1,6 +1,14 @@
 package com.example.chat.ui.settings.conversation
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +47,7 @@ import kotlin.math.abs
 private val textScales = listOf(0.85f to "Small", 1.0f to "Default", 1.15f to "Large")
 
 /** Chat screen settings: four detail pages, text size, and the options that change how a chat behaves. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationSettingsPage(
     preferences: ChatyPreferencesController,
@@ -73,21 +82,68 @@ fun ConversationSettingsPage(
                 title = "Message text", options = textScales, selectedOption = selected, optionLabel = { it.second },
                 onSelected = { ServiceLocator.setChatFontScale(it.first) },
             )
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
-                Column(
-                    Modifier.widthIn(max = 260.dp).background(colors.primary.copy(alpha = 0.15f), RoundedCornerShape(LocalChatyForm.current.bubbleOuter)).padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text("This is how your messages will look", color = colors.foreground, fontSize = (15f * scale).sp, lineHeight = (20f * scale).sp)
-                    Text("10:42", color = colors.foregroundSecondary, fontSize = (12f * scale).sp)
+            // Text size preview drawn with the chosen bubble and colours (owner, 2026-12-25). Previous: one plain tinted box.
+            val accent = colors.primary
+            val style = com.example.chat.core.theme.bubbleStyleIdFromString(c.bubbleStyle)
+            val outFill = c.rightBubbleColor?.let { androidx.compose.ui.graphics.Color(it) } ?: accent
+            val outText = c.rightChatBubbleTextColor?.let { androidx.compose.ui.graphics.Color(it) } ?: conversationOnColor(outFill, colors.foreground, colors.background)
+            val inFill = c.leftBubbleColor?.let { androidx.compose.ui.graphics.Color(it) } ?: colors.surfaceSecondary
+            val inText = c.leftChatBubbleTextColor?.let { androidx.compose.ui.graphics.Color(it) } ?: colors.foreground
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                    com.example.chat.ui.kit.ChatyBubbleContainer(styleId = style, isMe = false, fillColor = inFill, accentColor = accent, modifier = Modifier.widthIn(max = 260.dp)) {
+                        Text("How does this size read?", color = inText, fontSize = (15f * scale).sp, lineHeight = (20f * scale).sp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    com.example.chat.ui.kit.ChatyBubbleContainer(styleId = style, isMe = true, fillColor = outFill, accentColor = accent, modifier = Modifier.widthIn(max = 260.dp)) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("This is how your messages will look", color = outText, fontSize = (15f * scale).sp, lineHeight = (20f * scale).sp)
+                            Text("10:42", color = outText.copy(alpha = 0.7f), fontSize = (11f * scale).sp)
+                        }
+                    }
                 }
             }
         }
 
         ConnectedGroupHeading("Messages")
         ConnectedGroup {
-            if (ReleaseFeatures.MESSAGE_REACTIONS) ToggleRow(ChatyIconId.reactionAdd, "Double tap to react", "Adds your quick reaction to a message", !c.disableDoubleTapReaction) { on ->
-                edit("Disable double tap reaction") { it.copy(disableDoubleTapReaction = !on) }
+            // One setting for double tap (owner, 2026-12-25): pick the emoji, or Off. Double-tapping a bubble adds it
+            // with the pop animation. Before, the on/off switch lived here and the emoji choice lived in the chat menu.
+            if (ReleaseFeatures.MESSAGE_REACTIONS) {
+                var morePicker by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                val current = if (c.disableDoubleTapReaction) null else c.doubleTapReactionEmoji
+                GbSettingRow(title = "Double tap to react",
+                    subtitle = if (current == null) "Off. Double tap does nothing." else "Double-tap any message to add $current",
+                    iconContent = { ChatyIcon(ChatyIconId.reactionAdd, size = 20.dp, color = colors.primary) })
+                Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    @Composable fun choice(label: String, selected: Boolean, onPick: () -> Unit) {
+                        androidx.compose.foundation.layout.Box(Modifier.height(44.dp).widthIn(min = 44.dp)
+                            .background(if (selected) colors.primary.copy(alpha = 0.18f) else colors.foreground.copy(alpha = 0.06f), RoundedCornerShape(22.dp))
+                            .then(if (selected) Modifier.border(1.5.dp, colors.primary, RoundedCornerShape(22.dp)) else Modifier)
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onPick)
+                            .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(label, fontSize = if (label.length <= 2) 20.sp else 14.sp, color = colors.foreground)
+                        }
+                    }
+                    choice("Off", current == null) { edit("Double tap reaction") { it.copy(disableDoubleTapReaction = true) } }
+                    val quick = listOf("❤️", "👍", "😂", "🔥", "😮", "😢", "🙏", "🎉")
+                    (if (current != null && current !in quick) listOf(current) + quick else quick).forEach { e ->
+                        choice(e, current == e) { edit("Double tap reaction") { it.copy(disableDoubleTapReaction = false, doubleTapReactionEmoji = e) } }
+                    }
+                    choice("More…", false) { morePicker = true }
+                }
+                if (morePicker) {
+                    androidx.compose.material3.ModalBottomSheet(onDismissRequest = { morePicker = false }, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
+                        com.example.chat.ui.chats.detail.ChatyEmojiPickerSheet(theme = com.example.chat.ui.theme.LocalThemeConfig.current, reactionMode = true, composerMode = false,
+                            onEmojiPicked = { e ->
+                                if (e.isNotEmpty()) edit("Double tap reaction") { it.copy(disableDoubleTapReaction = false, doubleTapReactionEmoji = e) }
+                                morePicker = false
+                            })
+                    }
+                }
             }
             ToggleRow(ChatyIconId.moreOptions, "Tap a message for options", "Holding a message always opens them", !c.disableMoreOptionsFromBubble) { on ->
                 edit("Disable bubble options dialog") { it.copy(disableMoreOptionsFromBubble = !on) }
@@ -100,6 +156,21 @@ fun ConversationSettingsPage(
             }
             ToggleRow(ChatyIconId.profileWallpaper, "Photo as wallpaper", "Uses the person's profile photo behind the chat", c.profilePicWallpaper) { on ->
                 edit("Profile Pic Wallpaper") { it.copy(profilePicWallpaper = on) }
+            }
+            // Whose photo (owner, 2026-12-25): the other person's, your own, or a custom picture set in Wallpaper.
+            if (c.profilePicWallpaper) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val store = remember { ctx.getSharedPreferences("chaty_wallpaper", android.content.Context.MODE_PRIVATE) }
+                var source by remember { mutableStateOf(store.getString("photo_source", "theirs") ?: "theirs") }
+                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    listOf("theirs" to "Their photo", "mine" to "My photo").forEach { (id, label) ->
+                        com.example.chat.ui.kit.ChatyChoiceTile(label = label, onClick = { source = id; store.edit().putString("photo_source", id).apply() },
+                            selected = source == id, modifier = Modifier.weight(1f), compact = true)
+                    }
+                }
+                Text("For a picture of your own, turn this off and choose Image in Wallpaper.", color = LocalAppColors.current.foregroundSecondary,
+                    fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             }
         }
 

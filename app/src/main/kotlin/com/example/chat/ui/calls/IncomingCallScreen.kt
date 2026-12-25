@@ -10,7 +10,7 @@ import com.example.chat.ui.calls.bundles.CallBundleId
 fun IncomingCallScreen(session: ChatyCallSession, template: CallScreenTemplate, onAccept: () -> Unit, onDecline: () -> Unit) {
     BundleIncomingCallView(
         bundleId = when (template) {
-            CallScreenTemplate.chatyClassic -> CallBundleId.APPLE_IOS
+            CallScreenTemplate.chatyClassic -> CallBundleId.LIQUID_GLASS
             CallScreenTemplate.sheet -> CallBundleId.GOOGLE_PHONE_LATEST
             CallScreenTemplate.card -> CallBundleId.VIVO_IQOO
             CallScreenTemplate.edge -> CallBundleId.MONO_CHEVRON_DARK

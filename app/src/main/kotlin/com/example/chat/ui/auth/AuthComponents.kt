@@ -172,7 +172,8 @@ fun AuthTextField(
                 unfocusedContainerColor = fieldFill,
                 errorContainerColor = fieldFill,
                 focusedBorderColor = if (microMotion) focusTint else c(theme.accentColor),
-                unfocusedBorderColor = colors.foreground.copy(alpha = 0.07f),
+                // No hard outline at rest; the accent ring eases in on focus (owner, 2026-12-25).
+                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                 errorBorderColor = c(theme.dangerColor),
                 cursorColor = c(theme.accentColor),
             ),

@@ -252,7 +252,7 @@ fun PdfWorkspaceScreen(
     Scaffold(
         modifier = Modifier.chatyPredictiveBack(predictiveBack),
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(

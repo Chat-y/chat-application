@@ -88,7 +88,7 @@ object ChatyTypography {
             Font(R.font.comfortaa_regular, FontWeight.Normal),
             Font(R.font.comfortaa_bold, FontWeight.Bold),
         )
-        else -> deviceFamily(name) // sans-serif-rounded, sans-serif-condensed
+        else -> if (name.startsWith("bundled:")) ChatyBundledFonts.family(name.removePrefix("bundled:")) else deviceFamily(name) // sans-serif-rounded, sans-serif-condensed
     }
 
     private fun TextStyle.styled(family: FontFamily?, delta: Double, weight: Int?, italic: Boolean): TextStyle {

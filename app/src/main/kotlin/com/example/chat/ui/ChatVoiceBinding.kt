@@ -320,6 +320,7 @@ fun rememberChatVoice(conversationId: String, afterSend: () -> Unit, clearTyping
         }
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
+    var voiceExitDeleted by remember { mutableStateOf(false) }
     return ChatVoiceBindings(
         onVoiceTap = { if (ui.recording && ui.locked) session.finishVoice() else begin(true) },
         onVoiceHoldStart = { origin = Offset.Zero; begin(false) },
@@ -344,7 +345,18 @@ fun rememberChatVoice(conversationId: String, afterSend: () -> Unit, clearTyping
                         onRetryJoin = session::retryJoin,
                     )
                 }
-            } else if (ui.recording) {
+            }
+            // The recording card buds up out of the mic; Delete drops it to the left into the bin, Send lifts it away.
+            androidx.compose.animation.AnimatedVisibility(ui.recording && ui.review == null,
+                enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.6f, 420f), initialScale = 0.25f,
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.95f, 1f)) + androidx.compose.animation.fadeIn(),
+                exit = if (voiceExitDeleted) androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(260)) { -it / 3 } +
+                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(260), targetScale = 0.15f,
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.05f, 0.5f)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))
+                    else androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(240)) { -it / 2 } +
+                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(240), targetScale = 0.6f,
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.95f, 0f)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(240)),
+            ) {
                 // Previous card UI restored, docked over the composer and lifted
                 // clear of the system gesture bar (was a floating pill at a fixed
                 // 76.dp offset that overlapped the composer and message list).
@@ -357,18 +369,21 @@ fun rememberChatVoice(conversationId: String, afterSend: () -> Unit, clearTyping
                         levels = levels,
                         onDelete = {
                             voiceViewOnce = false
+                            voiceExitDeleted = true
                             session.cancelVoice()
                         },
                         // Pause pill opens the review step: stop, keep the file, Listen / Send.
                         // Call interruption retains the live paused draft, including <1s.
-                        onPause = { if (ui.interruptedForCall) session.togglePause() else session.beginReview() },
+                        // Owner, 2026-12-25: Pause pauses in the same bar and Resume carries on from there.
+                        // Previous: onPause = { if (ui.interruptedForCall) session.togglePause() else session.beginReview() }
+                        onPause = { session.togglePause() },
                         // Previous binding: onSend = session::finishVoice
                         // Reject a queued duplicate before interpreting busy as acceptance of THIS tap.
                         // Previous callback: onSend = { session.finishVoice(); session.state.busy },
                         onSend = {
                             val current = session.state
                             if (!current.recording || current.busy || current.interruptedForCall) false
-                            else { session.finishVoice(); session.state.busy }
+                            else { voiceExitDeleted = false; session.finishVoice(); session.state.busy }
                         },
                         viewOnce = voiceViewOnce,
                         onToggleViewOnce = { voiceViewOnce = !voiceViewOnce },

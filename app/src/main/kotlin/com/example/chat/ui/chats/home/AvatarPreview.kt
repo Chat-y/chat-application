@@ -1,5 +1,10 @@
 package com.example.chat.ui.chats.home
 
+import androidx.compose.foundation.layout.height
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -80,6 +85,8 @@ fun AvatarPreview(
     url: String?,
     actions: List<AvatarPreviewAction>,
     onClosed: () -> Unit,
+    /** Tapping the name or the portrait opens the person's contact info. */
+    onOpenInfo: (() -> Unit)? = null,
 ) {
     val reduceMotion = rememberChatyReduceMotion()
     val scope = rememberCoroutineScope()
@@ -108,15 +115,19 @@ fun AvatarPreview(
         }
         BoxWithConstraints(
             Modifier.fillMaxSize()
-                .drawBehind { drawRect(Color.Black, alpha = 0.58f * open.value.coerceIn(0f, 1f) * (1f - (abs(pull.value) / size.height).coerceIn(0f, 0.6f))) }
+                .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(Color.Black, color, 0.18f), alpha = 0.62f * open.value.coerceIn(0f, 1f) * (1f - (abs(pull.value) / size.height).coerceIn(0f, 0.6f))) }
                 .pointerInput(Unit) { detectTapGestures { close() } }
                 .semantics { paneTitle = "$title, profile preview" },
         ) {
-            val card = minOf(maxWidth - 56.dp, 300.dp)
+            // Profile overview: the round portrait flies up from the row and settles breaking the top edge of a card
+            // with the name, the status line and the actions.
+            val card = minOf(maxWidth - 48.dp, 320.dp)
+            val portrait = card * 0.56f
             val cardPx = with(androidx.compose.ui.platform.LocalDensity.current) { card.toPx() }
+            val portraitPx = with(androidx.compose.ui.platform.LocalDensity.current) { portrait.toPx() }
             val left = (constraints.maxWidth - cardPx) / 2f
-            val top = (constraints.maxHeight * 0.42f - cardPx / 2f).coerceAtLeast(0f)
-            val startScale = (origin.width / cardPx).coerceIn(0.05f, 1f)
+            val top = (constraints.maxHeight * 0.36f - portraitPx / 2f).coerceAtLeast(0f)
+            val startScale = (origin.width / portraitPx).coerceIn(0.05f, 1f)
             Column(
                 Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(card)
                     .pointerInput(Unit) {
@@ -138,35 +149,34 @@ fun AvatarPreview(
                     .pointerInput(Unit) { detectTapGestures { } },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    Modifier.size(card).graphicsLayer {
-                        val p = open.value
-                        val shrink = 1f - (abs(pull.value) / size.height).coerceIn(0f, 0.25f)
-                        val s = (startScale + (1f - startScale) * p) * (if (p > 0.95f) shrink else 1f)
-                        scaleX = s; scaleY = s
-                        translationX = (origin.center.x - (left + cardPx / 2f)) * (1f - p)
-                        translationY = (origin.center.y - (top + cardPx / 2f)) * (1f - p) + pull.value * p
-                        // The avatar's own corner at the start, a calmer one when large.
-                        val round = 0.36f + (0.22f - 0.36f) * p.coerceIn(0f, 1f)
-                        shape = RoundedCornerShape((round * 100f).roundToInt())
-                        clip = true
-                    },
-                ) {
-                    HomeAvatar(initials = initials, color = color, size = card.value, shape = "roundedSquare", url = url)
-                }
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 10.dp).graphicsLayer {
-                        val a = ((open.value - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                        alpha = a * (1f - (abs(pull.value) / (size.height * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f))
-                        translationY = (1f - a) * -24.dp.toPx() + pull.value
-                    }.clip(RoundedCornerShape(26.dp)).background(chatyTileColor()).padding(6.dp),
-                ) {
-                    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp)) {
-                        Text(title, color = colors.foreground, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.W800,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(contentAlignment = Alignment.TopCenter) {
+                    // The card, which the portrait overlaps by half.
+                    Column(
+                        Modifier.padding(top = portrait / 2).fillMaxWidth().graphicsLayer {
+                            val a = ((open.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                            alpha = a * (1f - (abs(pull.value) / (size.height * 2f).coerceAtLeast(1f)).coerceIn(0f, 1f))
+                            translationY = (1f - a) * 28.dp.toPx() + pull.value
+                            scaleX = 0.94f + 0.06f * a; scaleY = 0.94f + 0.06f * a
+                        }.clip(RoundedCornerShape(30.dp)).background(chatyTileColor())
+                            .drawBehind {
+                                drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(color.copy(alpha = 0.32f), Color.Transparent), endY = size.height * 0.6f))
+                            }
+                            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = portrait / 2 + 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(Modifier.clip(RoundedCornerShape(14.dp))
+                            .then(if (onOpenInfo != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open contact info") { close(onOpenInfo) } else Modifier)
+                            .padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, color = colors.foreground, fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.W800,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (onOpenInfo != null) ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null,
+                                color = colors.foregroundSecondary, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+                        }
                         if (subtitle.isNotBlank()) Text(subtitle, color = colors.foregroundSecondary, fontSize = 14.sp, lineHeight = 19.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp))
+                        Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         actions.forEach { action ->
                             Column(
@@ -182,6 +192,23 @@ fun AvatarPreview(
                                     modifier = Modifier.padding(top = 4.dp))
                             }
                         }
+                    }
+                    }
+                    // The round portrait, flying in from where it sat in the list.
+                    Box(
+                        Modifier.size(portrait).graphicsLayer {
+                            val p = open.value
+                            val shrink = 1f - (abs(pull.value) / size.height).coerceIn(0f, 0.25f)
+                            val s = (startScale + (1f - startScale) * p) * (if (p > 0.95f) shrink else 1f)
+                            scaleX = s; scaleY = s
+                            translationX = (origin.center.x - (left + cardPx / 2f)) * (1f - p)
+                            translationY = (origin.center.y - (top + portraitPx / 2f)) * (1f - p) + pull.value * p
+                            shape = CircleShape
+                            clip = true
+                        }.border(4.dp, chatyTileColor(), CircleShape)
+                            .then(if (onOpenInfo != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open contact info") { close(onOpenInfo) } else Modifier),
+                    ) {
+                        HomeAvatar(initials = initials, color = color, size = portrait.value, shape = "circle", url = url)
                     }
                 }
             }

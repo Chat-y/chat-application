@@ -1,5 +1,6 @@
 package com.example.chat.ui.calls.bundles
 
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import android.app.KeyguardManager
 import android.content.Context
 import androidx.compose.foundation.background
@@ -44,7 +45,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.chat.data.services.ChatyCallSession
+import com.example.chat.ui.calls.AnswerCardSwipe
+import com.example.chat.ui.calls.AnswerFling
+import com.example.chat.ui.calls.AnswerHold
 import com.example.chat.ui.calls.AnswerLane
+import com.example.chat.ui.calls.AnswerOrb
 import com.example.chat.ui.calls.AnswerLift
 import com.example.chat.ui.calls.AnswerPill
 import com.example.chat.ui.calls.AnswerRing
@@ -170,61 +175,38 @@ fun BundleIncomingCallView(
 @Composable
 private fun AnswerActions(bundleId: CallBundleId, choice: IncomingChoice) {
     when (bundleId) {
-        CallBundleId.APPLE_IOS -> DefaultAnswer(choice)
-        CallBundleId.CHATY_DEFAULT -> ImmersiveAnswer(choice)
+        // The owner swapped these two: the Chaty default (Liquid Glass) answers by sliding, iOS by dragging the drop.
+        CallBundleId.APPLE_IOS -> AnswerOrb(choice.palette, choice.enabled, choice.onAccept, choice.onDecline, Modifier.padding(bottom = 20.dp), glass = false)
+        CallBundleId.CHATY_DEFAULT -> AnswerHold(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
         CallBundleId.SAMSUNG_ONE_UI -> SwipeOutAnswer(choice)
         CallBundleId.GOOGLE_PHONE_LATEST -> AnswerPill(choice.palette, choice.enabled, choice.onAccept, choice.onDecline, Modifier.padding(bottom = 32.dp))
         CallBundleId.GOOGLE_PHONE_CLASSIC -> AnswerLift(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
-        CallBundleId.VIVO_IQOO -> JoinedAnswer(choice)
+        CallBundleId.VIVO_IQOO -> AnswerFling(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
         CallBundleId.AZURE_RING_VERTICAL -> AnswerRing(choice.person, choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
         CallBundleId.MONO_CHEVRON_DARK -> LaneAnswer(choice)
-        CallBundleId.NEXTCLOUD_TALK -> CompactAnswer(choice)
-        CallBundleId.LIQUID_GLASS -> GlassAnswer(choice)
+        CallBundleId.NEXTCLOUD_TALK -> AnswerCardSwipe(choice.palette, choice.enabled, choice.onAccept, choice.onDecline, Modifier.padding(bottom = 16.dp))
+        CallBundleId.LIQUID_GLASS -> DefaultAnswer(choice)
     }
 }
 
+/** Decline by swiping left, so no choice on an incoming call is a tap. */
 @Composable
-private fun PlainDecline(choice: IncomingChoice) = Box(
-    Modifier.height(48.dp).widthIn(min = 120.dp).clip(CircleShape)
-        .clickable(enabled = choice.enabled, onClickLabel = "Decline call", role = Role.Button, onClick = choice.onDecline),
-    contentAlignment = Alignment.Center,
-) { Text("Decline", color = choice.palette.ink, fontSize = 17.sp, fontWeight = FontWeight.W600) }
+private fun DeclineLane(choice: IncomingChoice) =
+    AnswerLane("Decline", towardsEnd = false, choice.palette.decline, choice.palette, choice.enabled, choice.onDecline, compact = true)
 
-/** Locked: a slide, so a pocket cannot answer. Unlocked: two buttons a thumb wide. */
+/** The Chaty default, in the style of iOS: swipe left to decline, slide to answer, locked or not, as its preview shows. */
 @Composable
 private fun DefaultAnswer(choice: IncomingChoice) {
-    val p = choice.palette
-    if (choice.locked) {
-        PlainDecline(choice)
-        Spacer(Modifier.height(12.dp))
-        AnswerSlider(p, choice.enabled, choice.onAccept, choice.onDecline)
-        Spacer(Modifier.height(12.dp))
-    } else Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        CallWideAction("Decline", ChatyIconId.callEnd, p.decline, p.onDecline, choice.onDecline, Modifier.weight(1f), choice.enabled, 68.dp)
-        CallWideAction("Accept", ChatyIconId.callAudio, p.accept, p.onAccept, choice.onAccept, Modifier.weight(1f), choice.enabled, 68.dp)
-    }
+    DeclineLane(choice)
+    Spacer(Modifier.height(12.dp))
+    AnswerSlider(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
+    Spacer(Modifier.height(12.dp))
 }
 
-/** Locked: the slide. Unlocked: round buttons at the outer thirds. */
+/** Immersive: swipe up to answer, down to decline. */
 @Composable
-private fun ImmersiveAnswer(choice: IncomingChoice) {
-    if (choice.locked) {
-        PlainDecline(choice)
-        Spacer(Modifier.height(12.dp))
-        AnswerSlider(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
-        Spacer(Modifier.height(12.dp))
-    } else RoundPair(choice)
-}
-
-@Composable
-private fun RoundPair(choice: IncomingChoice) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        val p = choice.palette
-        CallRoundAction("Decline", ChatyIconId.callEnd, p.decline, p.onDecline, choice.onDecline, enabled = choice.enabled,
-            diameter = 78.dp, labelColor = p.ink, actionLabel = "Decline call")
-        CallRoundAction("Accept", ChatyIconId.callAudio, p.accept, p.onAccept, choice.onAccept, enabled = choice.enabled,
-            diameter = 78.dp, labelColor = p.ink, actionLabel = "Answer call")
-    }
+private fun ImmersiveAnswer(choice: IncomingChoice) =
+    AnswerLift(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)
 
 @Composable
 private fun SwipeOutAnswer(choice: IncomingChoice) {
@@ -237,16 +219,12 @@ private fun SwipeOutAnswer(choice: IncomingChoice) {
     }
 }
 
-/** Two halves of one card, joined in the middle. */
+/** Gradient: one pill, swipe right to answer and left to decline. */
 @Composable
-private fun JoinedAnswer(choice: IncomingChoice) = Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    val p = choice.palette
-    CallWideAction("Decline", ChatyIconId.callEnd, p.decline, p.onDecline, choice.onDecline, Modifier.weight(1f), choice.enabled, 112.dp,
-        RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp, topEnd = 8.dp, bottomEnd = 8.dp), stacked = true)
-    CallWideAction("Answer", ChatyIconId.callAudio, p.accept, p.onAccept, choice.onAccept, Modifier.weight(1f), choice.enabled, 112.dp,
-        RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 32.dp, bottomEnd = 32.dp), stacked = true)
-}
+private fun JoinedAnswer(choice: IncomingChoice) =
+    AnswerPill(choice.palette, choice.enabled, choice.onAccept, choice.onDecline, Modifier.padding(bottom = 16.dp))
 
+/** Minimal: two lanes between hairlines, swipe Answer right and Decline left. */
 @Composable
 private fun LaneAnswer(choice: IncomingChoice) = Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
     val p = choice.palette
@@ -258,32 +236,25 @@ private fun LaneAnswer(choice: IncomingChoice) = Column(Modifier.fillMaxWidth().
     Box(hairline)
 }
 
-/** Both choices in the same strip that later holds the controls. */
+/** Compact: both choices in one strip, each a lane to swipe. */
 @Composable
-private fun CompactAnswer(choice: IncomingChoice) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(choice.palette.panel).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+private fun CompactAnswer(choice: IncomingChoice) = Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(choice.palette.panel).padding(horizontal = 10.dp),
 ) {
     val p = choice.palette
-    CallWideAction("Decline", ChatyIconId.callEnd, p.decline, p.onDecline, choice.onDecline, Modifier.weight(1f), choice.enabled, 56.dp, RoundedCornerShape(12.dp))
-    CallWideAction("Answer", ChatyIconId.callAudio, p.accept, p.onAccept, choice.onAccept, Modifier.weight(1f), choice.enabled, 56.dp, RoundedCornerShape(12.dp))
+    AnswerLane("Answer", towardsEnd = true, p.accept, p, choice.enabled, choice.onAccept, compact = true)
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.ink.copy(alpha = 0.12f)))
+    AnswerLane("Decline", towardsEnd = false, p.decline, p, choice.enabled, choice.onDecline, compact = true)
 }
 
-/** One pane holding both choices as coloured lenses, or a glass track while the phone is locked. */
+/** Liquid glass: swipe left to decline, then slide along a glass track to answer. */
 @Composable
 private fun GlassAnswer(choice: IncomingChoice) {
     val p = choice.palette
-    if (choice.locked) {
-        PlainDecline(choice)
-        Spacer(Modifier.height(12.dp))
-        AnswerSlider(p, choice.enabled, choice.onAccept, choice.onDecline, track = Modifier.liquidGlass(CircleShape, p.bottom.copy(alpha = 0.38f)))
-        Spacer(Modifier.height(12.dp))
-    } else Row(
-        Modifier.fillMaxWidth().padding(bottom = 16.dp).liquidGlass(RoundedCornerShape(48.dp), p.bottom.copy(alpha = 0.34f)).padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CallWideAction("Decline", ChatyIconId.callEnd, p.decline.copy(alpha = 0.74f), p.onDecline, choice.onDecline, Modifier.weight(1f), choice.enabled, 72.dp, glass = true)
-        CallWideAction("Answer", ChatyIconId.callAudio, p.accept.copy(alpha = 0.8f), p.onAccept, choice.onAccept, Modifier.weight(1f), choice.enabled, 72.dp, glass = true)
-    }
+    DeclineLane(choice)
+    Spacer(Modifier.height(12.dp))
+    AnswerSlider(p, choice.enabled, choice.onAccept, choice.onDecline, track = Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Track, CircleShape, tintOverride = p.bottom.copy(alpha = 1f)))
+    Spacer(Modifier.height(12.dp))
 }
 
 /** The phone's own lock state, read again when the screen comes back. */
@@ -308,7 +279,7 @@ private fun rememberPhoneLocked(): Boolean {
 fun SharedIncomingCallBanner(
     session: ChatyCallSession, pending: Boolean,
     onAccept: () -> Unit, onDecline: () -> Unit, onExpand: () -> Unit,
-    bundleId: CallBundleId = CallBundleId.APPLE_IOS, photoUrl: String? = null,
+    bundleId: CallBundleId = CallBundleId.LIQUID_GLASS, photoUrl: String? = null,
 ) {
     val person = remember(session.remoteDisplayName, session.remoteAvatarInitials, session.remoteAvatarColorHex, photoUrl) { callPerson(session, photoUrl) }
     val palette = rememberCallPalette(bundleId, person)

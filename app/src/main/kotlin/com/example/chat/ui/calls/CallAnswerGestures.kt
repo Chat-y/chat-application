@@ -1,5 +1,6 @@
 package com.example.chat.ui.calls
 
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -83,6 +85,7 @@ import com.example.chat.ui.icons.ChatyIcon
 import com.example.chat.ui.icons.ChatyIconId
 import com.example.chat.ui.kit.ChatyHapticsPort
 import com.example.chat.ui.kit.ChatySprings
+import com.example.chat.ui.kit.liquidGlass
 import com.example.chat.ui.kit.specOrSnap
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -433,10 +436,12 @@ internal fun SwipeOutAction(
 @Composable
 internal fun AnswerLane(
     label: String, towardsEnd: Boolean, color: Color, palette: CallPalette, enabled: Boolean, onCommit: () -> Unit, modifier: Modifier = Modifier,
+    /** A slimmer lane with smaller words, for a second choice under a larger control. */
+    compact: Boolean = false,
 ) {
     val state = remember { CommitDragState() }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("answer_lane_$label"), contentAlignment = if (towardsEnd) Alignment.CenterStart else Alignment.CenterEnd) {
+        BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = if (compact) 52.dp else 72.dp).testTag("answer_lane_$label"), contentAlignment = if (towardsEnd) Alignment.CenterStart else Alignment.CenterEnd) {
             val travel = with(LocalDensity.current) { (maxWidth * 0.5f).toPx() }
             Row(
                 Modifier.offset { IntOffset(state.offset.roundToInt(), 0) }.padding(vertical = 12.dp).clearAndSetSemantics { },
@@ -450,10 +455,10 @@ internal fun AnswerLane(
                             val step = if (towardsEnd) i else 2 - i
                             alpha = (0.95f - 0.28f * step + abs(state.offset) / travel).coerceIn(0f, 1f)
                         },
-                        size = 26.dp, color = color,
+                        size = if (compact) 18.dp else 26.dp, color = color,
                     )
                 }
-                val word: @Composable () -> Unit = { Text(label, color = palette.ink, fontSize = 28.sp, fontWeight = FontWeight.W300, maxLines = 1) }
+                val word: @Composable () -> Unit = { Text(label, color = palette.ink, fontSize = if (compact) 17.sp else 28.sp, fontWeight = if (compact) FontWeight.W500 else FontWeight.W300, maxLines = 1) }
                 if (towardsEnd) { word(); Spacer(Modifier.width(14.dp)); arrows() } else { arrows(); Spacer(Modifier.width(14.dp)); word() }
             }
             Box(
@@ -464,6 +469,200 @@ internal fun AnswerLane(
                         role = Role.Button
                         if (enabled) onClick("$label call") { onCommit(); true } else disabled()
                     },
+            )
+        }
+    }
+}
+
+/**
+ * A drop of glass between two glass targets: drag it onto Answer on the right or Decline on the left.
+ * The targets swell and take their colour as the drop nears. The default call design.
+ */
+@Composable
+internal fun AnswerOrb(palette: CallPalette, enabled: Boolean, onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier,
+                       glass: Boolean = true) {
+    // Glass for the Chaty default family; the iOS design draws the same control in plain solid fills.
+    @Composable fun Modifier.drop(tint: Color, solid: Color): Modifier = if (glass)
+        liquidGlassSurface(if (tint.alpha > 0.15f) com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.ButtonPrimary else com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Track, CircleShape, interactive = true)
+        else clip(CircleShape).background(solid)
+    val state = remember { CommitDragState() }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(112.dp).testTag("answer_orb"), contentAlignment = Alignment.Center) {
+            val density = LocalDensity.current
+            val travel = with(density) { ((maxWidth - 96.dp) / 2).coerceAtLeast(40.dp).toPx() }
+            val grab = with(density) { 56.dp.toPx() }
+            val centre = with(density) { (maxWidth / 2).toPx() }
+            // A thin glass channel the drop runs along.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp).height(6.dp)
+                .drop(palette.ink.copy(alpha = 0.10f), palette.ink.copy(alpha = 0.12f)))
+            Row(Modifier.fillMaxWidth().clearAndSetSemantics { }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                for (side in listOf(-1, 1)) {
+                    val color = if (side > 0) palette.accept else palette.decline
+                    Box(
+                        Modifier.size(64.dp).graphicsLayer {
+                            val near = (state.offset * side / travel).coerceIn(0f, 1f)
+                            scaleX = 1f + 0.18f * near; scaleY = scaleX
+                        }.drop(palette.ink.copy(alpha = 0.10f), palette.ink.copy(alpha = 0.12f)).drawBehind {
+                            val near = (state.offset * side / travel).coerceIn(0f, 1f)
+                            drawRect(color.copy(alpha = 0.25f + 0.65f * near))
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ChatyIcon(if (side > 0) ChatyIconId.callAudio else ChatyIconId.callEnd, size = 26.dp, color = Color.White)
+                    }
+                }
+            }
+            Box(
+                Modifier.offset { IntOffset(state.offset.roundToInt(), 0) }.size(76.dp)
+                    .drop(Color.White.copy(alpha = if (palette.dark) 0.20f else 0.42f), palette.accept),
+                contentAlignment = Alignment.Center,
+            ) {
+                ChatyIcon(ChatyIconId.callAudio, Modifier.graphicsLayer { rotationZ = 135f * (-state.offset / travel).coerceIn(0f, 1f) },
+                    size = 30.dp, color = palette.ink)
+            }
+            Text(
+                "Drag to answer or decline",
+                Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = (1f - 2f * abs(state.offset) / travel).coerceIn(0f, 1f) }
+                    .hintShimmer(active = enabled && !state.held).clearAndSetSemantics { },
+                color = palette.inkSoft, fontSize = 13.sp, maxLines = 1,
+            )
+            Box(
+                Modifier.matchParentSize()
+                    .commitDrag(state, Orientation.Horizontal, -travel, travel, enabled, { abs(it.x - centre) <= grab }) { if (it > 0) onAnswer() else onDecline() }
+                    .answerSemantics("Drag the drop right to answer, left to decline", enabled, onAnswer, onDecline),
+            )
+        }
+    }
+}
+
+/**
+ * Press and hold a ring until it fills: Answer on the right, Decline on the left. Letting go early
+ * drains it again, so a brush of the screen never answers.
+ */
+@Composable
+internal fun AnswerHold(palette: CallPalette, enabled: Boolean, onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp).testTag("answer_hold"), horizontalArrangement = Arrangement.SpaceBetween) {
+        HoldRing("Decline", ChatyIconId.callEnd, palette.decline, palette, enabled, onDecline, onAnswer, onDecline)
+        HoldRing("Answer", ChatyIconId.callAudio, palette.accept, palette, enabled, onAnswer, onAnswer, onDecline)
+    }
+}
+
+@Composable
+private fun HoldRing(
+    label: String, icon: ChatyIconId, color: Color, palette: CallPalette, enabled: Boolean, onCommit: () -> Unit,
+    onAnswer: () -> Unit, onDecline: () -> Unit,
+) {
+    val view = LocalView.current
+    val reduce = callMotion().reduce
+    var fill by remember { mutableFloatStateOf(0f) }
+    var done by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val commit by rememberUpdatedState(onCommit)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(92.dp).pointerInput(enabled, reduce) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    if (!enabled || done) return@awaitEachGesture
+                    val filling = scope.launch {
+                        animate(fill, 1f, 0f, tween(((1f - fill) * 900).toInt().coerceAtLeast(1), easing = LinearEasing)) { v, _ -> fill = v }
+                        done = true
+                        ChatyHapticsPort.threshold(view)
+                        commit()
+                    }
+                    do {
+                        val event = awaitPointerEvent()
+                    } while (event.changes.any { it.pressed })
+                    if (!done) {
+                        filling.cancel()
+                        scope.launch { animate(fill, 0f, 0f, tween(220)) { v, _ -> fill = v } }
+                    } else scope.launch {
+                        delay(900)
+                        done = false
+                        animate(fill, 0f, 0f, tween(220)) { v, _ -> fill = v }
+                    }
+                }
+            }.answerSemantics("$label, press and hold", enabled, onAnswer, onDecline).drawBehind {
+                val stroke = 5.dp.toPx()
+                drawCircle(palette.ink.copy(alpha = 0.14f), radius = size.minDimension / 2f - stroke / 2f, style = Stroke(stroke))
+                drawArc(color, -90f, 360f * fill, false, topLeft = Offset(stroke / 2f, stroke / 2f),
+                    size = Size(size.width - stroke, size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
+                drawCircle(color.copy(alpha = 0.18f + 0.6f * fill), radius = size.minDimension / 2f - stroke * 2.2f)
+            },
+            contentAlignment = Alignment.Center,
+        ) { ChatyIcon(icon, size = 34.dp, color = palette.ink) }
+        Spacer(Modifier.height(10.dp))
+        Text("Hold to ${label.lowercase()}", color = palette.inkSoft, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics { })
+    }
+}
+
+/**
+ * Two joined tiles, each flicked upwards: the answer tile on the left, the decline tile on the right.
+ * A tile rises with the finger and lets go past two thirds of the way.
+ */
+@Composable
+internal fun AnswerFling(palette: CallPalette, enabled: Boolean, onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
+    val travel = with(LocalDensity.current) { 120.dp.toPx() }
+    Row(modifier.fillMaxWidth().height(168.dp).padding(bottom = 12.dp).testTag("answer_fling"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+        for (answer in listOf(true, false)) {
+            val state = remember { CommitDragState() }
+            val color = if (answer) palette.accept else palette.decline
+            val shape = if (answer) androidx.compose.foundation.shape.RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp)
+                else androidx.compose.foundation.shape.RoundedCornerShape(8.dp, 28.dp, 28.dp, 8.dp)
+            Box(
+                Modifier.weight(1f).fillMaxHeightCompat()
+                    .commitDrag(state, Orientation.Vertical, -travel, 0f, enabled) { if (answer) onAnswer() else onDecline() }
+                    .answerSemantics(if (answer) "Answer, flick up" else "Decline, flick up", enabled, onAnswer, onDecline),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().height(96.dp).offset { IntOffset(0, state.offset.roundToInt()) }
+                        .graphicsLayer { alpha = (1f + 0.5f * state.offset / travel).coerceIn(0.4f, 1f) }
+                        .clip(shape).background(color),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    ChatyIcon(ChatyIconId.chevronRight, Modifier.graphicsLayer { rotationZ = -90f }, size = 18.dp, color = Color.White.copy(alpha = 0.8f))
+                    ChatyIcon(if (answer) ChatyIconId.callAudio else ChatyIconId.callEnd, size = 28.dp, color = Color.White)
+                    Text(if (answer) "Answer" else "Decline", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.W600)
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.fillMaxHeightCompat(): Modifier = this.then(Modifier.fillMaxHeight())
+
+/**
+ * The whole strip is the control, like a card: swipe it right to answer, left to decline. The colour of
+ * the choice shows from under it as it moves.
+ */
+@Composable
+internal fun AnswerCardSwipe(palette: CallPalette, enabled: Boolean, onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
+    val state = remember { CommitDragState() }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(76.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).testTag("answer_card")) {
+            val travel = with(LocalDensity.current) { (maxWidth * 0.55f).toPx() }
+            Box(Modifier.matchParentSize().drawBehind {
+                val p = (state.offset / travel).coerceIn(-1f, 1f)
+                drawRect(if (p >= 0f) palette.accept.copy(alpha = 0.3f + 0.7f * p) else palette.decline.copy(alpha = 0.3f - 0.7f * p))
+            })
+            Row(Modifier.matchParentSize().padding(horizontal = 22.dp).clearAndSetSemantics { }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                ChatyIcon(ChatyIconId.callAudio, size = 24.dp, color = Color.White)
+                ChatyIcon(ChatyIconId.callEnd, size = 24.dp, color = Color.White)
+            }
+            Row(
+                Modifier.matchParentSize().offset { IntOffset(state.offset.roundToInt(), 0) }.background(palette.panel).padding(horizontal = 18.dp)
+                    .clearAndSetSemantics { },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChatyIcon(ChatyIconId.chevronRight, Modifier.graphicsLayer { rotationZ = 180f }, size = 18.dp, color = palette.decline)
+                Text("Swipe the card", Modifier.weight(1f), color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.W500, textAlign = TextAlign.Center, maxLines = 1)
+                ChatyIcon(ChatyIconId.chevronRight, size = 18.dp, color = palette.accept)
+            }
+            Box(
+                Modifier.matchParentSize()
+                    .commitDrag(state, Orientation.Horizontal, -travel, travel, enabled) { if (it > 0) onAnswer() else onDecline() }
+                    .answerSemantics("Swipe the card right to answer, left to decline", enabled, onAnswer, onDecline),
             )
         }
     }

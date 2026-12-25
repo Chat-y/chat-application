@@ -453,7 +453,8 @@ object ThemePresets {
 
     val whatsappIosLight = ThemeConfig(
         id = "whatsapp_ios_light",
-        name = "WhatsApp iOS",
+        // Our own name (owner rule: no company names); the saved id stays.
+        name = "Meadow",
         isDark = false,
         accentColor = 0xFF25D366L,
         backgroundColor = 0xFFFFFFFFL,
@@ -478,7 +479,7 @@ object ThemePresets {
 
     val whatsappIosDark = ThemeConfig(
         id = "whatsapp_ios_dark",
-        name = "WhatsApp iOS Dark",
+        name = "Meadow Night",
         isDark = true,
         accentColor = 0xFF21C063L,
         backgroundColor = 0xFF0B141AL,

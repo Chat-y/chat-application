@@ -133,94 +133,141 @@ internal fun BubblePreview(state: BubblePreviewState, groupedCorners: Boolean = 
     val quotedDivider = state.quotedDivider
     val quotedName = state.quotedName
     val quotedMsg = state.quotedMsg
-            GbLivePreviewCard(modifier = Modifier.semantics { contentDescription = strings.getString(com.example.chat.R.string.conv_ui_sample_conversation_with_inc_d78404) }, padding = PaddingValues(ConversationPreviewLayout.cardPaddingDp.dp /* previous: 12.dp */)) {
-                androidx.compose.foundation.layout.BoxWithConstraints {
-                val sampleBubbleWidth = maxWidth * config.bubbleMaxWidthFactor.toFloat()
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).background(convBg, RoundedCornerShape(16.dp)).padding(ConversationPreviewLayout.cardPaddingDp.dp /* previous: 12.dp */),
-                ) {
+    // Owner, 2026-12-25: the preview must look like the chat screen itself. Previous: a GB-style list of samples
+    // ("Alex: Hello", "Do you like my theme", a deleted line, a long read-more text and a quoted reply) on a plain card
+    // with the clock at midnight. Now a small chat screen: top bar, today chip, a grouped pair, a reply, a short reply
+    // with ticks, a deleted message and the message box, all drawn with the chosen bubble, tick, colours and text size.
+    val colors = LocalAppColors.current
+    val clock = remember(sampleContext) {
+        val f = android.text.format.DateFormat.getTimeFormat(sampleContext)
+        fun at(h: Int, m: Int) = f.format(java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, m) }.time)
+        listOf(at(10, 38), at(10, 39), at(10, 41), at(10, 42))
+    }
+    val peer = "Maya"
+    val gap = (com.example.chat.ui.chats.detail.conversationMessageGap(messageGapDp) ?: if (groupedCorners) 3 else 6).dp
+    @Composable fun timeRow(time: String, col: Color, tick: DeliveryState? = null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(time, color = col, fontSize = (11 * fs).sp, lineHeight = (13 * fs).sp, maxLines = 1)
+            if (tick != null) DeliveryStatusIcon(style = state.tickStyle, state = tick, unreadColor = col, readColor = if (tick == DeliveryState.read) accent else col, size = 15.dp)
+        }
+    }
+    GbLivePreviewCard(modifier = Modifier.semantics { contentDescription = strings.getString(com.example.chat.R.string.conv_ui_sample_conversation_with_inc_d78404) }, padding = PaddingValues(0.dp)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.clip(RoundedCornerShape(22.dp))) {
+            val sampleBubbleWidth = maxWidth * config.bubbleMaxWidthFactor.toFloat().coerceIn(0.6f, 0.9f)
+            Column(Modifier.fillMaxWidth().background(convBg)) {
+                // Top bar
+                Row(Modifier.fillMaxWidth().background(colors.surface.copy(alpha = 0.94f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = null, color = colors.foreground, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                        Text(peer.take(1), color = accent, fontSize = 15.sp, fontWeight = FontWeight.W700)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(peer, color = colors.foreground, fontSize = 15.sp, fontWeight = FontWeight.W600, maxLines = 1)
+                        Text("online", color = colors.primary, fontSize = 12.sp, maxLines = 1)
+                    }
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.videoCam, semanticLabel = null, color = colors.foreground, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(16.dp))
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.voiceCall, semanticLabel = null, color = colors.foreground, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Today", Modifier.clip(RoundedCornerShape(10.dp)).background(colors.surface.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 3.dp),
+                            color = colors.foregroundSecondary, fontSize = 11.sp, fontWeight = FontWeight.W600)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    // Incoming pair, grouped
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false,
-                            fillColor = leftBubbleBg, accentColor = accent, modifier = groupClip(first = true, last = false).testTag("bubble-preview-incoming").semantics { stateDescription = state.bubbleStyle.name }.widthIn(max = sampleBubbleWidth)) {
-                            Column {
-                                Text(strings.getString(com.example.chat.R.string.conv_ui_alex_64542d), color = accent, fontSize = (11 * fs).sp, fontWeight = FontWeight.W700)
-                                Text(strings.getString(com.example.chat.R.string.conv_ui_hello_69342c), color = leftTextCol, fontSize = textSize.sp)
+                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false, fillColor = leftBubbleBg, accentColor = accent,
+                            modifier = groupClip(first = true, last = false).testTag("bubble-preview-incoming").semantics { stateDescription = state.bubbleStyle.name }.widthIn(max = sampleBubbleWidth)) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Hey! Are we still on for tonight?", color = leftTextCol, fontSize = textSize.sp, lineHeight = (textSize * 1.3f).sp)
+                                timeRow(clock[0], leftTimeCol)
                             }
                         }
                     }
-                    // Previous fixed gap:8.dp. Grouped preview uses4dp between consecutive samples.
-                    Box(Modifier.fillMaxWidth().padding(vertical = (com.example.chat.ui.chats.detail.conversationMessageGap(messageGapDp) ?: if (groupedCorners) 4 else 8).dp), contentAlignment = Alignment.CenterStart) {
-                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false,
-                            fillColor = leftBubbleBg, accentColor = accent, modifier = groupClip(first = false, last = true).testTag("bubble-preview-group-last").widthIn(max = sampleBubbleWidth)) {
-                            Column {
-                                Text(strings.getString(com.example.chat.R.string.conv_ui_do_you_like_my_theme_757cae), color = leftTextCol, fontSize = textSize.sp)
-                                Text(sampleTime, color = leftTimeCol, fontSize = (11 * fs).sp)
-                            }
-                        }
-                    }
-                    ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false,
-                        fillColor = leftBubbleBg, accentColor = accent, modifier = Modifier.widthIn(max = sampleBubbleWidth).padding(vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close,
-                                semanticLabel = null,
-                                color = state.deletedIconColor,
-                                modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text(strings.getString(com.example.chat.R.string.conv_ui_deleted_message_5426bd),
-                                color = Color(config.secondaryTextColor), fontSize = (12 * fs).sp)
-                        }
-                        /* Previous sample coloured only text, not the deleted icon.
-                        Text(strings.getString(com.example.chat.R.string.conv_ui_deleted_message_5426bd),
-                            color = state.deletedIconColor, fontSize = (12 * fs).sp)
-                        */
-                    }
-                    val longSample = strings.getString(com.example.chat.R.string.conv_ui_a_longer_preview_message_sho_ead0e2).repeat(5)
+                    Spacer(Modifier.height(gap))
+                    val longSample = "I found a quiet place by the lake with a garden table, live music after eight and the best filter coffee in town. They hold tables until 7:45."
                     val sample: @Composable () -> Unit = {
-                        Text(longSample, color = leftTextCol, fontSize = textSize.sp,
+                        Text(longSample, color = leftTextCol, fontSize = textSize.sp, lineHeight = (textSize * 1.3f).sp,
                             maxLines = if (state.removeReadMore) Int.MAX_VALUE else 3,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
-                    ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false,
-                        fillColor = leftBubbleBg, accentColor = accent, modifier = Modifier.widthIn(max = sampleBubbleWidth).padding(vertical = 8.dp)) {
-                        Column {
-                            if (state.makeTextSelectable) androidx.compose.foundation.text.selection.SelectionContainer { sample() } else sample()
-                            if (!state.removeReadMore) Text(strings.getString(com.example.chat.R.string.conv_ui_read_more_ad086c), color = accent, fontSize = (12 * fs).sp)
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Box(Modifier.widthIn(max = sampleBubbleWidth)) {
-                            ChatyBubbleContainer(
-                                styleId = state.bubbleStyle,
-                                isMe = true, fillColor = rightBubbleBg, accentColor = accent,
-                                modifier = Modifier.testTag("bubble-preview-outgoing").semantics { stateDescription = state.bubbleStyle.name },
-                            ) {
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Column(
-                                        Modifier.padding(bottom = ConversationPreviewLayout.detailGapDp.dp /* previous: 4.dp */)
-                                            .clip(RoundedCornerShape(8.dp)).background(quotedBg, RoundedCornerShape(8.dp))
-                                            .drawBehind {
-                                                // Border(left: 3.5) over rounded 8 box
-                                                drawRect(quotedDivider, Offset.Zero, androidx.compose.ui.geometry.Size(3.5.dp.toPx(), size.height))
-                                            }
-                                            .padding(ConversationPreviewLayout.quotePaddingDp.dp /* previous: 6.dp */),
-                                    ) {
-                                        Text(strings.getString(com.example.chat.R.string.conv_ui_alex_64542d), color = quotedName, fontSize = (11 * fs).sp, fontWeight = FontWeight.Bold)
-                                        Text(strings.getString(com.example.chat.R.string.conv_ui_do_you_like_my_theme_757cae), color = quotedMsg, fontSize = (11 * fs).sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    }
-                                    Text(strings.getString(com.example.chat.R.string.conv_ui_yes_your_theme_looks_awesome_c283ee), color = rightTextCol, fontSize = textSize.sp)
-                                    Spacer(Modifier.height(ConversationPreviewLayout.detailGapDp.dp /* previous: 3.dp */))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(sampleTime, color = rightTimeCol, fontSize = (11 * fs).sp)
-                                        Spacer(Modifier.width(ConversationPreviewLayout.detailGapDp.dp /* previous: 4.dp */))
-                                        ConversationTickPreview(state.tickStyle, rightTimeCol)
-                                    }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false, fillColor = leftBubbleBg, accentColor = accent,
+                            modifier = groupClip(first = false, last = true).testTag("bubble-preview-group-last").widthIn(max = sampleBubbleWidth)) {
+                            Column {
+                                if (state.makeTextSelectable) androidx.compose.foundation.text.selection.SelectionContainer { sample() } else sample()
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    if (!state.removeReadMore) Text(strings.getString(com.example.chat.R.string.conv_ui_read_more_ad086c), color = accent, fontSize = (12 * fs).sp, fontWeight = FontWeight.W600)
+                                    Spacer(Modifier.weight(1f))
+                                    timeRow(clock[1], leftTimeCol)
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    // Outgoing reply with a quote
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = true, fillColor = rightBubbleBg, accentColor = accent,
+                            modifier = Modifier.testTag("bubble-preview-outgoing").semantics { stateDescription = state.bubbleStyle.name }.widthIn(max = sampleBubbleWidth)) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(bottom = 5.dp).clip(RoundedCornerShape(10.dp)).background(quotedBg)
+                                        .drawBehind { drawRect(quotedDivider, Offset.Zero, androidx.compose.ui.geometry.Size(3.5.dp.toPx(), size.height)) }
+                                        .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                ) {
+                                    Text(peer, color = quotedName, fontSize = (12 * fs).sp, fontWeight = FontWeight.W700, maxLines = 1)
+                                    Text("Hey! Are we still on for tonight?", color = quotedMsg, fontSize = (12 * fs).sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                                Text("Yes! 7:30 works for me", Modifier.fillMaxWidth(), color = rightTextCol, fontSize = textSize.sp, lineHeight = (textSize * 1.3f).sp)
+                                timeRow(clock[2], rightTimeCol, DeliveryState.read)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(gap))
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = true, fillColor = rightBubbleBg, accentColor = accent, modifier = Modifier.widthIn(max = sampleBubbleWidth)) {
+                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("See you there", color = rightTextCol, fontSize = textSize.sp, lineHeight = (textSize * 1.3f).sp)
+                                timeRow(clock[3], rightTimeCol, DeliveryState.delivered)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        ChatyBubbleContainer(styleId = state.bubbleStyle, isMe = false, fillColor = leftBubbleBg, accentColor = accent, modifier = Modifier.widthIn(max = sampleBubbleWidth)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = null, color = state.deletedIconColor, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.getString(com.example.chat.R.string.conv_ui_deleted_message_5426bd), color = leftTimeCol, fontSize = (12.5f * fs).sp,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                            }
+                        }
+                    }
+                }
+                // Message box
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp)).background(colors.surface.copy(alpha = 0.95f)).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.emoji, semanticLabel = null, color = colors.foregroundSecondary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Message", Modifier.weight(1f), color = colors.foregroundSecondary, fontSize = 15.sp, maxLines = 1)
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.attachment, semanticLabel = null, color = colors.foregroundSecondary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.camera, semanticLabel = null, color = colors.foregroundSecondary, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.microphone, semanticLabel = null, color = conversationOnColor(accent, Color.Black, Color.White), modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
+    }
 }
 
 @Composable

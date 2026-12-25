@@ -62,6 +62,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.animateFloat
+import com.example.chat.ui.kit.chatyBudReveal
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
@@ -322,25 +325,42 @@ fun CallContactPickerScreen(
         )
     }
 
+    val rawDensity = androidx.compose.ui.platform.LocalDensity.current
+    // This screen opens in its own dialog window, which can report no bottom inset. Take the larger of the dialog's
+    // and the app window's own navigation and gesture bars, so the call button always sits above the gesture bar.
+    val rawView = androidx.compose.ui.platform.LocalView.current
+    val rawActivityBottom = remember(rawView) {
+        var c: android.content.Context? = rawView.context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        (c as? android.app.Activity)?.window?.decorView?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it) }
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars() or androidx.core.view.WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+    }
+    val rawBottom = with(rawDensity) {
+        maxOf(WindowInsets.navigationBars.getBottom(rawDensity), WindowInsets.mandatorySystemGestures.getBottom(rawDensity), rawActivityBottom).toDp()
+            .coerceAtLeast(16.dp)
+    }
     Scaffold(
         modifier = Modifier.windowInsetsPadding(
             // One root owner reserves the real bottom navigation/gesture region for
             // both expanded keypad controls and the collapsed-keypad FAB. Union
             // takes the maximum inset, never sums two copies or guesses a dp gap.
             // Previous: WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
-            WindowInsets.safeDrawing.union(
-                WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures)
-                    .only(WindowInsetsSides.Bottom),
-            ),
+            // Top and sides only. The bottom is measured directly from the raw system bars below, because a
+            // parent may already have consumed the inset, which left the call button under the gesture bar.
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         ),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = Color(theme.backgroundColor),
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
         floatingActionButton = {
-            if (isDialpad && isKeypadCollapsed) {
+            androidx.compose.animation.AnimatedVisibility(isDialpad && isKeypadCollapsed,
+                enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.5f, 420f)) + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))) {
+            Box(Modifier.padding(bottom = rawBottom)) {
                 FloatingActionButton(
                     modifier = Modifier.testTag("dialpad-reopen").size(56.dp),
                     onClick = { isKeypadCollapsed = false },
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     containerColor = Color(theme.successColor),
                     contentColor = Color.White,
                 ) {
@@ -349,6 +369,7 @@ fun CallContactPickerScreen(
 //Icon(Icons.Rounded.Dialpad, contentDescription = context.getString(com.example.chat.R.string.calls_ui_26), modifier = Modifier.size(28.dp))
                     com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.dialpad, Icons.Rounded.Dialpad, contentDescription = context.getString(com.example.chat.R.string.calls_ui_26), modifier = Modifier.size(28.dp))
                 }
+            }
             }
         },
     ) { padding ->
@@ -666,7 +687,22 @@ fun CallContactPickerScreen(
                 }
             }
 
-            if (isDialpad && !isKeypadCollapsed) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isDialpad && !isKeypadCollapsed,
+                modifier = if (compactHeight && isDialpad && !isKeypadCollapsed) Modifier.weight(1f) else Modifier,
+                enter = if (reduceKeypadMotion) androidx.compose.animation.fadeIn() else
+                    androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.82f, 420f), expandFrom = Alignment.Bottom) +
+                    androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.62f, 360f), initialScale = 0.3f,
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+                exit = if (reduceKeypadMotion) androidx.compose.animation.fadeOut() else
+                    androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(260), shrinkTowards = Alignment.Bottom) +
+                    androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(240), targetScale = 0.3f,
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+            ) {
+                val keypadBudState = transition.animateFloat(
+                    transitionSpec = { if (targetState == androidx.compose.animation.EnterExitState.Visible) androidx.compose.animation.core.spring(0.78f, 380f) else androidx.compose.animation.core.tween(220) },
+                    label = "keypadBud") { if (it == androidx.compose.animation.EnterExitState.Visible || reduceKeypadMotion) 1f else 0f }
+                val keypadBud by keypadBudState
                 // Dialpad sheet (Dart _buildDialpad).
                 Column(
                     modifier = Modifier
@@ -675,12 +711,14 @@ fun CallContactPickerScreen(
                             translationY = if (reduceKeypadMotion) 0f else size.height * predictiveKeypadProgress
                         }
 // Previous implementation retained:                         .then(if (compactHeight) Modifier.weight(1f).semantics { contentDescription = "Dialpad keys" }.verticalScroll(rememberScrollState()) else Modifier)
-                        .then(if (compactHeight) Modifier.weight(1f).semantics { contentDescription = context.getString(com.example.chat.R.string.calls_ui_42) }.verticalScroll(rememberScrollState()) else Modifier)
+                        // The keypad swells out of the round button like a bubble and shrinks back into it.
+                        .chatyBudReveal({ keypadBud }, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f), com.example.chat.ui.kit.ChatyModalShape)
+                        .then(if (compactHeight) Modifier.fillMaxHeight().semantics { contentDescription = context.getString(com.example.chat.R.string.calls_ui_42) }.verticalScroll(rememberScrollState()) else Modifier)
                         .background(
                             Color(theme.surfaceColor),
                             com.example.chat.ui.kit.ChatyModalShape,
                         )
-                        .navigationBarsPadding()
+                        .padding(bottom = rawBottom)
                         // Keep a visible comfort gap above the already-consumed system navigation inset.
                         // Previous bottom padding:16.dp. Only the expanded dialpad sheet changes.
                         .padding(start = 28.dp, top = 16.dp, end = 28.dp,

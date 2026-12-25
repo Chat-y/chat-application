@@ -1,5 +1,5 @@
-fluent_animated/<hex>.webp: Fluent Emoji Animated by Microsoft, MIT, https://github.com/microsoft/fluentui-emoji-animated (LICENSE: "Copyright (c) Microsoft Corporation"). Animated PNG (256px) converted to animated WebP 160px (quality 70, loop forever), 49 of the 50 iOS-set emoji (U+1F611 has no entry in the repo metadata).
+chaty_animated/<hex>[-<hex>].webp: Chaty Animated, the original 3D set from the first builds (the former drive_mov132 pack, git 4c8d62f13^), sourced from the owner-supplied shared Drive MOV folder recorded in that pack's manifest. Re-encoded 2026-12-25 (build 28) from the 240px animated WebP to 128px, quality 70, every frame with its own timing, loop forever: 132 emoji, about 19 MB. (Build 27 used 64px, quality 40, every second frame, about 4.1 MB.)
 openmoji/<HEX>.png: OpenMoji, CC BY-SA 4.0, https://openmoji.org, color 618px PNG resized to 256px, 50 emoji (same set). Static.
-Destination in app: app/src/main/assets/emoji/fluent_animated/ and app/src/main/assets/emoji/openmoji/
+Destination in app: app/src/main/assets/emoji/chaty_animated/ and app/src/main/assets/emoji/openmoji/
 
 Quick reaction coverage additions: OpenMoji 16.0.0 color 72x72 PNG originals (CC BY-SA 4.0), unchanged, https://github.com/hfg-gmuend/openmoji/releases/tag/16.0.0 . Added thumb, heart, crying face, folded hands, fire, party popper, eyes and rocket. Existing license retained.

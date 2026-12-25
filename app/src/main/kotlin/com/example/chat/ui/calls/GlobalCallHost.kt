@@ -56,6 +56,16 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             }, action = action)
         }
     }
+    val shareContext = hostContext
+    val screenShareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        val callId = service.currentSession?.callId
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            service.setScreenCapturePermission(data)
+            callAction(callId, "Unable to start screen sharing.") { service.toggleScreenShare() }
+        }
+    }
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(service, presentation, prefsStore) {
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -157,6 +167,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
     // Dart main.dart:808-830: the DynamicIslandController is always registered, so the call island is a controller
     // payload (id call_<callId>) while the session is active in island presentation, removed otherwise.
     // The standalone ChatyCallIsland is Dart's `showIsland`, which is false whenever the controller exists.
+    val islandContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     androidx.compose.runtime.SideEffect {
         val islandCtrl = ServiceLocator.dynamicIslandController
         val cs = service.currentSession
@@ -178,10 +189,17 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
                     callStatusLabel = compactCallStatus(cs.state, service.callDurationSeconds),
                     callShowsDuration = cs.state == CallSessionState.connected,
                     onToggleCallMute = { callAction(cs.callId, "Unable to change microphone state.") { service.toggleMute() } },
+                    // Phone, speaker, then a connected headset or Bluetooth device, in turn.
                     onToggleCallSpeaker = { callAction(cs.callId, "Unable to change audio route.") {
-                        service.setAudioRoute(if (cs.audioRoute == AudioRouteType.speaker) AudioRouteType.earpiece else AudioRouteType.speaker)
+                        service.setAudioRoute(nextCallRoute(islandContext, cs.audioRoute))
                     } },
                     isSpeaker = cs.audioRoute == AudioRouteType.speaker,
+                    callOutput = when (cs.audioRoute) {
+                        AudioRouteType.speaker -> "Speaker"
+                        AudioRouteType.bluetooth -> "Bluetooth"
+                        AudioRouteType.wiredHeadset -> "Headphones"
+                        AudioRouteType.earpiece -> "Phone"
+                    },
                     onTap = { if (cs.isVideo) presentation.expandFromIsland() else presentation.showFullScreen() },
                     onAcceptCall = { callAction(cs.callId, "Unable to accept the call. Check microphone and camera permissions.") { service.acceptCall() } },
                     onDeclineCall = { callAction(cs.callId, "Unable to decline the call.") {
@@ -193,6 +211,14 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         } else {
             islandCtrl.removePayloadsWhere { it.id.startsWith("call_") }
         }
+    }
+    OutgoingCallTones(service.currentSession?.takeIf { it.isOutgoing && !it.isDemo }?.state)
+    // Spoken call outcomes (unreachable, not answering, busy, on hold). Runs in its own object so it keeps speaking
+    // after the call screen closes.
+    val announceContext = androidx.compose.ui.platform.LocalContext.current
+    val announceSession = service.currentSession?.takeIf { it.isOutgoing && !it.isDemo }
+    androidx.compose.runtime.LaunchedEffect(announceSession?.callId, announceSession?.state, announceSession?.isRemotelyHeld) {
+        CallAnnouncer.observe(announceContext, announceSession)
     }
     val liveSession = service.currentSession ?: return
     val session = liveSession.copy(remoteDisplayName =
@@ -231,7 +257,13 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         )
     }
     fun minimizeCall() {
-        if (!com.example.chat.CallPipActivity.launch(hostContext)) presentation.minimizeToPipOrIsland()
+        // The app's own window becomes the floating window, so opening Chaty again shows the app, not a separate
+        // call-only screen. Without system support it shrinks to the in-app floating call.
+        // Previous: if (!com.example.chat.CallPipActivity.launch(hostContext)) presentation.minimizeToPipOrIsland()
+        var c: android.content.Context? = hostContext
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val entered = runCatching { (c as? com.example.chat.MainActivity)?.enterCallPip() == true }.getOrDefault(false)
+        if (!entered) presentation.minimizeToPipOrIsland()
     }
     // A separate call-only task floats; this app's navigation composition remains mounted.
     androidx.activity.compose.BackHandler(enabled = session.isActive && presentation.isFullScreen) { minimizeCall() }
@@ -305,7 +337,17 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
                 else android.widget.Toast.makeText(hostContext, "Wait a moment, then try again.", android.widget.Toast.LENGTH_SHORT).show()
             }, onDismiss = { toolsOpen = false })
     }
-    if (presentation.isFullScreen || terminalNotice) {
+    // In the floating window the call shows only who it is with and how long it has run; Mute is a window action.
+    var inSystemPip by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val pip = ServiceLocator.nativeCallPip
+        val l: (Boolean) -> Unit = { inSystemPip = it }
+        pip.addModeListener(l)
+        onDispose { pip.removeModeListener(l) }
+    }
+    if (inSystemPip && !terminalNotice) {
+        CompactPipCallView(session)
+    } else if (presentation.isFullScreen || terminalNotice) {
         OngoingCallScreen(
             session = session,
             callDurationSeconds = service.callDurationSeconds,
@@ -345,7 +387,15 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             onToggleMute = { service.toggleMute() },
             onToggleCamera = { service.toggleCamera() },
             onSwitchCamera = { callAction(session.callId, "Unable to switch camera.") { service.switchCamera() } },
-            onToggleScreenShare = { callAction(session.callId, "Unable to change screen sharing.") { service.toggleScreenShare() } },
+            // Sharing starts off for both people. Tapping it first shows Android's own "Start recording or casting?"
+            // prompt; sharing begins only after you allow it there.
+            onToggleScreenShare = {
+                if (session.isSharingScreen) callAction(session.callId, "Unable to change screen sharing.") { service.toggleScreenShare() }
+                else runCatching {
+                    val mpm = shareContext.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+                    screenShareLauncher.launch(mpm.createScreenCaptureIntent())
+                }
+            },
             onToggleAudioRoute = { route: AudioRouteType -> callAction(session.callId, "Choose Bluetooth or a headset through the system audio controls.") { service.setAudioRoute(route) } },
             onEnterNativePip = {
                 // Dart _enterNativePip: settings gate, then system PiP, else a message.
@@ -433,4 +483,54 @@ private fun CallGoodbye(
         // Same number of controls as a moment ago, so the fading grid keeps its shape. None can be pressed.
         onToggleHold = if (shown.session.connectedAt != null) ({}) else null, onCallTools = if (shown.session.connectedAt != null) ({}) else null,
     )
+}
+
+/** The next place for a call's sound: the phone (or wired headphones when plugged in), the speaker, then Bluetooth when connected. */
+internal fun nextCallRoute(context: android.content.Context, current: AudioRouteType): AudioRouteType {
+    val outputs = runCatching {
+        context.getSystemService(android.media.AudioManager::class.java)?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty().map { it.type }
+    }.getOrDefault(emptyList())
+    val wired = outputs.any { it == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || it == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it == android.media.AudioDeviceInfo.TYPE_USB_HEADSET }
+    val bluetooth = outputs.any { it == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET }
+    val order = buildList {
+        add(if (wired) AudioRouteType.wiredHeadset else AudioRouteType.earpiece)
+        add(AudioRouteType.speaker)
+        if (bluetooth) add(AudioRouteType.bluetooth)
+    }
+    return order[(order.indexOf(current) + 1).mod(order.size)]
+}
+
+/**
+ * What a caller hears while waiting, from the state the call reports: a soft double beep every two seconds
+ * while the other phone has not been reached, the ring-back once it rings, and a busy tone for a few seconds
+ * when they are on another call. Silence in every other state.
+ */
+@Composable
+internal fun OutgoingCallTones(state: CallSessionState?) {
+    androidx.compose.runtime.LaunchedEffect(state) {
+        if (state != CallSessionState.initiating && state != CallSessionState.ringing && state != CallSessionState.busy) return@LaunchedEffect
+        val tone = runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull() ?: return@LaunchedEffect
+        try {
+            when (state) {
+                // Still trying to reach their phone: a soft tick each second, no ringing until it is reached.
+                CallSessionState.initiating -> while (true) {
+                    tone.startTone(android.media.ToneGenerator.TONE_CDMA_PIP, 60)
+                    kotlinx.coroutines.delay(1000)
+                }
+                CallSessionState.ringing -> {
+                    tone.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE)
+                    kotlinx.coroutines.awaitCancellation()
+                }
+                // Busy: the spoken announcement comes first, then a short busy tone.
+                else -> {
+                    kotlinx.coroutines.delay(5200)
+                    tone.startTone(android.media.ToneGenerator.TONE_SUP_BUSY)
+                    kotlinx.coroutines.delay(2500)
+                }
+            }
+        } finally {
+            runCatching { tone.stopTone() }
+            tone.release()
+        }
+    }
 }

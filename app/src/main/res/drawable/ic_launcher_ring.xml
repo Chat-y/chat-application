@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Before Android 8: a rounded tile with the same layers. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item><shape android:shape="rectangle"><solid android:color="#283F4B"/><corners android:radius="24dp"/></shape></item><item android:drawable="@drawable/ic_launcher_ring_fg"/></layer-list>

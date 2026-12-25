@@ -1,5 +1,7 @@
 package com.example.chat.ui
 
+import androidx.compose.animation.core.animateFloat
+import com.example.chat.ui.kit.chatyBudReveal
 import kotlinx.coroutines.ensureActive
 
 import com.example.chat.ui.split.forAccount
@@ -93,6 +95,7 @@ private var tasksCreateRestoreSanitized = false
 
 @Composable
 fun AppRoot() {
+    com.example.chat.ui.kit.ChatyCrashReportDialog()
     // Device-local recovery is available before login and after remote deletion.
     var savedDeletionOperations by remember { mutableStateOf<List<String>>(emptyList()) }
     var deletionRecoveryNotice by remember { mutableStateOf<String?>(null) }
@@ -1021,10 +1024,11 @@ fun AppRoot() {
                 }
             }
             AuthRoute.Home -> homeStateHolder.SaveableStateProvider("home") { run {
-                if (!lockRequired) ServiceLocator.apiBackend.currentUser?.let { user ->
-                    com.example.chat.ui.core.components.auth.AuthWelcomeTour(
-                        ServiceLocator.apiBackend.config.tenantId + ":" + user.id, user.displayName)
-                }
+                // The welcome tour after sign-in is removed (owner, 2026-12-25). Previous:
+                // if (!lockRequired) ServiceLocator.apiBackend.currentUser?.let { user ->
+                //     com.example.chat.ui.core.components.auth.AuthWelcomeTour(
+                //         ServiceLocator.apiBackend.config.tenantId + ":" + user.id, user.displayName)
+                // }
                 // R7 (responsive plan): at expanded width Home is list pane + open
                 // chat pane; a row tap keeps the app on Home and fills the pane.
                 val windowMetrics = com.example.chat.ui.kit.LocalChatyWindowMetrics.current
@@ -1077,6 +1081,7 @@ fun AppRoot() {
                 // TAS-SEARCH-1: top-bar search on the Tasks destination focuses the in-page task
                 // search instead of opening global chat search (Bandi 2026-11-17).
                 var taskSearchTick by remember { mutableIntStateOf(0) }
+                var callSearchTick by remember { mutableIntStateOf(0) }
                 // Last FAB tick already consumed; stops a stale tick reopening the modal when Tasks is re-entered.
                 var handledCreateTaskTick by remember { mutableIntStateOf(0) }
                 var shellRev by remember { mutableIntStateOf(0) }
@@ -1438,8 +1443,12 @@ fun AppRoot() {
                     // Prior: rootHeaderActions took no destination parameter.
                     rootHeaderActions = { headerDestinationId ->
                         com.example.chat.ui.navigation.ReferenceRootActions(
-                            showOverflow = true,
-                            colors = shellColors, user = ServiceLocator.apiBackend.currentUser?.let { u ->
+                            // The three-dot menu only held Settings, which the dock already has (owner, 2026-12-25).
+                            showOverflow = false,
+                            // Root cause of the letter showing instead of the photo (owner, 2026-12-25): this read the
+                            // signed-in user once, before the profile photo had loaded, and never updated. homeProfile is
+                            // the same observed profile Settings shows, so the photo appears here too.
+                            colors = shellColors, user = homeProfile ?: ServiceLocator.apiBackend.currentUser?.let { u ->
                                 com.example.chat.domain.models.UserProfile(
                                     id = u.id, displayName = u.displayName, username = u.username,
                                     avatarInitials = u.avatarInitials, avatarColorHex = u.avatarColorHex, avatarUrl = u.avatarUrl,
@@ -1455,11 +1464,12 @@ fun AppRoot() {
                                 val searchAccountKey = org.json.JSONArray(listOf(searchOwner.baseUrl.trimEnd('/'), searchOwner.tenantId, searchOwner.userId.orEmpty())).toString()
                                 if (detailTaskIds.containsKey(searchAccountKey)) detailTaskIds = detailTaskIds - searchAccountKey
                                 taskSearchTick++
-                            } else route = AuthRoute.GlobalSearch
+                            } else if (headerDestinationId == com.example.chat.core.templates.ChatyNavigationDestinationIds.calls) callSearchTick++
+                            else route = AuthRoute.GlobalSearch
                         },
                             onSettings = { pushedSettings = true },
                             onAccountSwitcher = { accountRecentsOpen = true },
-                            searchLabel = if (headerDestinationId == "tasks") "Search tasks" else "Search chats and messages",
+                            searchLabel = if (headerDestinationId == "tasks") "Search tasks" else if (headerDestinationId == com.example.chat.core.templates.ChatyNavigationDestinationIds.calls) "Search calls" else "Search chats and messages",
                         )
                     },
                     colors = shellColors,
@@ -1777,6 +1787,7 @@ fun AppRoot() {
                                 }
                                 @Suppress("UNUSED_EXPRESSION") callRev
                                 com.example.chat.ui.calls.CallsScreen(
+                                    searchTick = callSearchTick, onSearchTickConsumed = { callSearchTick = 0 },
                                     records = history.records,
                                     historyUnavailable = history.lastError != null,
                                     currentUserId = ServiceLocator.apiBackend.currentUser?.id ?: "",
@@ -1926,7 +1937,8 @@ fun AppRoot() {
                         }
                     }
                 }
-                ChatyPushedPage(pushedSettingsSearch) {
+                // Settings search buds out of the header's search button and fuses back into it (owner, 2026-12-25).
+                ChatyBudPage(pushedSettingsSearch, androidx.compose.ui.graphics.TransformOrigin(0.68f, 0.05f)) {
                     // Previous registration retained inactive: androidx.activity.compose.BackHandler
                     com.example.chat.ui.kit.ChatyPredictiveBackHandler { pushedSettingsSearch = false }
                     Box(Modifier.fillMaxSize()) {
@@ -2576,7 +2588,7 @@ fun AppRoot() {
                     },
                 )
                 }
-                androidx.compose.material3.SnackbarHost(searchSnackbar, Modifier.align(Alignment.BottomCenter))
+                com.example.chat.ui.kit.ChatyNoticeHost(searchSnackbar)
                 }
             }
             AuthRoute.LockedChats -> {
@@ -2896,6 +2908,8 @@ fun AppRoot() {
                         conversation = conversation,
                         initialMessageId = selectedInitialMessageId,
                         onBack = {
+                            // The header's portrait and name fly back to the row.
+                            com.example.chat.ui.chats.detail.AvatarFlight.leave(conversation.id)
                             ServiceLocator.apiBackend.setActiveConversation(null)
                             selectedConversation = null
                             selectedInitialMessageId = null
@@ -2930,7 +2944,7 @@ fun AppRoot() {
         gate.Host()
         // Release notes must be dismissed before app-lock UI is presented.
         if (route == AuthRoute.Home) {
-            com.example.chat.ui.onboarding.NotificationPermissionSheetHost(modifier = Modifier.fillMaxSize())
+            com.example.chat.ui.onboarding.NotificationPermissionRequest(modifier = Modifier.fillMaxSize())
             com.example.chat.ui.updates.UpdateChangelogHost(onFinished = { releaseNotesFinished = true })
         } else {
             releaseNotesFinished = false
@@ -3138,6 +3152,26 @@ private fun PreAuthLayer(visible: Boolean, content: @Composable () -> Unit) {
  * style and pops with its reverse. DEVIATION: the covered page's secondaryAnimation (exit style on the page underneath)
  * is not reproduced; only the pushed page's own enter/pop animation is.
  */
+/** A page that buds out of a header button as a cell and fuses back into it (owner, 2026-12-25): Settings search. */
+@Composable
+private fun ChatyBudPage(visible: Boolean, origin: androidx.compose.ui.graphics.TransformOrigin, content: @Composable () -> Unit) {
+    val reduce = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (reduce) 0 else 90)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(if (reduce) 0 else 160, delayMillis = if (reduce) 0 else 90)),
+    ) {
+        val bud by transition.animateFloat(transitionSpec = {
+            if (reduce) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f)
+        }, label = "budPage") { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+        com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = visible) {
+            com.example.chat.ui.kit.PushedPageTouchGuard {
+                Box(Modifier.fillMaxSize().chatyBudReveal({ bud }, origin)) { content() }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatyPushedPage(visible: Boolean, bannerPlaybackSelected: Boolean = false, content: @Composable () -> Unit) {
     val appearance = ServiceLocator.appearanceVariantController

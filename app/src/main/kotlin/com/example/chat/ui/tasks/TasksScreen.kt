@@ -1,5 +1,8 @@
 package com.example.chat.ui.tasks
 
+import com.example.chat.ui.kit.chatyBudReveal
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -133,8 +136,11 @@ fun TasksScreen(
     // TAS-SEARCH-1: focus the search field when the top-bar search ticks. AppRoot
     // consumes the tick back to 0, so leaving and returning never refocuses.
     val searchFocusRequester = remember { FocusRequester() }
+    var searchOpen by remember { mutableStateOf(false) }
+    val searchReduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
     androidx.compose.runtime.LaunchedEffect(searchTick) {
         if (searchTick > 0) {
+            searchOpen = true
             runCatching { searchFocusRequester.requestFocus() }
             onSearchTickConsumed()
         }
@@ -159,7 +165,7 @@ fun TasksScreen(
 
     Scaffold(
         containerColor = com.example.chat.ui.navigation.LocalReferenceContentSurface.current ?: colors.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             // Header row
@@ -191,6 +197,32 @@ fun TasksScreen(
             // TAS-UI-2 (revised x2): the shared ChatyTaskField now owns the clear affordance in
             // its trailing slot (reserved space, 48dp target, no overlap) and the keyboard shows
             // the search action.
+            // Search opens from the header's search button, with the same field and motion as Home, instead of
+            // sitting open all the time.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = searchOpen || searchQuery.isNotEmpty(),
+                enter = androidx.compose.animation.expandVertically(com.example.chat.ui.kit.ChatySprings.expand.specOrSnap(searchReduceMotion), expandFrom = Alignment.Top) +
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (searchReduceMotion) 0 else 180)),
+                exit = androidx.compose.animation.shrinkVertically(com.example.chat.ui.kit.ChatySprings.expand.specOrSnap(searchReduceMotion), shrinkTowards = Alignment.Top) +
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(if (searchReduceMotion) 0 else 140)),
+            ) {
+                // The field buds off the header's search button (top right) and swells to full width.
+                val bud by transition.animateFloat(
+                    transitionSpec = { com.example.chat.ui.kit.ChatySprings.liquidDrop.specOrSnap(searchReduceMotion) }, label = "searchBud",
+                ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+                Box(Modifier.chatyBudReveal({ bud }, androidx.compose.ui.graphics.TransformOrigin(0.92f, 0f))) {
+                com.example.chat.ui.chats.home.HomeSearchField(
+                    theme = theme,
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    hint = "Search tasks",
+                    focusRequester = searchFocusRequester,
+                    onClose = { searchQuery = ""; searchOpen = false },
+                )
+                }
+                androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { searchFocusRequester.requestFocus() } }
+            }
+            /* Previous always-open field retained:
             ChatyTaskField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -214,6 +246,7 @@ fun TasksScreen(
                 // Canonical field API; legacy imeAction is still accepted for compatibility.
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search),
             )
+            */
             // Prior interim: Box overlay with the clear IconButton aligned end over the field
             // (obstructed the editable area; superseded by the ChatyTaskField trailing slot).
             // Prior stock field (pill CircleShape, soft shadow, per-field colors), retained for reference:
@@ -317,7 +350,7 @@ fun TasksScreen(
             // }
             // }
             // Resolve names on recomposition too: user profiles can change without task equality changing.
-            val filtered = filterTasks(tasks, priorityFilter, searchQuery, getUser)
+            val filtered = filterTasks(tasks, priorityFilter, com.example.chat.ui.navigation.RootHeaderSearch.query("tasks").ifBlank { searchQuery }, getUser)
 
             // Both tabs use the same results and the same no-match recovery.
             // First-load state does not turn a failed load into a claimed success.
@@ -710,7 +743,9 @@ private fun KanbanBoard(
                         columnBounds.value[status]?.contains(pointerRoot) == true &&
                         TaskWorkflow.canMove(draggedTask!!.status, status)
                     val targetBg by animateColorAsState(
-                        if (isDropTarget) colors.primary.copy(alpha = 0.1f) else colors.surfaceSecondary,
+                        // The column is a quiet lane a step off the page; cards sit on it as raised tiles.
+                        if (isDropTarget) colors.primary.copy(alpha = 0.1f).compositeOver(colors.background)
+                        else colors.foreground.copy(alpha = if (colors.isDark) 0.045f else 0.035f).compositeOver(colors.background),
                         label = "kanban-column-bg",
                     )
                     // TAS-UI-6 (revised): column radius from the theme, shadow color from tokens.
@@ -722,7 +757,8 @@ private fun KanbanBoard(
                             .height((with(density) { (maxHeightPx - 24).coerceAtLeast(0f).toDp() } - com.example.chat.ui.theme.LocalDockClearance.current).coerceAtLeast(0.dp)) // TAS-025: bounded so the stage list can be a LazyColumn
                             .clip(columnShape)
                             .background(targetBg)
-                            .border(1.5.dp, if (isDropTarget) colors.primary else Color.Transparent, columnShape)
+                            .border(if (isDropTarget) 1.5.dp else 1.dp,
+                                if (isDropTarget) colors.primary else colors.foreground.copy(alpha = if (colors.isDark) 0.07f else 0.06f), columnShape)
                             // Prior: .shadow(3.dp, RoundedCornerShape(18.dp)) .clip(RoundedCornerShape(18.dp)) border shape 18.dp
                             .onGloballyPositioned { coords ->
                                 columnBounds.value = columnBounds.value + (status to coords.boundsInRoot())
@@ -741,12 +777,12 @@ private fun KanbanBoard(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(colors.surfaceSecondary)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    .background(colors.primary.copy(alpha = 0.16f))
+                                    .padding(horizontal = 9.dp, vertical = 2.dp),
                             ) {
                                 Text(
                                     "${columnTasks.size}",
-                                    color = colors.foreground,
+                                    color = colors.primary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -905,11 +941,17 @@ private fun KanbanCardBody(
     val next = TaskWorkflow.next(task.status)
     // TAS-UI-5 (revised): card radius from the theme, shadow color from tokens (Bandi 2026-11-17).
     val cardShape = com.example.chat.ui.theme.LocalChatyForm.current.tileShape(first = true, last = true)
+    val dark = colors.isDark
+    // A raised tile with its own edge, clearly lighter (dark) or whiter (light) than the column lane behind it.
+    val cardColor = if (dark) colors.foreground.copy(alpha = 0.085f).compositeOver(com.example.chat.ui.kit.chatyTileColor())
+        else com.example.chat.ui.kit.chatyTileColor()
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .chatyDepthCompat(cardShape)
             .clip(cardShape)
-            .background(com.example.chat.ui.kit.chatyTileColor())
+            .background(cardColor)
+            .border(1.dp, colors.foreground.copy(alpha = if (dark) 0.08f else 0.06f), cardShape)
             // Prior: .shadow(3.dp, RoundedCornerShape(12.dp)) .clip(RoundedCornerShape(12.dp)) border shape 12.dp
             .clickable(enabled = showActions, onClick = onOpenDetail)
             .padding(12.dp),
@@ -1022,3 +1064,8 @@ internal fun filterTasks(
             task.assigneeIds.any { id -> getUser(id)?.displayName?.contains(term, ignoreCase = true) == true })
     }
 }
+
+
+/** Soft lift for a Kanban card, so it reads as sitting on the column. */
+private fun Modifier.chatyDepthCompat(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    this.then(Modifier.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f)))

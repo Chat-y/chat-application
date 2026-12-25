@@ -44,7 +44,7 @@ class ChatyIslandNativeBridge(context: Context) : IslandNativeBridge {
                 since = if (payload.callShowsDuration) startOf(payload) else 0L, status = payload.callStatusLabel.takeUnless { payload.callShowsDuration },
                 canAnswer = payload.onAcceptCall != null, canDecline = payload.onDeclineCall != null,
                 canMute = payload.onToggleCallMute != null, canSpeaker = payload.onToggleCallSpeaker != null,
-                muted = payload.isMuted, speaker = payload.isSpeaker,
+                muted = payload.isMuted, speaker = payload.isSpeaker, output = payload.callOutput, video = payload.isVideo,
             ), IslandActions(
                 open = payload.onTap?.let { tap -> { tap(); true } },
                 answer = payload.onAcceptCall, decline = payload.onDeclineCall,

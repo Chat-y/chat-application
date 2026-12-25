@@ -1,5 +1,6 @@
 package com.example.chat.ui.calls.bundles
 
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -166,7 +167,7 @@ internal fun ColumnScope.BundleIdentity(
         CallBundleId.LIQUID_GLASS -> {
             CallIdentity(person, line, palette, nameSp = look.nameSp, weight = FontWeight.W600, note = note)
             CentredPortrait(roomy) {
-                CallPortrait(person, face, palette, Modifier.liquidGlass(CircleShape, palette.top.copy(alpha = 0.2f)).padding(9.dp), ringing = false, faded = over)
+                CallPortrait(person, face, palette, Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Ring, CircleShape, tintOverride = palette.top.copy(alpha = 1f)).padding(9.dp), ringing = false, faded = over)
             }
         }
     }
@@ -221,7 +222,7 @@ internal fun BundleControls(bundle: CallBundleId, call: ActiveCall) {
         CallBundleId.MONO_CHEVRON_DARK -> WordRows(call)
         CallBundleId.NEXTCLOUD_TALK -> Toolbar(call, layout.panelRadiusDp.dp)
         CallBundleId.LIQUID_GLASS -> {
-            Box(Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(layout.panelRadiusDp.dp), palette.bottom.copy(alpha = 0.42f)).padding(horizontal = 12.dp, vertical = 22.dp)) {
+            Box(Modifier.fillMaxWidth().liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Card, RoundedCornerShape(layout.panelRadiusDp.dp), tintOverride = palette.bottom.copy(alpha = 1f)).padding(horizontal = 12.dp, vertical = 22.dp)) {
                 CallGrid(items.size, layout.columns, gap = layout.spacingDp.dp) { CallControl(items[it], palette, diameter = 64.dp) }
             }
             Spacer(Modifier.height(16.dp))

@@ -33,7 +33,12 @@ fun ChatyAsyncImage(
     val resolvedUrl = androidx.compose.runtime.remember(url, profileMediaBase) {
         // Local drafts remain local; only remote profile references use HTTP validation.
         val localScheme = runCatching { java.net.URI(url.trim()).scheme?.lowercase(java.util.Locale.ROOT) }.getOrNull()
-        if (profileMediaBase == null) url
+        // Root-cause fix (owner, 2026-12-25: photo and banner saved by the server but never shown): avatars on
+        // Home, chat headers and lists passed a server-relative address such as "/uploads/x.jpg" straight to the
+        // image loader, which cannot open it. Relative addresses now resolve against Chaty's own server.
+        if (profileMediaBase == null && localScheme == null && !url.trim().startsWith("data:")) {
+            com.example.chat.data.remote.ProfileMediaUrl.resolve(url, chatyMediaBase()) ?: url
+        } else if (profileMediaBase == null) url
         else if (localScheme == "file" || localScheme == "content") url.trim()
         else com.example.chat.data.remote.ProfileMediaUrl.resolve(url, profileMediaBase)
     }
@@ -54,9 +59,13 @@ fun ChatyAsyncImage(
     val fadeMillis = if (mayAnimate) crossfadeMillis.coerceAtLeast(0) else 0
     val model = androidx.compose.runtime.remember(resolvedUrl, requestSize, fadeMillis, context) {
         // Previous model: if (requestSize == null && fadeMillis == 0) url else ImageRequest.Builder(context).data(url)
-        if (requestSize == null && fadeMillis == 0) resolvedUrl else coil.request.ImageRequest.Builder(context)
+        // Images on Chaty's own server are sent with the signed-in account's token, so media that the server
+        // keeps behind sign-in (profile photos, banners) loads instead of falling back to initials.
+        val auth = chatyMediaAuth(resolvedUrl)
+        if (requestSize == null && fadeMillis == 0 && auth == null) resolvedUrl else coil.request.ImageRequest.Builder(context)
             .data(resolvedUrl)
             .apply { if (requestSize != null) size(requestSize) }
+            .apply { auth?.forEach { (k, v) -> addHeader(k, v) } }
             .crossfade(fadeMillis)
             .build()
     }
@@ -87,3 +96,22 @@ fun ChatyAsyncImage(
         )
     }
 }
+
+
+/** Chaty's own server root (the REST base without its /api/vN suffix). */
+internal fun chatyMediaBase(): String = runCatching {
+    com.example.chat.ServiceLocator.apiBackend.config.restApiBaseUrl.trimEnd('/').replace(Regex("/api/v[0-9]+$"), "")
+}.getOrDefault("")
+
+/** Auth headers for an image on Chaty's own host only; never sent to any other site. */
+internal fun chatyMediaAuth(url: String): Map<String, String>? = runCatching {
+    val host = java.net.URI(url).host ?: return null
+    val apiHost = java.net.URI(chatyMediaBase()).host ?: return null
+    if (!host.equals(apiHost, ignoreCase = true)) return null
+    val snap = com.example.chat.ServiceLocator.apiBackend.authSnapshot()
+    val token = snap.token?.takeIf { it.isNotBlank() } ?: return null
+    buildMap {
+        put("Authorization", "Bearer $token")
+        snap.tenantId?.takeIf { it.isNotBlank() }?.let { put("x-tenant-id", it) }
+    }
+}.getOrNull()

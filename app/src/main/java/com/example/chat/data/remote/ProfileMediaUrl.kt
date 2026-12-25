@@ -26,10 +26,20 @@ object ProfileMediaUrl {
             val supplied = URI(value)
             // A bare query/fragment is not a media reference.
             if (supplied.scheme == null && supplied.rawAuthority == null && supplied.rawPath.isNullOrBlank()) return null
-            val resolved = if (supplied.isAbsolute) supplied else {
+            // Owner, 2026-12-25: profile photos saved by a server whose public address was left at localhost (or an
+            // internal address) pointed at a host the phone cannot reach, so Home showed letters only. Such an
+            // address now loads from the server this account is signed in to, keeping its path.
+            val internalHost = supplied.isAbsolute && (supplied.host?.lowercase(Locale.ROOT)?.let { h ->
+                h == "localhost" || h == "127.0.0.1" || h == "0.0.0.0" || h == "10.0.2.2" || h.startsWith("192.168.") || h.startsWith("10.") ||
+                    Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(h)
+            } == true) && supplied.rawPath?.startsWith("/uploads/") == true
+            val apiHost = runCatching { URI(apiBase.trim()).host?.lowercase(Locale.ROOT) }.getOrNull()
+            val usable = if (internalHost && apiHost != null && apiHost != supplied.host?.lowercase(Locale.ROOT))
+                URI(supplied.rawPath + (supplied.rawQuery?.let { "?$it" } ?: "")) else supplied
+            val resolved = if (usable.isAbsolute) usable else {
                 val base = URI(apiBase.trim().trimEnd('/') + "/")
                 if (base.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https") || base.host.isNullOrBlank() || base.rawUserInfo != null) return null
-                base.resolve(supplied)
+                base.resolve(usable)
             }
             if (resolved.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https") || resolved.host.isNullOrBlank() || resolved.rawUserInfo != null) return null
             if (resolved.rawPath.isNullOrBlank() || resolved.rawPath == "/") return null

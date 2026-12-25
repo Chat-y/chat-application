@@ -70,6 +70,8 @@ fun ChatsHomeHost(
     paneConversation: Conversation? = null,
     chatPane: (@Composable (Conversation) -> Unit)? = null,
 ) {
+    // Calls and messages with Chaty swiped away (owner, 2026-12-25): asks once for battery and auto-start on phones that need it.
+    com.example.chat.ui.kit.BackgroundDeliveryPrompt()
     val api = ServiceLocator.apiBackend
     val prefs = ServiceLocator.preferencesController
     val repo = ServiceLocator.conversationsRepository
@@ -135,6 +137,16 @@ fun ChatsHomeHost(
         // Stored on this device: the custom backend has no per-user chat state API yet.
         api.withAuthScope(owner) { api.setConversationLocalState(id, field, value) }
     }
+    // Timed mutes end by themselves: checked when Home opens and every minute while it is open.
+    androidx.compose.runtime.LaunchedEffect(owner) {
+        while (true) {
+            com.example.chat.ui.chats.home.MuteUntilStore.expired(context).forEach { id ->
+                if (find(id)?.isMuted == true) setState(id, "muted", false)
+                com.example.chat.ui.chats.home.MuteUntilStore.clear(context, id)
+            }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     // Account-owned transient operation state (not persisted, no retry queue). Keyed by owner so an
     // account switch drops it; every write below also re-checks ownsRequest().
     var opState by remember(owner) {
@@ -191,6 +203,11 @@ fun ChatsHomeHost(
     fun lookupCurrent(token: Long) = (lookupState as? com.example.chat.ui.chats.home.HomeLookupState.Loading)?.requestId == token
     fun cancelLookup() { lookupJob?.cancel(); lookupJob = null; lookupState = com.example.chat.ui.chats.home.HomeLookupState.Idle }
     DisposableEffect(owner) { onDispose { lookupJob?.cancel() } }
+    // Photos for Home and the top-right avatar (owner, 2026-12-25): fetched once the chat list is known, and again when
+    // new chats appear. See ApiBackendService.refreshProfilePhotos for the root cause.
+    androidx.compose.runtime.LaunchedEffect(owner, api.conversations.size) {
+        if (api.isAuthenticated && api.conversations.isNotEmpty()) runCatching { api.refreshProfilePhotos() }
+    }
     androidx.compose.runtime.LaunchedEffect(owner, api.conversations.map { it.id }) {
         dispatchOp(com.example.chat.ui.chats.home.HomeOpEvent.Prune(api.conversations.map { it.id }.toSet()))
     }
@@ -496,15 +513,26 @@ fun ChatsHomeHost(
                     Text("Read-only Home summary")
                 }
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f, fill = false)) {
+            // Owner, 2026-12-25: the sheet showed "No internet" until a second tap. It now checks the server as it opens
+            // and redraws with each result. Previous: state read once from the service, no check on open.
+            var sheetHealth by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(ServiceLocator.connectionHealth.state) }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                connectionTesting = true
+                try { sheetHealth = ServiceLocator.connectionHealth.probeConnection() } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Exception) {} finally { connectionTesting = false }
+                while (true) { kotlinx.coroutines.delay(1_000); sheetHealth = ServiceLocator.connectionHealth.state }
+            }
             com.example.chat.ui.chats.detail.ConnectionDetailSheetContent(
-                state = ServiceLocator.connectionHealth.state,
+                state = sheetHealth,
                 theme = com.example.chat.ui.theme.LocalThemeConfig.current,
                 testing = connectionTesting,
                 onRunTest = {
                     if (!connectionTesting) {
                         connectionTesting = true
                         scope.launch {
-                            try { ServiceLocator.connectionHealth.probeConnection() } catch (_: Exception) {} finally { connectionTesting = false }
+                            try {
+                                ServiceLocator.connectionHealth.resetHistory(); ServiceLocator.apiBackend.onNetworkRegained(); kotlinx.coroutines.delay(600)
+                                sheetHealth = ServiceLocator.connectionHealth.probeConnection()
+                            } catch (_: Exception) {} finally { connectionTesting = false }
                         }
                     }
                 },

@@ -318,7 +318,7 @@ private fun HomeUiStyleSheet(
     onApply: (String) -> Unit,
 ) {
     val config = LocalThemeConfig.current
-    var draft by remember(selected) { mutableStateOf(selected) }
+    var draft by remember(selected) { mutableStateOf(if (selected == "ONE UI") "Chaty Default" else selected) }
     com.example.chat.ui.kit.ChatySelectionModal(
         title = "Select Home UI style", onDismiss = onDismiss,
         onApply = { onApply(draft) }, applyEnabled = draft != selected,
@@ -329,7 +329,7 @@ private fun HomeUiStyleSheet(
         ) {
             item { Text("Select a layout to preview it, then apply it.", color = LocalAppColors.current.foregroundSecondary) }
             item { HomeUiPreview(draft, config, navigationMode, large = false) }
-            itemsIndexed(HomeUiStyles.homeUiStyles) { _, option ->
+            itemsIndexed(HomeUiStyles.pickerStyles) { _, option ->
                 com.example.chat.ui.kit.ChatyPreviewRadioRow(
                     label = HomeUiStyles.title(option), selected = option == draft, onSelect = { draft = option },
                     description = HomeUiStyles.description(option),

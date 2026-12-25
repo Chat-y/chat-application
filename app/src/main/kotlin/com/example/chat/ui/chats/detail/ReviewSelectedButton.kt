@@ -15,15 +15,16 @@ import androidx.compose.ui.unit.dp
 /** MR-R3-009: same noncolor check + filled accent / outline language for editor choices. */
 @Composable
 internal fun ReviewSelectedButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // A compact pill: filled when its tool is open, quiet otherwise.
     OutlinedButton(onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected },
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+        modifier = modifier.heightIn(min = 40.dp).semantics { this.selected = selected },
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
             contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
         )) {
-        if (selected) { Text("✓", modifier = Modifier.clearAndSetSemantics {}); Spacer(Modifier.width(4.dp)) }
         Text(label)
     }
 }

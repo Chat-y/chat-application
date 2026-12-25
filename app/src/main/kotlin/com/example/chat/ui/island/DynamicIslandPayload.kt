@@ -26,6 +26,8 @@ data class DynamicIslandPayload(
     val isVideo: Boolean = false,
     val isMuted: Boolean = false,
     val isSpeaker: Boolean = false,
+    /** Where the call's sound goes, in words: Phone, Speaker, Headphones or Bluetooth. */
+    val callOutput: String? = null,
     /** The call state in words, for example "Reconnecting". */
     val callStatusLabel: String? = null,
     val callShowsDuration: Boolean = false,

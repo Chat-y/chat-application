@@ -385,7 +385,7 @@ fun CallSettingsScreen(
         }
     }
     // CS1-09 / CS4-18: save feedback lives here.
-    SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+    com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState)
     }
 
     when (dialog) {

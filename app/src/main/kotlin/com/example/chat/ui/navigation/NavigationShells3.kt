@@ -129,7 +129,7 @@ internal fun PresetNavigationShell(
     dockTravel: (() -> com.example.chat.ui.kit.LiquidTravel?)? = null,
 ) {
     if (mode == AppNavigationMode.oneUi) {
-        ChatyRootShell(colors, navItemIds, selectedIndex, onSelect, unreadCounts, dockTravel, animationsDisabled, leftHandedCompose, if (referenceDefaultPresentation) null else onCenterAction, fab, content)
+        ChatyRootShell(colors, navItemIds, selectedIndex, onSelect, unreadCounts, dockTravel, animationsDisabled, leftHandedCompose, null, fab, content)
         return
     }
     val accent = colors.primary
@@ -191,7 +191,9 @@ internal fun PresetNavigationShell(
                         androidx.compose.runtime.CompositionLocalProvider(LocalDestinationTitlePresentation provides activeId) { content() }
                     }, rootHeaderExtension = rootHeaderExtension, showTabs = false)
             } else {
-            if (shellOwnsHeading) {
+            if (shellOwnsHeading && !isOneUi && activeId in RootSearchDestinations) {
+                RootDestinationHeader(colors, NavigationCatalog.labelFor(activeId ?: "chats"), activeId.orEmpty(), 60.dp, rootHeaderActions)
+            } else if (shellOwnsHeading) {
                 Row(Modifier.fillMaxWidth().height(if (isOneUi) (ReferenceLayoutMetrics.compactIdentityHeightDp * (1f - headerCollapse)).dp else 56.dp)
                     .padding(top = 0.dp)
                     .then(if (isOneUi) Modifier.clipToBounds().alpha(1f - headerCollapse) else Modifier)
@@ -395,21 +397,7 @@ internal fun PresetNavigationShell(
                     navItemIds.forEachIndexed { index, id -> renderDockItem(index, id) }
                 }
             }
-            // The OneUI dock carries a raised circular center action button
-            // overlapping the bar top (explicit One UI pick only).
-            if (isOneUi && !referenceDefaultPresentation) {
-                Box(
-                    Modifier.align(Alignment.TopCenter).offset(y = (-14).dp)
-                        // Previous (default black shadow): .size(52.dp).shadow(6.dp, CircleShape).clip(CircleShape)
-                        .size(52.dp).chatyDepth(6.dp, CircleShape).clip(CircleShape)
-                        .background(accent)
-                        .clickable { onCenterAction() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.camera, semanticLabel = "Quick action", color = colors.onPrimary,
-                        modifier = Modifier.size(24.dp))
-                }
-            }
+            // The bottom dock carries no centre button: a camera in the middle read as a camera opening.
         }
         Box(
             Modifier
@@ -452,7 +440,7 @@ internal fun BottomShell(
     dockTravel: (() -> com.example.chat.ui.kit.LiquidTravel?)? = null,
 ) {
     if (HomePresetNormalizer.resolvedBottomDockVariant(styleName, raisedCenterScrollDock) == HomePresetNormalizer.RAISED_CENTER_SCROLL_DOCK) {
-        ChatyRootShell(colors, navItemIds, selectedIndex, onDestinationTap, emptyMap(), dockTravel, animationsDisabled, leftHandedCompose, onCenterAction, fab, content)
+        ChatyRootShell(colors, navItemIds, selectedIndex, onDestinationTap, emptyMap(), dockTravel, animationsDisabled, leftHandedCompose, null, fab, content)
         return
     }
     val accent = colors.primary
@@ -614,7 +602,8 @@ internal fun BottomShell(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val hasCenterAction = template.hasCenterAction && navItemIds.size >= 3
+                // No centre button in any layout; the template's flag is kept for its saved data.
+                val hasCenterAction = false
                 val centerSlot = if (hasCenterAction) navItemIds.size / 2 else -1
                 navItemIds.forEachIndexed { index, id ->
                     if (hasCenterAction && index == centerSlot) {
@@ -658,7 +647,7 @@ internal fun BottomShell(
                         )
                     }
                 }
-                if (template.hasCenterAction && navItemIds.size < 3) {
+                if (false && template.hasCenterAction && navItemIds.size < 3) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         IconButton(onClick = onCenterAction) {
 
@@ -668,25 +657,6 @@ internal fun BottomShell(
                     }
                 }
             }
-            }
-        }
-        if (dockVariant == HomePresetNormalizer.RAISED_CENTER_SCROLL_DOCK) {
-            // Raised circular centre action overlapping the dock top. Sibling of
-            // the (clipped) dock container in the outer unclipped Box so the
-            // raised 14dp is not cut off: the circle's bottom sits 38dp below the
-            // dock's top edge, i.e. (bottomMargin + barHeight - 38) above the
-            // outer bottom, horizontally centred like the dock.
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = (bottomMargin + barHeight - 38).dp)
-                    // Previous (default black shadow): .size(52.dp).shadow(6.dp, CircleShape).clip(CircleShape)
-                    .size(52.dp).chatyDepth(6.dp, CircleShape).clip(CircleShape)
-                    .background(accent)
-                    .clickable(onClick = onCenterAction),
-                contentAlignment = Alignment.Center,
-            ) {
-                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.camera, semanticLabel = "Quick action", color = colors.onPrimary,
-                    modifier = Modifier.size(24.dp))
             }
         }
         Box(

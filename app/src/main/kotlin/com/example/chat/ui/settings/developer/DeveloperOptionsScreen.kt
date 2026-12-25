@@ -82,7 +82,7 @@ fun DeveloperOptionsScreen(preferences: ChatyPreferencesController, onBack: () -
     Box(Modifier.fillMaxSize()) {
         ChatySettingsPage("Developer options", "Advanced controls for this phone", onBack = onBack) {
             ConnectedGroup {
-                SwitchRow(ChatyIconId.tune, "Developer options", "Turning this off hides this page and switches Ghost mode, airplane mode, Freeze last seen and Always online off.", true) {
+                SwitchRow(ChatyIconId.tune, "Developer options", "Turning this off hides this page and switches every option on it off. They stay off until Developer mode is on again.", true) {
                     if (current()) {
                         OfflineModeSwitch.set(context, false)
                         privacy("Freeze last seen") { it.copy(freezeLastSeen = false) }
@@ -91,6 +91,8 @@ fun DeveloperOptionsScreen(preferences: ChatyPreferencesController, onBack: () -
                         preferences.updateGbFeature("yo_want_ghostmode", false, logTitle = "Developer options off")
                         preferences.updateUniversal(preferences.universal.copy(enableAlwaysOnline = false), logTitle = "Developer options off")
                         DeveloperMode.set(context, false)
+                        // Also the message options and anything an earlier version saved.
+                        DeveloperFeatureGuard.enforce(preferences)
                     }
                 }
             }
@@ -117,6 +119,9 @@ fun DeveloperOptionsScreen(preferences: ChatyPreferencesController, onBack: () -
                 }
             }
 
+            ConnectedGroupHeading("Liquid Glass tuning")
+            com.example.chat.ui.kit.liquidglass.LiquidGlassTuningPanel(onCopied = ::say)
+
             ConnectedGroupHeading("Messages")
             ConnectedGroup {
                 SwitchRow(ChatyIconId.numberOne, "Keep view-once media", "Saves a copy on this phone after it is opened. The sender is not told.", state.privacy.antiViewOnce) { on ->
@@ -141,7 +146,7 @@ fun DeveloperOptionsScreen(preferences: ChatyPreferencesController, onBack: () -
             ConnectedGroup { PushTokenTile(::say) }
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 
     pending?.let { choice ->

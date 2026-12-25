@@ -170,7 +170,7 @@ import kotlinx.coroutines.launch
  *  before opening a locked chat, the locked-chats guided-setup modal,
  *  ChatyGlyph font icons (emoji stand-ins), network avatars (integrator's
  *  Coil batch), GlobalConnectionBanner/ConnectionHealthIndicator (slots
- *  provided), NotificationPermissionSheet (host seam below, W8 owns the UI),
+ *  provided), the direct notification permission request,
  *  swipe-call relationship checks (calls slice), GB story *content* (the
  *  strip lists contacts exactly like Dart). */
 @Composable
@@ -463,92 +463,11 @@ fun ChatsHomeScreen(
         pinnedCollapsed = false
         headerEntry.groupingKey = state.groupingKey
     }
-    if (showSavedViews) com.example.chat.ui.chats.home.HomeSavedViewsDialog(
-        saved = savedViews,
-        onSave = { name ->
-            previewView = com.example.chat.ui.chats.home.HomeQuickViewPolicy.savedViewFromState(name, currentViewState)
-            saveAfterPreview = true
-            showSavedViews = false
-        },
-        onPreview = { previewView = it; saveAfterPreview = false; showSavedViews = false },
-        onDelete = { savedViews = com.example.chat.ui.chats.home.HomeQuickViewPolicy.removeView(savedViews, it) },
-        onDismiss = { showSavedViews = false },
-    )
-    previewView?.let { config ->
-        val folderExists = config.folderId == null || chatFolderStore.folders().any { it.id == config.folderId }
-        // Search is deliberately empty here and on apply. Exclude protected rows
-        // entirely, including titles/counts, rather than falling back to raw titles.
-        val previewBase = com.example.chat.ui.chats.home.filterPrivateHomeConversations(
-            dedupeConversations(conversations), "", config.filter, forcedType,
-            hiddenConversationIds::contains, isConversationLocked = lockedConversationIds::contains,
-            displayTitleFor = { homeDisplayTitles[it.id] ?: it.title },
-        ).filter { it.id !in lockedConversationIds }
-        val previewRows = com.example.chat.ui.chats.home.HomeQuickViewPolicy.apply(
-            previewBase.filter { config.folderId == null || it.id in chatFolderStore.memberIds(config.folderId) },
-            config.view, config.order, homeNow, lockedConversationIds::contains,
-            { homeDisplayTitles[it.id] ?: it.title }, homeSortLocale,
-        )
-        val previewEntries = buildHomeEntries(previewRows, homeStyle, spec, false,
-            homePrefs.hideArchivedChats, gbBool("key_mas_hide_archive_home", false), homePrefs.archiveChatsOnTop)
-        val previewMode = when (config.groupingKey) {
-            "date" -> HomeGroupMode.Date(lockedConversationIds::contains, homeNow, homeDateContext.zoneId)
-            "name" -> if (config.order == com.example.chat.ui.chats.home.HomeLocalOrder.Name)
-                HomeGroupMode.Alphabetical({ homeDisplayTitles[it.id] ?: it.title }, homeSortLocale) else HomeGroupMode.None
-            "direct-group" -> if (config.folderId != null) HomeGroupMode.DirectGroup else HomeGroupMode.None
-            else -> HomeGroupMode.None
-        }
-        val previewChats = groupHomeEntries(previewEntries, previewMode, false)
-            .filterIsInstance<HomeEntry.Item>().map { it.conversation }
-        com.example.chat.ui.chats.home.HomeViewPreviewDialog(
-            config = config,
-            confirmLabel = if (!saveAfterPreview) "Apply view" else if (
-                com.example.chat.ui.chats.home.HomeQuickViewPolicy.savedViewNameExists(savedViews, config.name)
-            ) "Replace saved view" else "Save view",
-            preview = com.example.chat.ui.chats.home.HomeViewPreview(
-                if (folderExists) previewChats.size else 0,
-                if (folderExists) previewChats.take(3).map { homeDisplayTitles[it.id] ?: it.title } else emptyList(),
-            ),
-            onApply = {
-                if (!folderExists) onSnack("That folder no longer exists. Nothing changed.")
-                else if (saveAfterPreview) {
-                    savedViews = com.example.chat.ui.chats.home.HomeQuickViewPolicy.saveView(savedViews, config)
-                    onSnack("View saved for this Home session only.")
-                } else applyView(com.example.chat.ui.chats.home.HomeQuickViewPolicy.viewStateOf(config))
-                previewView = null
-                showSavedViews = true
-            },
-            onDismiss = { previewView = null; showSavedViews = true },
-        )
-    }
-    if (showViewHistory) com.example.chat.ui.chats.home.HomeViewHistoryDialog(
-        history = viewHistory,
-        describe = { state -> com.example.chat.ui.chats.home.HomeQuickViewPolicy.describe(state) { id ->
-            chatFolderStore.folders().firstOrNull { it.id == id }?.name
-        } },
-        onRestore = { state ->
-            val (target, remaining) = com.example.chat.ui.chats.home.HomeQuickViewPolicy.restoreFromHistory(viewHistory, state)
-            if (target != null && target.filter in homeFilters(forcedType) &&
-                (target.folderId == null || chatFolderStore.folders().any { it.id == target.folderId })) {
-                applyView(target)
-                viewHistory = remaining
-                previousViewState = target
-            } else onSnack("This earlier view is no longer available.")
-            showViewHistory = false
-        },
-        onDismiss = { showViewHistory = false },
-    )
     val visibleConversations=remember(filteredConversations,quickView,localOrder,lockedConversationIds,homeClockMinute,homeDisplayTitles,homeSortLocale) {
         com.example.chat.ui.chats.home.HomeQuickViewPolicy.apply(filteredConversations,quickView,localOrder,
             java.time.Instant.ofEpochMilli(homeClockMinute*60000),lockedConversationIds::contains,
             {homeDisplayTitles[it.id] ?: it.title},homeSortLocale)
     }
-    if(showScratchpad) com.example.chat.ui.chats.home.HomeScratchpadDialog(
-        text=scratchText,onText={scratchText=it},onClear={confirmClearScratch=true},onDismiss={showScratchpad=false})
-    if(confirmClearScratch) com.example.chat.ui.kit.ChatyConfirmationDialog(
-        onDismissRequest={confirmClearScratch=false},title={Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_clear_temporary_text))},  // was: "Clear temporary text?"
-        text={Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_this_only_clears_the_home_scratchpad_no_chats_or_m))},  // was: "This only clears the Home scratchpad. No chats or messages are changed."
-        confirmButton={com.example.chat.ui.kit.ChatyTextButton(onClick={scratchText="";confirmClearScratch=false},label="Clear")},
-        dismissButton={com.example.chat.ui.kit.ChatyTextButton(onClick={confirmClearScratch=false},label="Cancel")})
     if(showViewOptions) com.example.chat.ui.chats.home.HomeQuickViewDialog(
         quickView,localOrder,
         com.example.chat.ui.chats.home.HomeQuickViewPolicy.summary(conversations.filter {it.id !in hiddenConversationIds},lockedConversationIds::contains),
@@ -754,11 +673,21 @@ fun ChatsHomeScreen(
         selectedIds = emptySet()
     }
 
+    // Muting asks how long first (8 hours, 1 week, a date, or always); unmuting happens at once.
+    var muteAsk by remember { mutableStateOf<List<String>?>(null) }
+    val muteContext = androidx.compose.ui.platform.LocalContext.current
     fun toggleMuteSelected() {
         val selected = renderedConversationOrder.filter { selectedIds.contains(it.id) }
         val mute = selected.any { !it.isMuted }
-        selected.forEach { if (it.isMuted != mute) onToggleMute(it.id) }
+        if (mute) { muteAsk = selected.filter { !it.isMuted }.map { it.id }; return }
+        selected.forEach { if (it.isMuted) { onToggleMute(it.id); com.example.chat.ui.chats.home.MuteUntilStore.clear(muteContext, it.id) } }
         selectedIds = emptySet()
+    }
+    muteAsk?.let { ids ->
+        com.example.chat.ui.chats.home.MuteDurationDialog(ids.size, onDismiss = { muteAsk = null }) { until ->
+            ids.forEach { id -> onToggleMute(id); com.example.chat.ui.chats.home.MuteUntilStore.set(muteContext, id, until) }
+            muteAsk = null; selectedIds = emptySet()
+        }
     }
 
     if (showDeleteConfirm) {
@@ -837,29 +766,6 @@ fun ChatsHomeScreen(
             theme = theme,
             onClose = { showLockedSetup = false },
             onConfigureSecurity = nav.onOpenSecuritySettings,
-        )
-    }
-
-    // R2-21: platform key names, display only. Every binding listed here is inert
-    // inside text fields: search and the message-number field keep their editing keys.
-    if (showShortcutHelp) {
-        AlertDialog(shape = com.example.chat.ui.kit.ChatyModalShape,
-            onDismissRequest = { showShortcutHelp = false },
-            title = { Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_keyboard_shortcuts), fontWeight = FontWeight.W700) },  // was: "Keyboard shortcuts"
-            text = {
-                Column {
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_ctrl_tab_move_between_the_chat_list_and_the_detail), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Ctrl + Tab - move between the chat list and the detail pane; Tab keeps normal traversal"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_alt_n_focus_the_next_visible_unlocked_unread_chat_), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Alt + N - focus the next visible unlocked unread chat (opens nothing, marks nothing read)"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_up_down_move_row_focus_opens_nothing_marks_nothing), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Up / Down - move row focus (opens nothing, marks nothing read)"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_home_end_jump_to_the_first_last_chat), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Home / End - jump to the first / last chat"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_enter_or_space_open_the_focused_chat), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Enter or Space - open the focused chat"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_shift_up_down_with_a_selection_extend_the_selected), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Shift + Up / Down with a selection - extend the selected range"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_esc_back_close_the_top_layer_menu_pane_selection_t), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Esc / Back - close the top layer (menu, pane, selection, then search)"
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_type_while_the_list_is_focused_to_jump_to_a_chat_n), fontSize = 13.sp, color = Color(theme.primaryTextColor))  // was: "Type while the list is focused to jump to a chat name."
-                    Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_these_never_type_into_search_or_text_fields), fontSize = 12.sp, color = Color(theme.secondaryTextColor))  // was: "These never type into search or text fields."
-                }
-            },
-            confirmButton = { ChatyTextButton(onClick = { showShortcutHelp = false }, label = "Close") },
         )
     }
 
@@ -1097,10 +1003,6 @@ fun ChatsHomeScreen(
                 com.example.chat.ui.navigation.HeaderAction.CheckHomeAppearance -> { showAppearanceResetPreview = true }
                 com.example.chat.ui.navigation.HeaderAction.Dismiss -> { overflowOpen = false }
                 com.example.chat.ui.navigation.HeaderAction.OpenViewOptions -> { showViewOptions=true }
-                com.example.chat.ui.navigation.HeaderAction.OpenScratchpad -> { showScratchpad=true }
-                com.example.chat.ui.navigation.HeaderAction.OpenSavedViews -> { showSavedViews = true }
-                com.example.chat.ui.navigation.HeaderAction.OpenViewHistory -> { showViewHistory = true }
-                com.example.chat.ui.navigation.HeaderAction.OpenShortcutHelp -> { showShortcutHelp = true }
                 com.example.chat.ui.navigation.HeaderAction.MarkAllAsRead -> { val targets = conversations.filter { !isConversationHidden(it.id) }.map { it.id }
                                     authorizeAction(targets) { onMarkAllRead(targets) }
                                     // Completion feedback belongs to the host, not the click handler.
@@ -1302,12 +1204,6 @@ fun ChatsHomeScreen(
                                 expanded = overflowOpen,
                                 onDismiss = { overflowOpen = false },
                                 onOpenViewOptions={showViewOptions=true},
-                                onOpenScratchpad={showScratchpad=true},
-                                onOpenSavedViews = { showSavedViews = true },
-                                onOpenViewHistory = { showViewHistory = true },
-                                // R2-21: discoverable shortcut map (dialog below; Bars slice
-                                // adds the menu item via its optional onOpenShortcutHelp param).
-                                onOpenShortcutHelp = { showShortcutHelp = true },
                                 theme = theme,
                                 nav = effectiveNav,
                                 menuPreferences = homePrefs,
@@ -1528,12 +1424,17 @@ fun ChatsHomeScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
                         ) {
                             if (!isSearchOpen && entries.any { it is HomeEntry.Item && it.conversation.isPinned }) {
-                                ChatyTextButton(onClick = { pinnedCollapsed = !pinnedCollapsed },
-                                    label = if (pinnedCollapsed) "Expand pinned" else "Collapse pinned")
+                                com.example.chat.ui.chats.home.HomeToolChip(
+                                    icon = if (pinnedCollapsed) com.example.chat.ui.icons.ChatyIconId.chevronDown else com.example.chat.ui.icons.ChatyIconId.chevronUp,
+                                    label = if (pinnedCollapsed) "Show pinned" else "Hide pinned", active = pinnedCollapsed,
+                                    onClick = { pinnedCollapsed = !pinnedCollapsed })
                             }
                             // Lives with the list tools now, instead of floating over the last rows.
-                            if (!headerEntry.fabHostsHomeTools) ChatyTextButton(onClick = { privacyCurtainOn = !privacyCurtainOn },
-                                label = if (privacyCurtainOn) "Show content" else "Privacy curtain")
+                            // Privacy curtain removed from Home (owner, 2026-12-25); only 'Show content' stays while one is up.
+                            if (privacyCurtainOn && !headerEntry.fabHostsHomeTools) com.example.chat.ui.chats.home.HomeToolChip(
+                                icon = if (privacyCurtainOn) com.example.chat.ui.icons.ChatyIconId.eye else com.example.chat.ui.icons.ChatyIconId.eyeOff,
+                                label = if (privacyCurtainOn) "Show content" else "Privacy curtain", active = privacyCurtainOn,
+                                onClick = { privacyCurtainOn = !privacyCurtainOn })
                             /* Group Off/Date moved to the Home settings switch; old alternate-mode UI retained.
                             Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.home_ui_group), color = Color(theme.secondaryTextColor), fontSize = 11.sp)  // was: "Group:"
                             val groupOptions = buildList<Pair<String, HomeGroupMode>> {
@@ -1624,7 +1525,11 @@ fun ChatsHomeScreen(
                                     }
                                 },
                                 onTogglePin = { id -> authorizeAction(listOf(id)) { onTogglePin(id) } },
-                                onToggleMute = { id -> authorizeAction(listOf(id)) { onToggleMute(id) } },
+                                onToggleMute = { id -> authorizeAction(listOf(id)) {
+                                     val c = renderedConversationOrder.firstOrNull { it.id == id }
+                                     if (c?.isMuted == true) { onToggleMute(id); com.example.chat.ui.chats.home.MuteUntilStore.clear(muteContext, id) }
+                                     else muteAsk = listOf(id)
+                                 } },
                                 onToggleArchive = { id -> authorizeAction(listOf(id)) { onToggleArchive(id) } },
                                 onStartCall = onStartCall,
                                 listState = listState,
@@ -1777,7 +1682,7 @@ fun ChatsHomeScreen(
                         // Previously: if (!isSelectionMode)
                         // was: if (privacyCurtainOn || !isSelectionMode) {
                         val curtainListed = !isSelectionMode && spec.showFilters && !homePrefs.hideChatSortList && triageSnapshot == null
-                        if ((privacyCurtainOn || !isSelectionMode) && !headerEntry.fabHostsHomeTools && !curtainListed) {
+                        if (privacyCurtainOn && !headerEntry.fabHostsHomeTools && !curtainListed) {
                             // b117: 12dp + 48dp refresh target + 12dp gap = 72dp bottom offset.
                             Box(
                                 modifier = Modifier
@@ -2105,7 +2010,8 @@ private fun HomeConversationList(
         state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = if (connected || bundleTemplates.chatList.referenceDefault && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)) 0.dp else 8.dp,
-            top = 0.dp,
+            // Room under the header, a little more while choosing chats, so a lifted chat never touches it.
+            top = if (isSelectionMode) 12.dp else 6.dp,
             end = if (connected || bundleTemplates.chatList.referenceDefault && com.example.chat.core.preferences.HomePresentationPolicy.isDefault(homePrefs.homeStyle)) 0.dp else 8.dp,
             bottom = 96.dp + com.example.chat.ui.theme.LocalDockClearance.current,
         ),
@@ -2603,7 +2509,7 @@ private fun rawIsTelegram(homeStyle: String): Boolean =
 //  *  before opening a locked chat, the locked-chats guided-setup modal,
 //  *  ChatyGlyph font icons (emoji stand-ins), network avatars (integrator's
 //  *  Coil batch), GlobalConnectionBanner/ConnectionHealthIndicator (slots
-//  *  provided), NotificationPermissionSheet (host seam below, W8 owns the UI),
+//  *  provided), the direct notification permission request,
 //  *  swipe-call relationship checks (calls slice), GB story *content* (the
 //  *  strip lists contacts exactly like Dart). */
 // @Composable

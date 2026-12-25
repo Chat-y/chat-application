@@ -304,7 +304,7 @@ fun ProfileEditScreen(
     Scaffold(
         modifier = Modifier.chatyPredictiveBack(predictiveBack, enabled = !isSaving),
         containerColor = Color(theme.backgroundColor),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
             TopAppBar(
                 navigationIcon = {

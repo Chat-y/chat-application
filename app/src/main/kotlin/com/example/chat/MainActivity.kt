@@ -24,9 +24,82 @@ class MainActivity : FragmentActivity() {
     override fun onUserLeaveHint() {
         val presentation = ServiceLocator.callPresentationController
         if (presentation.isFullScreen && ServiceLocator.callSignaling.currentSession?.isActive == true) {
-            CallPipActivity.launch(this)
+            // The call screen itself shrinks into the floating window, in one movement, and opening the window
+            // brings back the same screen. Before, a second call-only window was started after the app had
+            // already left, which made the float jump from one corner to another and show a different screen.
+            // Android 12 and later enter on their own (auto-enter is set below); older versions are asked here.
+            if (ServiceLocator.callSignaling.currentSession?.isVideo != true) {
+                presentation.minimizeToPipOrIsland()
+            } else if (android.os.Build.VERSION.SDK_INT < 31 || !callAutoPipSet) {
+                if (!enterCallPip()) CallPipActivity.launch(this)
+            }
         }
         super.onUserLeaveHint()
+    }
+
+    private var callAutoPipSet = false
+    private val callPipHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val callPipChanged: () -> Unit = { callPipHandler.post { if (!isDestroyed) { updateCallAutoPip(); syncIslandCall() } }; Unit }
+
+    /** While Chaty is in the background, its own call shows in the island with Hang up, Mute and Speaker. */
+    private fun syncIslandCall() {
+        val session = ServiceLocator.callSignaling.currentSession
+        val background = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+            (android.os.Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode)
+        runCatching {
+            if (session != null && !session.state.isTerminal && !session.isDemo && background &&
+                session.state != com.example.chat.data.services.CallSessionState.incoming) {
+                val intents = com.example.chat.notifications.ChatyNotificationPoster.islandCallIntents
+                com.example.chat.island.engine.IslandController.setCall(session.remoteDisplayName, incoming = false,
+                    answer = null, decline = intents?.first, key = "chaty",
+                    connectedSince = session.connectedAt?.toEpochMilli(), mute = intents?.second, speaker = intents?.third)
+            } else com.example.chat.island.engine.IslandController.clearCall("chaty")
+        }
+    }
+
+    override fun onStart() { super.onStart(); syncIslandCall(); com.example.chat.ui.kit.greetFestivalInIsland(this) }
+    override fun onStop() { super.onStop(); callPipHandler.post { if (!isDestroyed) syncIslandCall() } }
+
+    private fun callPipEligible(): Boolean {
+        val session = ServiceLocator.callSignaling.currentSession
+        // Owner, 2026-12-25: after leaving a voice call, opening Chaty showed only the call. A voice call no longer
+        // shrinks the whole app into the floating window; it folds into the in-app call bar (and the island
+        // outside), so Chaty opens normally with a bar on top to return to the call, like WhatsApp. Video keeps
+        // the floating window.
+        return ServiceLocator.callPresentationController.isFullScreen && session?.isActive == true && session.isVideo &&
+            ServiceLocator.callPresentationPrefs.value.pictureInPictureEnabled && ServiceLocator.nativeCallPip.isSupported(this)
+    }
+
+    private fun callPipParams(auto: Boolean): android.app.PictureInPictureParams? {
+        if (android.os.Build.VERSION.SDK_INT < 26) return null
+        val video = ServiceLocator.callSignaling.currentSession?.isVideo == true
+        val builder = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(if (video) 9 else 1, if (video) 16 else 1))
+            .setActions(callPipActions())
+        if (android.os.Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(auto).setSeamlessResizeEnabled(true)
+        return builder.build()
+    }
+
+    private fun callPipActions(): List<android.app.RemoteAction> {
+        if (android.os.Build.VERSION.SDK_INT < 26) return emptyList()
+        val session = ServiceLocator.callSignaling.currentSession ?: return emptyList()
+        return runCatching { ServiceLocator.notificationCoordinator.pipActions(ServiceLocator.apiBackend.authSnapshot(), session.callId) }
+            .getOrDefault(emptyList())
+    }
+
+    private fun updateCallAutoPip() {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val eligible = callPipEligible()
+        if (!eligible && !callAutoPipSet) return
+        runCatching { callPipParams(eligible)?.let { setPictureInPictureParams(it) } }
+        callAutoPipSet = eligible
+        // A call that ended while floating must not leave the app's own screens in the small window.
+        if (isInPictureInPictureMode && ServiceLocator.callSignaling.currentSession?.isActive != true) moveTaskToBack(true)
+    }
+
+    internal fun enterCallPip(): Boolean {
+        if (!callPipEligible() || android.os.Build.VERSION.SDK_INT < 26) return false
+        return runCatching { callPipParams(false)?.let { enterPictureInPictureMode(it) } ?: false }.getOrDefault(false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,8 +124,12 @@ class MainActivity : FragmentActivity() {
             )
         }
         setContent {
-            AppRoot()
+            // One Liquid Glass token set and the person's accessibility settings for the whole app.
+            com.example.chat.ui.kit.liquidglass.LiquidGlassProvider { AppRoot() }
         }
+        ServiceLocator.callSignaling.addStateListener(callPipChanged)
+        ServiceLocator.callPresentationController.addListener(callPipChanged)
+        ServiceLocator.callPresentationPrefs.addListener(callPipChanged)
         handleNotificationIntent(intent)
         handleDeepLink(intent)
     }
@@ -175,6 +252,10 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        ServiceLocator.callSignaling.removeStateListener(callPipChanged)
+        ServiceLocator.callPresentationController.removeListener(callPipChanged)
+        ServiceLocator.callPresentationPrefs.removeListener(callPipChanged)
+        callPipHandler.removeCallbacksAndMessages(null)
         lockScreenListener?.let { ServiceLocator.callSignaling.removeStateListener(it) }
         lockScreenListener = null
         com.example.chat.platform.LockPromptHost.detach(this)

@@ -1,5 +1,6 @@
 package com.example.chat.ui.settings.security
 
+import androidx.compose.ui.graphics.Color
 import com.example.chat.ui.kit.ChatyHapticsPort
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -84,6 +85,17 @@ fun PatternLockPad(
     // Gesture scratch state is not UI state: haptic timing must not trigger recomposition.
     val lastHapticAt = remember(state) { longArrayOf(-1L) }
     val tracePath = remember(state) { Path() }
+    // Each dot pops a little as the pattern reaches it.
+    val pops = remember(state) { List(9) { androidx.compose.animation.core.Animatable(0f) } }
+    val still = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    androidx.compose.runtime.LaunchedEffect(state.selected.size) {
+        if (state.selected.isEmpty()) pops.forEach { it.snapTo(0f) }
+        val last = state.selected.lastOrNull() ?: return@LaunchedEffect
+        if (still) pops[last].snapTo(1f) else {
+            pops[last].snapTo(0f)
+            pops[last].animateTo(1f, androidx.compose.animation.core.spring(0.4f, 480f))
+        }
+    }
     val activeColor = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     val availableWidth = (LocalConfiguration.current.screenWidthDp - 32).coerceIn(168, 280).dp
@@ -126,32 +138,26 @@ fun PatternLockPad(
     ) {
         val centers = PatternGeometry.centers(this.size.width, this.size.height)
         val selected = state.selected
+        val node = 26.dp.toPx()
+        // Owner, 2026-12-25: phone lock screen style (iQOO, Moto). Small plain dots, a thin solid line, and a dot that
+        // grows with a soft ring as it is reached. Previous: large outlined rings with glows and a thick glowing line.
         if (!hideTrace && selected.isNotEmpty()) {
-            // Previously allocated Path() per draw. Keep one scratch path per pad instead.
             val path = tracePath.apply {
                 reset()
                 moveTo(centers[selected.first()].x, centers[selected.first()].y)
                 selected.drop(1).forEach { lineTo(centers[it].x, centers[it].y) }
                 state.pointer?.let { lineTo(it.x, it.y) }
             }
-            drawPath(
-                path, activeColor,
-                style = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
+            drawPath(path, activeColor.copy(alpha = 0.85f), style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         for (i in centers.indices) {
             val isSelected = selected.contains(i)
-            if (isSelected) {
-                if (!hideTrace) {
-                    drawCircle(activeColor.copy(alpha = 0.72f), 18.dp.toPx(), centers[i], style = Stroke(width = 1.4.dp.toPx()))
-                }
-                drawCircle(
-                    if (!hideTrace) activeColor else muted,
-                    (if (!hideTrace) 6.5f else 5.5f).dp.toPx(), centers[i], style = Fill,
-                )
+            val pop = pops[i].value
+            if (isSelected && !hideTrace) {
+                drawCircle(activeColor.copy(alpha = 0.14f * pop), node * (0.5f + 0.4f * pop), centers[i])
+                drawCircle(activeColor, 4.dp.toPx() + 2.dp.toPx() * pop, centers[i])
             } else {
-                drawCircle(muted.copy(alpha = 0.22f), 18.dp.toPx(), centers[i], style = Stroke(width = 1.dp.toPx()))
-                drawCircle(muted.copy(alpha = 0.7f), 4.5.dp.toPx(), centers[i], style = Fill)
+                drawCircle(muted.copy(alpha = if (isSelected) 0.9f else 0.75f), 4.dp.toPx(), centers[i])
             }
         }
     }

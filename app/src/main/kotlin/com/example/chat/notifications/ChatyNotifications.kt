@@ -74,6 +74,26 @@ object ChatyNotifications {
         _pendingRoomOpen.value = request
         _pendingRoomId.value = request.roomId
     }
+    /**
+     * Opens [roomId] for the account that is signed in now, the same way a tap on the message notification does.
+     * Used by Chaty's own island messages. Returns false when nobody is signed in or Android refuses the start.
+     */
+    fun openRoom(context: Context, roomId: String): Boolean {
+        val owner = ServiceLocator.apiBackend.authSnapshot()
+        if (owner.userId.isNullOrBlank() || owner.token.isNullOrBlank() || roomId.isBlank()) return false
+        val nonce = java.util.UUID.randomUUID().toString()
+        if (roomActions.size >= 500) roomActions.clear()
+        roomActions[nonce] = PendingRoomOpen(roomId, owner)
+        val open = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_CHAT
+            putExtra(EXTRA_ROOM_NONCE, nonce)
+            putExtra(EXTRA_ROOM_ID, roomId)
+            data = android.net.Uri.Builder().scheme("chaty").authority("open-chat").appendPath(roomId).build()
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return runCatching { context.startActivity(open); true }.getOrElse { roomActions.remove(nonce); false }
+    }
+
     fun consumeOpenRoom(expected: PendingRoomOpen? = null) {
         if (expected != null && _pendingRoomOpen.value !== expected) return
         _pendingRoomOpen.value = null
@@ -184,6 +204,7 @@ object ChatyNotifications {
             ServiceLocator.notifications.triggerEventNotification(
                 title = senderName.ifBlank { "New message" },
                 body = if (isGroup) "New message in ${roomTitle ?: "group"}" else "You received a new message",
+                roomId = roomId,
             )
         }
         val me = Person.Builder().setName("You").build()

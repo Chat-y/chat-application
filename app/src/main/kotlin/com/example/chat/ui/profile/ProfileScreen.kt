@@ -1,5 +1,9 @@
 package com.example.chat.ui.profile
 
+import androidx.compose.animation.core.animateFloat
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -281,12 +285,24 @@ private fun ProfileHeader(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth(),
         ) {
+            // Opening motion (owner, 2026-12-25): the cover settles from slightly large, then the photo springs up
+            // into its ring.
+            val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+            val pop = remember { androidx.compose.animation.core.Animatable(0f) }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                kotlinx.coroutines.coroutineScope {
+                    launch { enter.animateTo(1f, androidx.compose.animation.core.tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+                    launch { kotlinx.coroutines.delay(120); pop.animateTo(1f, androidx.compose.animation.core.spring(0.55f, 260f)) }
+                }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp),
             ) {
-                BannerSurface(bannerUrl = bannerUrl, height = bannerHeight)
+                Box(Modifier.graphicsLayer { val k = 1.06f - 0.06f * enter.value; scaleX = k; scaleY = k; alpha = 0.3f + 0.7f * enter.value }) {
+                    BannerSurface(bannerUrl = bannerUrl, height = bannerHeight)
+                }
                 if (onEditBanner != null) {
                     // 48dp touch target (P1-32); the 31dp scrimmed circle (3:1 contrast
                     // over any photo, P1-37) is drawn inside it.
@@ -297,19 +313,17 @@ private fun ProfileHeader(
                             .padding(top = 4.dp, end = 4.dp)
                             .size(48.dp),
                     ) {
+                        // A frosted circle with a light rim, readable over any cover photo.
                         Box(
                             Modifier
-                                .size(31.dp)
-                                .background(
-                                    Color(theme.surfaceColor).copy(alpha = 0.85f),
-                                    CircleShape,
-                                )
-                                .border(1.dp, LocalAppColors.current.borderSubtle, CircleShape),
+                                .size(34.dp)
+                                .background(Color.Black.copy(alpha = 0.38f), CircleShape)
+                                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.08f))), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.wallpaper,
                                 semanticLabel = androidx.compose.ui.res.stringResource(com.example.chat.R.string.profile_home_edit_cover),
-                                color = Color(theme.primaryTextColor),
+                                color = Color.White,
                                 modifier = Modifier.size(17.dp),
                             )
                         }
@@ -319,6 +333,10 @@ private fun ProfileHeader(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .offset(y = 44.dp)
+                        .graphicsLayer { val k = 0.6f + 0.4f * pop.value; scaleX = k; scaleY = k; alpha = pop.value.coerceIn(0f, 1f) }
+                        // A thin accent ring around the photo, then the page colour, so it lifts off the cover.
+                        .background(Brush.sweepGradient(listOf(Color(theme.accentColor), Color(theme.accentColor).copy(alpha = 0.35f), Color(theme.accentColor))), avatarShapeOf(avatarShape, avatarSize + 12))
+                        .padding(2.dp)
                         .background(Color(theme.backgroundColor), avatarShapeOf(avatarShape, avatarSize + 8))
                         .padding(4.dp),
                 ) {
@@ -618,25 +636,25 @@ internal fun BannerSurface(bannerUrl: String?, height: Int) {
 @Composable
 private fun BannerFallback() {
     val theme = LocalThemeConfig.current
+    // No cover yet: slow drifting light in the theme's colours instead of an empty box with an icon.
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "coverDrift")
+    val t by drift.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(9000), androidx.compose.animation.core.RepeatMode.Reverse), label = "coverT")
+    val accent = Color(theme.accentColor)
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        Color(theme.accentColor).copy(alpha = 0.18f),
-                        Color(theme.cardColor),
-                    ),
-                ),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.wallpaper,
-            semanticLabel = null,
-            color = Color(theme.secondaryTextColor).copy(alpha = 0.65f),
-            modifier = Modifier.size(30.dp),
-        )
-    }
+            .background(Color(theme.cardColor))
+            .drawBehind {
+                val w = size.width; val h = size.height
+                val c1 = androidx.compose.ui.geometry.Offset(w * (0.2f + 0.3f * t), h * 0.3f)
+                val c2 = androidx.compose.ui.geometry.Offset(w * (0.9f - 0.25f * t), h * 0.85f)
+                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), c1, w * 0.55f), w * 0.55f, c1)
+                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.25f), Color.Transparent), c2, w * 0.5f), w * 0.5f, c2)
+                val ring = Color.White.copy(alpha = 0.07f)
+                for (k in 1..4) drawCircle(ring, h * 0.28f * k, androidx.compose.ui.geometry.Offset(w * 0.82f, h * 0.15f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            },
+    )
+    /* Previous: accent-to-card gradient with a centred wallpaper icon (ChatyIconId.wallpaper, 30dp). */
 }
 
 /** Avatar with the Dart shape rule: circle, squircle (0.32) or

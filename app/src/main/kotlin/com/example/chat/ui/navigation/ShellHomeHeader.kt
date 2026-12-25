@@ -186,12 +186,8 @@ internal fun ShellHomeHeader(controller: HomeHeaderController, id: String,
                                 expanded = overflowOpen,
                                 onDismiss = { controller.emit(id, HeaderEvent(HeaderAction.Dismiss)) },
                                 onOpenViewOptions = { controller.emit(id, HeaderEvent(HeaderAction.OpenViewOptions)) },
-                                onOpenScratchpad = { controller.emit(id, HeaderEvent(HeaderAction.OpenScratchpad)) },
-                                onOpenSavedViews = { controller.emit(id, HeaderEvent(HeaderAction.OpenSavedViews)) },
-                                onOpenViewHistory = { controller.emit(id, HeaderEvent(HeaderAction.OpenViewHistory)) },
                                 // R2-21: discoverable shortcut map (dialog below; Bars slice
                                 // adds the menu item via its optional onOpenShortcutHelp param).
-                                onOpenShortcutHelp = { controller.emit(id, HeaderEvent(HeaderAction.OpenShortcutHelp)) },
                                 theme = theme,
                                 nav = eventNav,
                                 menuPreferences = homePrefs,

@@ -15,14 +15,15 @@ object HomePresentationPolicy {
     private val shapedStyles = setOf("material expressive", "minimal", "liquid glass")
     fun isDefault(value: String): Boolean = value.trim().lowercase() in setOf("chaty", "default", "chaty default")
     fun isOneUi(value: String): Boolean = value.trim().lowercase() in setOf("cards", "one ui")
+    // Owner, 2026-12-25: One UI looked the same as Chaty default, and twins are not wanted. One UI left the picker;
+    // a saved One UI (the stored value is kept) now shows Chaty default.
+    // Previous: isOneUi(value) -> "Chaty Default" in listStyle, and isOneUi(value) -> "WhatsApp UI Stock" in navigationStyle.
     fun listStyle(value: String): String = when {
-        isDefault(value) || value.trim().lowercase() in setOf("material expressive", "liquid glass") -> "Cards"
-        isOneUi(value) -> "Chaty Default"
+        isDefault(value) || isOneUi(value) || value.trim().lowercase() in setOf("material expressive", "liquid glass") -> "Cards"
         else -> HomePresetNormalizer.homeStyle(value)
     }
     fun navigationStyle(value: String): String = when {
-        isDefault(value) || value.trim().lowercase() in shapedStyles -> "ONE UI"
-        isOneUi(value) -> "WhatsApp UI Stock"
+        isDefault(value) || isOneUi(value) || value.trim().lowercase() in shapedStyles -> "ONE UI"
         else -> value
     }
 

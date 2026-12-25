@@ -371,7 +371,7 @@ fun DocumentReaderScreen(
 
     Scaffold(
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
             Column {
             TopAppBar(
@@ -1303,7 +1303,7 @@ fun DocumentReaderScreen(
 
     Scaffold(
         containerColor = if (isDark) Color(0xFF0F131A) else Color(0xFFF8FAFC),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
             Column {
             TopAppBar(

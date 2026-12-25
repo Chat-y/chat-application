@@ -135,7 +135,7 @@ fun ScheduledMessagesScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {

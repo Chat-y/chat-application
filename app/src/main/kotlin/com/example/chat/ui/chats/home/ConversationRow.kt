@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
+import com.example.chat.ui.chats.detail.avatarFlightSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.customActions
@@ -153,6 +155,7 @@ fun ConversationRow(
         androidx.compose.runtime.mutableStateOf(false)
     }
     val avatarBounds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val nameBounds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     if (photoCard.value && !locked && !selected) {
         val actions = buildList {
             add(AvatarPreviewAction(com.example.chat.ui.icons.ChatyIconId.chats, "Message", onTap))
@@ -167,10 +170,14 @@ fun ConversationRow(
             initials = conversation.avatarInitials ?: displayTitle.take(2).uppercase(),
             color = parseAvatarColorHex(conversation.avatarColorHex, Color(theme.accentColor)),
             url = conversation.avatarUrl, actions = actions, onClosed = { photoCard.value = false },
+            onOpenInfo = {
+                com.example.chat.ui.chats.detail.AvatarFlight.requestInfo(conversation.id)
+                onTap()
+            },
         )
     }
     val openChat = {
-        com.example.chat.ui.chats.detail.AvatarFlight.depart(conversation.id, avatarBounds.value)
+        com.example.chat.ui.chats.detail.AvatarFlight.depart(conversation.id, avatarBounds.value, nameBounds.value)
         onTap()
     }
     val displayNow = java.time.Instant.ofEpochMilli(clockMinute*60000)
@@ -320,6 +327,8 @@ fun ConversationRow(
                         shape = avatarShape,
                         url = conversation.avatarUrl,
                         modifier = Modifier.onGloballyPositioned { avatarBounds.value = it.boundsInWindow() }
+                            // Flies back from the chat header when this chat closes.
+                            .avatarFlightSource(conversation.id)
                             // The portrait leaves its place while the preview holds it.
                             .graphicsLayer { alpha = if (photoCard.value) 0f else 1f }
                             .combinedClickable(enabled = !locked && !selected,
@@ -332,7 +341,7 @@ fun ConversationRow(
                                 .size(avatarSize.dp)
                                 .background(
                                     Color(argbWithAlpha(theme.accentColor, 0.86)),
-                                    if (avatarShape == "circle") form.avatarShape(avatarSize.dp) else avatarShapeFor(avatarShape, avatarSize),
+                                    if (avatarShape == "circle") androidx.compose.foundation.shape.CircleShape else avatarShapeFor(avatarShape, avatarSize),
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -378,7 +387,9 @@ fun ConversationRow(
                                 color = contactNameColor,
                                 fontSize = (16 * effectiveDensity * textSizeScale * theme.fontScale).sp,
                                 fontWeight = if (conversation.unreadCount > 0) FontWeight.W800 else FontWeight.W600,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.weight(1f, fill = false)
+                                    .onGloballyPositioned { nameBounds.value = it.boundsInWindow() }
+                                    .avatarFlightSource(com.example.chat.ui.chats.detail.AvatarFlight.nameKey(conversation.id), alignStart = true),
                             )
                             if (false /* Removed raw '@' mention heuristic. Requires structured current-user mention metadata. */) {
                                 Spacer(Modifier.width(4.dp))
@@ -468,14 +479,7 @@ fun ConversationRow(
 //                                 modifier = Modifier.widthIn(max = 105.dp),
 //                             )
 //                         }
-                        if (conversation.isMuted) {
-                            Spacer(Modifier.width(6.dp))
-                            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.mute,
-                                semanticLabel = null,
-                                color = Color(theme.secondaryTextColor),
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
+                        // Mute icon moved to the right, beside the pin under the time (owner, 2026-12-25).
 //                         if (conversation.isPinned) {
 //                             Spacer(Modifier.width(6.dp))
 //                             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.pin,
@@ -515,10 +519,15 @@ fun ConversationRow(
                                     fontSize = (com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceTextSp * textSizeScale * theme.fontScale).sp,
                                     modifier = Modifier.widthIn(max = com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceMaxWidthDp.dp))
                             }
-                            if (conversation.isPinned) {
-                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.pin,
-                                    semanticLabel = null, color = Color(theme.secondaryTextColor),
-                                    modifier = Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeRowMetadataIconDp.dp))
+                            if (conversation.isPinned || conversation.isMuted) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (conversation.isMuted) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.mute,
+                                        semanticLabel = "Muted", color = Color(theme.secondaryTextColor),
+                                        modifier = Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeRowMetadataIconDp.dp))
+                                    if (conversation.isPinned) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.pin,
+                                        semanticLabel = "Pinned", color = Color(theme.secondaryTextColor),
+                                        modifier = Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeRowMetadataIconDp.dp))
+                                }
                             }
                         }
 

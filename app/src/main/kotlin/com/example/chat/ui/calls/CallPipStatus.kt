@@ -5,7 +5,7 @@ import com.example.chat.data.services.CallSessionState
 internal fun callPipStatus(state: CallSessionState, durationSeconds: Int): String = when (state) {
     CallSessionState.connected -> "%02d:%02d".format(durationSeconds.coerceAtLeast(0) / 60, durationSeconds.coerceAtLeast(0) % 60)
     CallSessionState.initiating -> "Starting…"
-    CallSessionState.ringing -> "Ringing…"
+    CallSessionState.ringing -> "Calling…"
     CallSessionState.incoming -> "Incoming call"
     CallSessionState.connecting -> "Connecting…"
     CallSessionState.reconnecting -> "Reconnecting…"

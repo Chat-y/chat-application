@@ -43,13 +43,14 @@ class UniversalStylesBackupParityTest {
 
     // ---------- Catalog ----------
 
-    @Test fun `catalog launcher list is verbatim 7 entries, slice takes 6`() {
-        assertEquals(7, UniversalStylesCatalog.launcherIcons.size)
+    @Test fun `catalog launcher list is verbatim 11 entries, slice takes 6`() {
+        // Four icons added after Fold on 2026-12-25 (Chat Bubble, Bubble Line, Christmas, Festival Lights).
+        assertEquals(11, UniversalStylesCatalog.launcherIcons.size)
         assertEquals("Swift Flight", UniversalStylesCatalog.launcherIcons[0].name)
         assertEquals(LauncherIconVariant.fold, UniversalStylesCatalog.launcherIcons[6].variant)
         assertEquals(0xFF25D366, UniversalStylesCatalog.launcherIcons[0].colorArgb)
         assertEquals(6, UniversalStylesCatalog.displayedLauncherIcons(false).size)
-        assertEquals(7, UniversalStylesCatalog.displayedLauncherIcons(true).size)
+        assertEquals(11, UniversalStylesCatalog.displayedLauncherIcons(true).size)
         assertEquals(4, UniversalStylesCatalog.launcherGridColumns(379))
         assertEquals(5, UniversalStylesCatalog.launcherGridColumns(380))
         assertEquals(0.62f, UniversalStylesCatalog.launcherGridAspect(379))

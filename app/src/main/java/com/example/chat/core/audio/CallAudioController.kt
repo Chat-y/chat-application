@@ -56,7 +56,9 @@ class CallAudioController(
             }
         }
         val ok = coordinator.startCallSession(initialRoute = defaultRoute)
-        if (ok && signalingService != null) {
+        // When the coordinator chose a connected headset, do not switch the call back to the speaker or earpiece.
+        val onHeadset = coordinator.activeRoute.let { it == AudioOutputRoute.bluetooth || it == AudioOutputRoute.wiredHeadset || it == AudioOutputRoute.usb }
+        if (ok && signalingService != null && !onHeadset) {
             val targetSignalingRoute =
                 if (defaultRoute == AudioOutputRoute.speaker) AudioRouteType.speaker else AudioRouteType.earpiece
             try {

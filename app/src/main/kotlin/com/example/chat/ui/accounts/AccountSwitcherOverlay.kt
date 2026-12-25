@@ -147,7 +147,8 @@ fun AccountSwitcherOverlay(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = { if (!isSwitching) onDismiss() },
+                // Owner, 2026-12-25: a stray tap behind the panel closed it. Close with the X or back instead.
+                onClick = {},
             )
             .systemBarsPadding()
             .imePadding()
@@ -169,14 +170,14 @@ fun AccountSwitcherOverlay(
                     .widthIn(max = maxDialogWidth)
                     .fillMaxWidth()
                     .heightIn(max = maxDialogHeight)
-                    .chatyDepth(16.dp, RoundedCornerShape(24.dp))
+                    .chatyDepth(16.dp, RoundedCornerShape(28.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     )
                     .semantics { paneTitle = "Account switcher" },
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = surfaceColor,
                 // Previous (default black shadow): shadowElevation = 16.dp,
                 shadowElevation = 0.dp,
@@ -542,187 +543,68 @@ private fun AccountCard(
     onRequestSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Redesign (owner, 2026-12-25: "Manage account UI was not good"). One calm row per account: photo with a status
+    // dot, name, @username and one status line, the unread count, and a round sign-out button. Workspace and id chips
+    // are gone; the workspace shows only when it is not the default one.
     val colors = LocalAppColors.current
-    val shortId = if (meta.userId.length > 6) "...${meta.userId.takeLast(6)}" else meta.userId
-    Surface(
+    val accent = Color(theme.accentColor)
+    val danger = Color(theme.dangerColor)
+    val status = when {
+        meta.sessionExpired -> "Signed out. Tap to sign in again"
+        isActive -> "Using now"
+        else -> "Tap to switch"
+    }
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(enabled = !busy && !isActive, role = Role.Button) {
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (isActive) accent.copy(alpha = if (theme.isDark) 0.16f else 0.09f) else colors.foreground.copy(alpha = 0.035f))
+            .border(if (isActive) 1.5.dp else 1.dp, if (isActive) accent.copy(alpha = 0.7f) else colors.borderSubtle, RoundedCornerShape(20.dp))
+            .clickable(enabled = !busy && (!isActive || meta.sessionExpired), role = Role.Button,
+                onClickLabel = if (meta.sessionExpired) "Sign in again" else "Switch to ${meta.displayName}") {
                 if (meta.sessionExpired) onReauthenticate() else onSelect()
-            },
-        shape = RoundedCornerShape(18.dp),
-        color = if (isActive) {
-            Color(argbWithAlpha(theme.accentColor, if (theme.isDark) 0.14 else 0.08))
-        } else {
-            colors.surfaceSecondary
-        },
-        border = BorderStroke(
-            width = if (isActive) 1.5.dp else 1.dp,
-            color = if (isActive) Color(theme.accentColor) else colors.border,
-        ),
+            }
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = if (isActive) {
-                        Modifier
-                            .border(2.dp, Color(theme.accentColor), CircleShape)
-                            .padding(2.dp)
-                    } else Modifier,
-                ) {
-                    HomeAvatar(
-                        initials = meta.avatarInitials,
-                        color = parseAvatarColorHex(meta.avatarColorHex, Color(theme.accentColor)),
-                        size = 42f,
-                        shape = "circle",
-                        url = meta.avatarUrl,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        meta.displayName,
-                        color = colors.foreground,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "@${meta.username}",
-                        color = colors.foregroundSecondary,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (meta.unreadMessagesCount > 0) {
-                    HomeCountBadge(
-                        count = meta.unreadMessagesCount,
-                        color = Color(theme.accentColor),
-                        textColor = Color(theme.onAccentColor),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
-                IconButton(
-                    onClick = onRequestSignOut,
-                    enabled = !busy,
-                    modifier = Modifier.size(48.dp),
-                ) {
-
-//Icon(
-//                        Icons.Outlined.Logout,
-//                        contentDescription = "Sign out ${meta.displayName}",
-//                        tint = colors.foregroundSecondary,
-//                        modifier = Modifier.size(18.dp),
-//                    )
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.logout, Icons.Outlined.Logout,
-                        contentDescription = "Sign out ${meta.displayName}",
-                        tint = colors.foregroundSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    "Workspace: ${meta.tenantId}",
-                    color = colors.foregroundSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .background(colors.borderSubtle, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                )
-                Text(
-                    "ID: $shortId",
-                    color = colors.foregroundSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .background(colors.borderSubtle, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                )
-                if (isActive && !meta.sessionExpired) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .background(Color(argbWithAlpha(theme.accentColor, 0.16)), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                    ) {
-
-//Icon(
-//                            Icons.Outlined.CheckCircle,
-//                            contentDescription = null,
-//                            tint = Color(theme.accentColor),
-//                            modifier = Modifier.size(12.dp),
-//                        )
-                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.checkCircle, Icons.Outlined.CheckCircle,
-                            contentDescription = null,
-                            tint = Color(theme.accentColor),
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "Active",
-                            color = Color(theme.accentColor),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-                if (meta.sessionExpired) {
-                    Text(
-                        "Session expired",
-                        color = Color(theme.dangerColor),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .background(Color(argbWithAlpha(theme.dangerColor, 0.14)), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                }
-            }
-
-            if (!isActive || meta.sessionExpired) {
-                Spacer(Modifier.height(10.dp))
-                if (meta.sessionExpired) {
-                    Button(
-                        onClick = onReauthenticate,
-                        enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(theme.dangerColor),
-                            // Previous fixed foreground: contentColor = Color.White,
-                            contentColor = colors.onError,
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("Sign in again", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onSelect,
-                        enabled = !busy,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(theme.accentColor)),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("Switch account", color = Color(theme.accentColor), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    }
-                }
+        Box {
+            HomeAvatar(
+                initials = meta.avatarInitials,
+                color = parseAvatarColorHex(meta.avatarColorHex, accent),
+                size = 46f,
+                shape = "circle",
+                url = meta.avatarUrl,
+            )
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape)
+                    .background(colors.surfaceElevated).padding(2.5.dp).clip(CircleShape)
+                    .background(when { meta.sessionExpired -> danger; isActive -> Color(0xFF34C759); else -> colors.foregroundSecondary.copy(alpha = 0.5f) }),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(meta.displayName, color = colors.foreground, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (meta.isDefaultTenant) "@${meta.username}" else "@${meta.username} · ${meta.tenantId}",
+                color = colors.foregroundSecondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(status, color = when { meta.sessionExpired -> danger; isActive -> accent; else -> colors.foregroundSecondary },
+                fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        if (meta.unreadMessagesCount > 0) {
+            HomeCountBadge(count = meta.unreadMessagesCount, color = accent, textColor = Color(theme.onAccentColor))
+            Spacer(Modifier.width(2.dp))
+        }
+        if (busy && isActive) {
+            CircularProgressIndicator(modifier = Modifier.padding(14.dp).size(18.dp), strokeWidth = 2.dp, color = accent)
+        } else IconButton(onClick = onRequestSignOut, enabled = !busy, modifier = Modifier.size(48.dp)) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(colors.foreground.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+                com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.logout, Icons.Outlined.Logout,
+                    contentDescription = "Sign out ${meta.displayName}", tint = colors.foregroundSecondary, modifier = Modifier.size(17.dp))
             }
         }
     }
+    /* Previous card: a tall bordered surface with workspace and id chips and a full-width Switch account button. */
 }
 
 @Composable

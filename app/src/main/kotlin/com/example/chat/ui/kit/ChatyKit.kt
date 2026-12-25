@@ -125,7 +125,8 @@ fun ChatyBackButton(
             Modifier
                 .scale(scale)
                 .size(size.dp)
-                .background(chatyTileColor(), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(size.dp)),
+                // Always a circle, in every style.
+                .background(chatyTileColor(), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = "Back", color = colors.foreground, modifier = Modifier.size(24.dp))
@@ -151,15 +152,17 @@ fun ChatyAppBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(backgroundColor ?: colors.background)
+            // Liquid Glass pages wear a wash, so the bar lets it show through.
+            .background(backgroundColor ?: if (chatyGlassOn()) Color.Transparent else colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            Box(Modifier.width(56.dp).padding(start = 8.dp), contentAlignment = Alignment.Center) {
-                ChatyBackButton(onPressed = onBack)
-            }
+            // The round back button, then a clear gap so it never runs into the title.
+            Spacer(Modifier.width(8.dp))
+            ChatyBackButton(onPressed = onBack)
+            Spacer(Modifier.width(12.dp))
         } else {
             Spacer(Modifier.width(16.dp))
         }
@@ -224,3 +227,7 @@ fun <T> ChatySingleChoiceModal(
         }
     }
 }
+
+/** The name previews show: the signed-in user's own, so every preview reads as their screen. "You" when unknown. */
+fun chatyPreviewName(): String =
+    runCatching { com.example.chat.ServiceLocator.apiBackend.currentUser?.displayName?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "You"

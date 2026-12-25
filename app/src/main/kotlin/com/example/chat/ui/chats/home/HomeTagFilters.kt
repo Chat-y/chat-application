@@ -7,6 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -69,9 +72,10 @@ fun HomeTagFilters(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val unreadChats = conversations.count { it.unreadCount > 0 }
             items(filters, key = { "filter:$it" }) { filter ->
                 TagPill(filter, selectedTagId == null && selectedFilter == filter, accent, fg, card,
-                    onClick = { onFilter(filter) })
+                    count = if (filter == "Unread") unreadChats else 0, onClick = { onFilter(filter) })
             }
             if (enabled) {
                 items(tags, key = { "tag:${it.id}" }) { tag ->
@@ -79,7 +83,7 @@ fun HomeTagFilters(
                         onClick = { onTag(tag.id) }, onLongClick = { editing = tag })
                 }
                 item(key = "create-tag") {
-                    TagPill("+", false, accent, fg, card, "Create local tag", onClick = { create = true })
+                    TagPill("+", false, accent, fg, card, "Create local tag", addTag = true, onClick = { create = true })
                 }
             }
         }
@@ -98,8 +102,44 @@ fun HomeTagFilters(
 @Composable
 private fun TagPill(
     text: String, selected: Boolean, accent: Color, fg: Color, card: Color,
-    label: String = text, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
+    label: String = text, count: Int = 0, addTag: Boolean = false, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
 ) {
+    // Redesigned (owner, 2026-12-25): compact capsules; the chosen one fills with the accent, the rest sit quietly
+    // with no outline; Unread carries its count; "+" is a round add-tag button.
+    val fill by androidx.compose.animation.animateColorAsState(if (selected) accent else fg.copy(alpha = .07f),
+        androidx.compose.animation.core.tween(220), label = "chipFill")
+    val onAccent = if (accent.luminance() > .5f) Color(0xFF101418) else Color.White
+    val ink by androidx.compose.animation.animateColorAsState(if (selected) onAccent else fg.copy(alpha = .82f),
+        androidx.compose.animation.core.tween(220), label = "chipInk")
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(selected) { if (selected) { pop.snapTo(.92f); pop.animateTo(1f, androidx.compose.animation.core.spring(.5f, 600f)) } }
+    val shape = RoundedCornerShape(100.dp)
+    Box(
+        Modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .semantics { contentDescription = if (count > 0) "$label, $count unread" else label; this.selected = selected }
+            .then(if (onLongClick == null) Modifier.selectable(selected, role = Role.Tab, onClick = onClick)
+                else Modifier.combinedClickable(role = Role.Tab, onClick = onClick,
+                    onLongClickLabel = "Edit local tag", onLongClick = onLongClick)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(Modifier.height(38.dp).then(if (addTag) Modifier.width(38.dp) else Modifier).background(fill, shape)
+            .padding(horizontal = if (addTag) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            if (addTag) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.add, size = 18.dp, semanticLabel = null, color = ink)
+            } else {
+                Text(text, color = ink, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                if (count > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).background(if (selected) onAccent.copy(alpha = .22f) else accent, shape)
+                        .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                        Text(if (count > 99) "99+" else "$count", color = if (selected) onAccent else onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+    if (false) {
     // Box(
     // Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
     // .clip(RoundedCornerShape(percent = 50))
@@ -117,6 +157,7 @@ private fun TagPill(
         modifier = Modifier.semantics { contentDescription = label },
         onLongClick = onLongClick, onLongClickLabel = "Edit local tag",
     )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

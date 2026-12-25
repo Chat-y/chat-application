@@ -91,17 +91,34 @@ class ThemeController(
     /** Null preserves the caller's resolved global theme when no local override exists. */
     fun getChatThemeOverride(conversationId: String): ThemeConfig? = _perChatThemes[conversationId]
 
-    fun getThemeForChat(conversationId: String): ThemeConfig =
-        _perChatThemes[conversationId] ?: _globalTheme
+    // Owner, 2026-12-25: a chat's own theme is its colours only. Text size, corners, density, bubble and tick styles,
+    // layout, wallpaper and motion always follow the app's current settings, so changing a style later still reaches a
+    // chat with its own theme. Previous: _perChatThemes[conversationId] ?: _globalTheme (the saved copy, styles and all).
+    fun getThemeForChat(conversationId: String): ThemeConfig {
+        val own = _perChatThemes[conversationId] ?: return _globalTheme
+        val g = _globalTheme
+        return own.copy(
+            cornerRadius = g.cornerRadius, density = g.density, fontScale = g.fontScale,
+            navigationMode = g.navigationMode, layoutMode = g.layoutMode,
+            bubbleStyle = g.bubbleStyle, deliveryTickStyle = g.deliveryTickStyle, tickStyle = g.tickStyle,
+            wallpaperId = g.wallpaperId, animationLevel = g.animationLevel, highContrast = g.highContrast,
+        )
+    }
 
     fun setGlobalTheme(newTheme: ThemeConfig, followSystem: Boolean = false) {
         this.followSystem = followSystem && isDefaultId(newTheme.id)
+        // Owner, 2026-12-25: a theme is colours only. Corners, bubble and tick styles, wallpaper and contrast stay as
+        // they are; only a layout template changes those. Previous: those five came from the new theme.
+        val kept = _globalTheme
         _globalTheme = newTheme.copyWith(
             layoutMode = _layoutMode,
             navigationMode = _navigationMode,
             fontScale = _fontScale,
             density = _density,
             animationLevel = if (_useReducedMotion) 0.0 else 1.0,
+        ).copy(
+            cornerRadius = kept.cornerRadius, bubbleStyle = kept.bubbleStyle, deliveryTickStyle = kept.deliveryTickStyle,
+            tickStyle = kept.tickStyle, wallpaperId = kept.wallpaperId, highContrast = kept.highContrast,
         )
         notifyListeners()
         persist()

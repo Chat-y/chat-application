@@ -13,12 +13,15 @@ class IncomingSpecificationUiContractTest {
   for(id in com.example.chat.ui.calls.bundles.CallBundleId.entries)
    assertEquals(id.name,1,Regex("CallBundleId\\.${id.name} ->").findAll(routes).count())
  }
- @Test fun lockedDesignsSlideAndUnlockedOnesUseButtons() {
+ // Owner's request (24 Dec): no incoming design answers by tap, locked or not.
+ @Test fun everyIncomingDesignAnswersByGesture() {
   val s=source("bundles/BundleIncomingCallView.kt")
-  for(name in listOf("DefaultAnswer","ImmersiveAnswer","GlassAnswer")) {
+  for(name in listOf("DefaultAnswer","GlassAnswer")) {
    val body=s.substringAfter("private fun $name(").substringBefore("\n}\n")
-   assertTrue(name,body.contains("if (choice.locked)"));assertTrue(name,body.contains("AnswerSlider("))
+   assertTrue(name,body.contains("AnswerSlider("));assertTrue(name,body.contains("DeclineLane("))
   }
+  val answers=s.substringAfter("private fun AnswerActions(").substringBefore("/** The phone's own lock state")
+  assertFalse(answers.contains("CallWideAction("));assertFalse(answers.contains("CallRoundAction("))
  }
  @Test fun everyGestureHasASpokenButtonAndTokenColours() {
   val g=source("CallAnswerGestures.kt")

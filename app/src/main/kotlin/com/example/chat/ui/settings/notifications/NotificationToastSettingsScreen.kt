@@ -409,7 +409,7 @@ private fun ToastRadiusSlider(title: String, subtitle: String?, value: Float, mi
                 Spacer(Modifier.height(4.dp))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall)
             }
-            Slider(value = value.coerceIn(min, max), onValueChange = { setValue(it) },
+            com.example.chat.ui.kit.ChatyFluidSlider(value = value.coerceIn(min, max), onValueChange = { setValue(it) },
                 enabled = controlsEnabled, valueRange = min..max, steps = (divisions - 1).coerceAtLeast(0),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = "${value.toInt()}$unit" })
             if (adjusting) {
@@ -780,6 +780,8 @@ fun NotificationToastSettingsScreen(preferences: ChatyPreferencesController, onB
                     showPositionModal = ::showPositionModal)
             }
             item(key = "toast_reset", contentType = "toast_reset", span = { GridItemSpan(maxLineSpan) }) {
+            // One column (owner, 2026-12-25): these rows drew on top of each other. Previous: no Column around them.
+            androidx.compose.foundation.layout.Column {
             Spacer(Modifier.height(16.dp))
             // NTF-R1-060: restore the whole toasts group to its defaults (constructible defaults model).
             GbCardContainer(padding = PaddingValues(vertical = 4.dp), margin = PaddingValues(vertical = 8.dp)) {
@@ -802,9 +804,10 @@ fun NotificationToastSettingsScreen(preferences: ChatyPreferencesController, onB
             // NTF-R3-044: keep the last card clear of the system gesture bar.
             Spacer(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).height(24.dp))
             }
+            }
         }
     }
-    SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+    com.example.chat.ui.kit.ChatyNoticeHost(snackbarHost)
     positionPreview?.let { sample ->
         // NTF-R2-041: sample stays in-app; never posts a real notification or reveals contact data.
         val alignment = when (sample.position) {

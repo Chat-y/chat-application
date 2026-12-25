@@ -25,6 +25,10 @@ sealed interface IslandMode {
         val canAnswer: Boolean = false, val canDecline: Boolean = false,
         val canMute: Boolean = false, val canSpeaker: Boolean = false,
         val muted: Boolean = false, val speaker: Boolean = false,
+        /** Where the sound goes, in words, when Chaty knows: Phone, Speaker, Headphones or Bluetooth. */
+        val output: String? = null,
+        /** A video call: the answer button shows a camera. */
+        val video: Boolean = false,
         /** Known only for Chaty's own calls, for example "Reconnecting". */
         val status: String? = null,
     ) : IslandMode

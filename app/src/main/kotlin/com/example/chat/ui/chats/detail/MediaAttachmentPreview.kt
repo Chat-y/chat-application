@@ -89,7 +89,9 @@ internal fun MediaAttachmentPreview(
                 val result = binding.resolve(message, retryNonce > 0)
                 if (retryNonce == 0 && result is com.example.chat.data.media.ResolvedSource.Remote) {
                     val trusted = binding.resolver.trusted(binding.ref(message))
-                    if (trusted != null && !trusted.viewOnce && !trusted.restricted) {
+                    // Encrypted media has its own secure fetch in the resolver. The download manager refuses it by design,
+                    // so sending it there showed every encrypted photo, your own sent ones included, as Not available.
+                    if (trusted != null && !trusted.viewOnce && !trusted.restricted && !trusted.encrypted) {
                         val req = com.example.chat.data.media.MediaDownloadManager.Request(
                             binding.ref(message), binding.session, binding.currentSession,
                             { binding.authorizedUrl(message) },

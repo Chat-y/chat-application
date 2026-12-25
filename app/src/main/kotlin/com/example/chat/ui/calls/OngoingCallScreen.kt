@@ -146,7 +146,7 @@ fun OngoingCallScreen(
     standInVideo: Boolean = false,
 ) {
     if (session == null) { MissingCall(setupError, onBack, onSessionGone); return }
-    val design = bundleId ?: CallBundleId.APPLE_IOS
+    val design = bundleId ?: CallBundleId.LIQUID_GLASS
     val motion = callMotion()
     val context = LocalContext.current
     val person = remember(session.remoteDisplayName, session.remoteAvatarInitials, session.remoteAvatarColorHex, photoUrl) {
@@ -187,8 +187,9 @@ fun OngoingCallScreen(
     }
 
     val ready = hasLocalMedia || session.isDemo
+    val outputs = rememberCallOutputs()
     val controls = callControls(
-        session, ready, hasLocalMedia, onToggleMute = { touches++; onToggleMute() }, onToggleCamera = { touches++; onToggleCamera() },
+        session, ready, hasLocalMedia, outputs, onToggleMute = { touches++; onToggleMute() }, onToggleCamera = { touches++; onToggleCamera() },
         onSwitchCamera = { touches++; onSwitchCamera() }, onToggleScreenShare = onToggleScreenShare,
         onToggleAudioRoute = { touches++; onToggleAudioRoute(it) }, onToggleHold = onToggleHold, onRequestVideo = onRequestVideo,
         onReturnToAudio = onReturnToAudio, onCallTools = onCallTools, onFilter = effectProvider?.let { p -> { p.showEffectSheet() } },
@@ -268,6 +269,8 @@ fun OngoingCallScreen(
 /** The real controls of this call, in one order for every design. Missing callbacks leave no gap. */
 private fun callControls(
     session: ChatyCallSession, ready: Boolean, hasLocalMedia: Boolean,
+    /** Headsets and Bluetooth devices connected now, by route and name. Empty leaves a plain speaker switch. */
+    outputs: List<Pair<AudioRouteType, String>>,
     onToggleMute: () -> Unit, onToggleCamera: () -> Unit, onSwitchCamera: () -> Unit, onToggleScreenShare: () -> Unit,
     onToggleAudioRoute: (AudioRouteType) -> Unit, onToggleHold: (() -> Unit)?, onRequestVideo: (() -> Unit)?,
     onReturnToAudio: (() -> Unit)?, onCallTools: (() -> Unit)?, onFilter: (() -> Unit)?,
@@ -288,7 +291,16 @@ private fun callControls(
             AudioRouteType.wiredHeadset -> ChatyIconId.headphones
             AudioRouteType.speaker, AudioRouteType.earpiece -> ChatyIconId.speaker
         },
-        on = session.audioRoute != AudioRouteType.earpiece, toggle = true, enabled = ready, reason = waiting,
+        on = session.audioRoute != AudioRouteType.earpiece, toggle = outputs.isEmpty(), enabled = ready, reason = waiting,
+        // With a headset or Bluetooth device connected, a press lists every place the sound can go.
+        menu = if (outputs.isEmpty()) emptyList() else buildList {
+            val wired = outputs.firstOrNull { it.first == AudioRouteType.wiredHeadset }
+            if (wired == null) add(CallMenuEntry("Phone", ChatyIconId.callAudio) { onToggleAudioRoute(AudioRouteType.earpiece) })
+            add(CallMenuEntry("Speaker", ChatyIconId.speaker) { onToggleAudioRoute(AudioRouteType.speaker) })
+            outputs.forEach { (route, name) ->
+                add(CallMenuEntry(name, if (route == AudioRouteType.bluetooth) ChatyIconId.bluetooth else ChatyIconId.headphones) { onToggleAudioRoute(route) })
+            }
+        },
         onClick = { onToggleAudioRoute(if (speaker) AudioRouteType.earpiece else AudioRouteType.speaker) },
     ))
     if (session.isVideo) {
@@ -297,15 +309,26 @@ private fun callControls(
         val canFlip = ready && !session.isCameraOff && !session.isSharingScreen
         add(CallControlItem("Flip", ChatyIconId.cameraSwitch, enabled = canFlip,
             reason = if (!ready) waiting else if (session.isSharingScreen) "Stop sharing your screen first" else "Turn the camera on first", onClick = onSwitchCamera))
+        // Sharing the screen is a button of its own. It starts off and turns on only when pressed.
+        add(CallControlItem("Share screen", if (session.isSharingScreen) ChatyIconId.screenShareStop else ChatyIconId.screenShare,
+            // Available only once both people are connected.
+            on = session.isSharingScreen, toggle = true, enabled = hasLocalMedia && session.state == com.example.chat.data.services.CallSessionState.connected, reason = waiting,
+            onState = "Sharing your screen", offState = "Not sharing", onClick = onToggleScreenShare))
         val more = buildList {
-            add(CallMenuEntry(if (session.isSharingScreen) "Stop sharing screen" else "Share screen",
-                if (session.isSharingScreen) ChatyIconId.screenShareStop else ChatyIconId.screenShare, enabled = hasLocalMedia, onClick = onToggleScreenShare))
             if (onReturnToAudio != null) add(CallMenuEntry("Switch to voice", ChatyIconId.callAudio, onClick = onReturnToAudio))
             if (onToggleHold != null) add(CallMenuEntry(if (session.isLocallyHeld) "Resume" else "Hold", if (session.isLocallyHeld) ChatyIconId.playArrow else ChatyIconId.pause, onClick = onToggleHold))
             if (onFilter != null) add(CallMenuEntry("Video filter", ChatyIconId.autoAwesome, onClick = onFilter))
             if (onCallTools != null) add(CallMenuEntry("Send a reaction", ChatyIconId.reactionAdd, onClick = onCallTools))
         }
-        add(CallControlItem("More", ChatyIconId.more, menu = more, onClick = {}))
+        // More appears only when it holds two or more options; a single option is shown as its own button.
+        when (more.size) {
+            0 -> Unit
+            1 -> more.first().let { only ->
+                val short = when (only.label) { "Send a reaction" -> "React"; "Switch to voice" -> "Voice"; "Video filter" -> "Filter"; else -> only.label }
+                add(CallControlItem(short, only.icon, onClick = only.onClick))
+            }
+            else -> add(CallControlItem("More", ChatyIconId.more, menu = more, onClick = {}))
+        }
     } else {
         if (onRequestVideo != null) add(CallControlItem("Video", ChatyIconId.callVideo, onClick = onRequestVideo))
         if (onToggleHold != null) add(CallControlItem("Hold", if (session.isLocallyHeld) ChatyIconId.playArrow else ChatyIconId.pause,
@@ -460,8 +483,8 @@ private fun MissingCall(setupError: String?, onBack: () -> Unit, onSessionGone: 
 
 /** The state line for every call surface. The timer appears only once the peers are connected. */
 fun statusLabel(session: ChatyCallSession, callDurationSeconds: Int): String = when (session.state) {
-    CallSessionState.idle, CallSessionState.initiating -> "Calling"
-    CallSessionState.ringing -> "Ringing"
+    CallSessionState.idle, CallSessionState.initiating -> CallPeerReach.waitingLabel(session)
+    CallSessionState.ringing -> if (session.isOutgoing) CallPeerReach.waitingLabel(session) else "Calling"
     CallSessionState.incoming -> if (session.isVideo) "Incoming video call" else "Incoming voice call"
     CallSessionState.connecting -> "Connecting"
     CallSessionState.connected -> formatCallDuration(callDurationSeconds)
@@ -497,7 +520,7 @@ private fun RemoteVideoSurface(session: ChatyCallSession, videoSurfaces: CallVid
             factory = { context ->
                 SurfaceViewRenderer(context).apply {
                     setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                    owner.attachRemoteRenderer(this)
+                    runCatching { owner.attachRemoteRenderer(this) }.onFailure { android.util.Log.w("CallVideoRenderer", "Video surface could not attach", it) }
                 }
             },
             update = { renderer ->
@@ -527,7 +550,7 @@ private fun LocalVideoSurface(callId: String, videoSurfaces: CallVideoSurfacePro
                     setZOrderMediaOverlay(true)
                     setMirror(mirror)
                     setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                    owner.attachLocalRenderer(this)
+                    runCatching { owner.attachLocalRenderer(this) }.onFailure { android.util.Log.w("CallVideoRenderer", "Video surface could not attach", it) }
                 }
             },
             update = { renderer -> renderer.setMirror(mirror) },
@@ -566,4 +589,33 @@ internal fun callAudioRouteLabelResource(route: AudioRouteType): Int = when (rou
     AudioRouteType.speaker -> com.example.chat.R.string.call_audio_speaker
     AudioRouteType.bluetooth -> com.example.chat.R.string.call_audio_bluetooth
     AudioRouteType.wiredHeadset -> com.example.chat.R.string.call_audio_wired
+}
+
+/** Headsets and Bluetooth devices that can take the call's sound right now, kept current as they come and go. */
+@Composable
+private fun rememberCallOutputs(): List<Pair<AudioRouteType, String>> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audio = androidx.compose.runtime.remember(context) { context.getSystemService(android.media.AudioManager::class.java) }
+    fun read(): List<Pair<AudioRouteType, String>> = runCatching {
+        audio?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty().mapNotNull { device ->
+            val name = device.productName?.toString()?.takeIf { it.isNotBlank() && it != android.os.Build.MODEL }
+            when (device.type) {
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                android.media.AudioDeviceInfo.TYPE_BLE_HEADSET -> AudioRouteType.bluetooth to (name ?: "Bluetooth")
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET -> AudioRouteType.wiredHeadset to (name ?: "Headphones")
+                else -> null
+            }
+        }.distinctBy { it.first }
+    }.getOrDefault(emptyList())
+    var outputs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(read()) }
+    androidx.compose.runtime.DisposableEffect(audio) {
+        val callback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) { outputs = read() }
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) { outputs = read() }
+        }
+        runCatching { audio?.registerAudioDeviceCallback(callback, android.os.Handler(android.os.Looper.getMainLooper())) }
+        onDispose { runCatching { audio?.unregisterAudioDeviceCallback(callback) } }
+    }
+    return outputs
 }

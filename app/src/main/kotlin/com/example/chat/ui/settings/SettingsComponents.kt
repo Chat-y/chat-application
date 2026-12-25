@@ -240,7 +240,7 @@ fun SettingsSliderTile(
             Text(title, color = colors.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(format(value), color = colors.foregroundSecondary, fontSize = 13.sp)
         }
-        androidx.compose.material3.Slider(
+        com.example.chat.ui.kit.ChatyFluidSlider(
             value = value.toFloat(),
             onValueChange = { v ->
                 val step = (max - min) / divisions

@@ -406,7 +406,7 @@ private fun NavigationSnippet(tmpl: ChatyTemplateDefinition) {
                     }
                 }
             }
-            if (tmpl.navigation.hasCenterAction) {
+            if (false && tmpl.navigation.hasCenterAction) { // The dock has no centre button now.
                 Spacer(Modifier.height(10.dp))
                 Row(
                     Modifier.fillMaxWidth(),

@@ -325,7 +325,9 @@ private fun ScopedConversationBubbleAndTicksScreen(
     )
     // Lifecycle-aware collection is separately blocked by the excluded dependency/controller work.
     val state by model.uiState.collectAsState()
-    val bubbleRollout = rememberConversationStyleRollout(preferences,CONVERSATION_BUBBLE_ROLLOUT,generation)
+    // Owner, 2026-12-25: the new style gallery is always on and its switch is gone. Saved style values of either
+    // kind still read correctly. Previous: rememberConversationStyleRollout(preferences, CONVERSATION_BUBBLE_ROLLOUT, generation)
+    val bubbleRollout = true
     val p = state.preferences
     val messageGap = rememberConversationMessageGap(preferences,generation)
     val previewState = state.preview
@@ -545,9 +547,7 @@ private fun ScopedConversationBubbleAndTicksScreen(
             Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(horizontal = ConversationPreviewLayout.outerPaddingDp.dp, vertical = 8.dp /* previous horizontal: 14.dp */),
         ) {
         */
-            com.example.chat.ui.kit.GbSettingRow(title = strings.getString(com.example.chat.R.string.conv_proposal_style_rollout),
-                subtitle = strings.getString(com.example.chat.R.string.conv_proposal_style_rollout_scope),switchValue = bubbleRollout,
-                onSwitchChanged = { if (scopeIsCurrent()) preferences.updateGbFeature(CONVERSATION_BUBBLE_ROLLOUT,it) })
+            // Previous: a "New style gallery and saved IDs" switch here.
             ConversationSettingsSection(title = strings.getString(com.example.chat.R.string.conv_ui_styles_look_and_feel_9ebc23)) {
                 ConversationStyleGallery(
                     title = strings.getString(com.example.chat.R.string.conv_ui_ticks_style_ea6c4e),
@@ -559,6 +559,7 @@ private fun ScopedConversationBubbleAndTicksScreen(
                     // Legacy label: labelOf = { id -> id.displayName },
                     labelOf = { if (bubbleRollout) it.label else it.id.displayName },
                     onSelected = { setTickStyle(it.id) },
+                    livePreviewOf = { option -> BubblePreview(previewState.copy(tickStyle = option.id), groupedCorners = groupedPreview, messageGapDp = messageGap) },
                 ) { option -> ConversationTickPreview(option.id, rightTimeCol) }
                 ConversationStyleGallery(
                     title = strings.getString(com.example.chat.R.string.conv_ui_bubbles_style_8eac85),
@@ -570,6 +571,7 @@ private fun ScopedConversationBubbleAndTicksScreen(
                     // Legacy label: labelOf = { id -> id.displayName },
                     labelOf = { if (!bubbleRollout) it.id.displayName else if (it.recommended) strings.getString(com.example.chat.R.string.conv_proposal_classic_recommended) else it.label },
                     onSelected = { setBubbleStyle(it.id) },
+                    livePreviewOf = { option -> BubblePreview(previewState.copy(bubbleStyle = option.id), groupedCorners = groupedPreview, messageGapDp = messageGap) },
                 ) { option ->
                     Box(Modifier.width(64.dp)) {
                         ChatyBubbleContainer(

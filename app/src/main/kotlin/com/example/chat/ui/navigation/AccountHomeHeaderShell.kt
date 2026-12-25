@@ -139,7 +139,8 @@ internal fun AccountHomeHeaderShell(
                     ShellHomeHeader(controller, activeId, HeaderRegion.Actions)
                 } else {
                     val title = NavigationCatalog.labelFor(activeId)
-                    OldUiDestinationTitleHeader(colors, title) {
+                    if (activeId in RootSearchDestinations) RootDestinationHeader(colors, title, activeId, actions = rootActions)
+                    else OldUiDestinationTitleHeader(colors, title) {
                         rootActions(activeId)
                     }
                 }

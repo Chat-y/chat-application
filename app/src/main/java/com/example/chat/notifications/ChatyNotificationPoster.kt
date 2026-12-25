@@ -23,6 +23,7 @@ object ChatyNotificationPoster {
     private const val MISSED_ID = 7422
 
     fun ensureChannels(context: Context) {
+        refreshAppIconMark(context)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
@@ -56,7 +57,64 @@ object ChatyNotificationPoster {
 
     fun smallIcon(style: ChatyNotificationStyle, call: Boolean = false): Int =
         if (call) R.drawable.ic_notif_call
-        else if (style.iconVariant == ChatyNotificationStyle.ICON_BELL) R.drawable.ic_notif_bell else R.drawable.ic_notif_chat
+        else if (style.iconVariant == ChatyNotificationStyle.ICON_BELL) R.drawable.ic_notif_bell else appIconMark
+
+    /** The status bar mark that matches the app icon chosen in Settings, read again before each notification. */
+    @Volatile private var appIconMark: Int = R.drawable.ic_notif_chat
+
+    fun refreshAppIconMark(context: Context) {
+        appIconMark = runCatching {
+            val pm = context.packageManager
+            val pkg = context.packageName
+            val enabled = com.example.chat.ui.settings.appicon.LauncherIconAliasPlan.managedComponents(pkg).filter {
+                pm.getComponentEnabledSetting(android.content.ComponentName(pkg, it)) ==
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            }.toSet()
+            // The notification icon is chosen on its own in Settings; "app" follows the app icon.
+            when (context.getSharedPreferences("chaty_notification_style", Context.MODE_PRIVATE).getString(NOTIFICATION_MARK_KEY, "app")) {
+                "bubble" -> R.drawable.ic_notif_app_bubble
+                "outline" -> R.drawable.ic_notif_app_bubble_outline
+                "fold" -> R.drawable.ic_notif_app_fold
+                "bell" -> R.drawable.ic_notif_bell
+                "chat" -> R.drawable.ic_notif_chat
+                "root" -> R.drawable.ic_notif_root
+                "santa" -> R.drawable.ic_notif_santa
+                "kite" -> R.drawable.ic_notif_kite
+                "crescent" -> R.drawable.ic_notif_crescent
+                "diya" -> R.drawable.ic_notif_diya
+                else -> appIconMarkFor(com.example.chat.ui.settings.appicon.LauncherIconAliasPlan.currentAlias(pkg, enabled))
+            }
+        }.getOrDefault(R.drawable.ic_notif_chat)
+    }
+
+    const val NOTIFICATION_MARK_KEY = "notification_mark"
+
+    /** The notification icons offered in Settings: id, name and drawable ("app" follows the app icon). */
+    val NOTIFICATION_MARKS: List<Triple<String, String, Int>> = listOf(
+        Triple("app", "Match app icon", R.drawable.ic_notif_root),
+        // Chaty's root icon and its festival versions (owner, 2026-12-25).
+        Triple("root", "Chaty", R.drawable.ic_notif_root),
+        Triple("santa", "Christmas", R.drawable.ic_notif_santa),
+        Triple("kite", "Sankranti", R.drawable.ic_notif_kite),
+        Triple("crescent", "Eid", R.drawable.ic_notif_crescent),
+        Triple("diya", "Diwali", R.drawable.ic_notif_diya),
+        Triple("bubble", "Bubble", R.drawable.ic_notif_app_bubble),
+        Triple("outline", "Outline", R.drawable.ic_notif_app_bubble_outline),
+        Triple("fold", "Fold", R.drawable.ic_notif_app_fold),
+        Triple("chat", "Classic", R.drawable.ic_notif_chat),
+        Triple("bell", "Bell", R.drawable.ic_notif_bell),
+    )
+
+    fun appIconMarkFor(alias: String): Int = when (alias) {
+        "warm", "obsidian", "glass", "signal" -> R.drawable.ic_notif_app_bubble
+        "outline" -> R.drawable.ic_notif_app_bubble_outline
+        "fold" -> R.drawable.ic_notif_app_fold
+        "santa" -> R.drawable.ic_notif_santa
+        "dots" -> R.drawable.ic_notif_kite
+        "ring" -> R.drawable.ic_notif_crescent
+        "diya" -> R.drawable.ic_notif_diya
+        else -> R.drawable.ic_notif_root
+    }
 
     private fun broadcast(context: Context, action: String, nonce: String, mutable: Boolean = false): PendingIntent {
         val i = Intent(action).setClass(context, ChatyNotificationActionReceiver::class.java)
@@ -173,10 +231,21 @@ object ChatyNotificationPoster {
             }?.let { intent -> PendingIntent.getActivity(context, nonce.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
         }
-        if (accept != null) b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notif_call, "Accept", accept)
+        // Android's incoming call layout (as other calling apps use): a green Answer and a red Decline button, the
+        // caller's name, and a heads-up banner that stays until answered. Falls back to plain actions otherwise.
+        val declineIntent = declineNonce?.let { broadcast(context, ChatyNotificationPolicy.ACTION_DECLINE, it) }
+        val answerIntent = accept ?: open
+        if (declineIntent != null && answerIntent != null) {
+            b.clearActions()
+            val person = androidx.core.app.Person.Builder().setName(callerName).setImportant(true).build()
+            b.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, declineIntent, answerIntent).setIsVideo(isVideo))
+        } else if (accept != null) b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notif_call, "Accept", accept)
             .setShowsUserInterface(true).setAuthenticationRequired(true).build())
         else if (open != null) b.addAction(R.drawable.ic_notif_call, "Open to answer", open)
-        try { NotificationManagerCompat.from(context).notify(tag, ChatyNotificationPolicy.INCOMING_CALL_ID, b.build()) } catch (_: SecurityException) {}
+        val built = b.build()
+        // The ringtone keeps playing until the call is answered, declined or times out, not just once.
+        if (!quiet) built.flags = built.flags or android.app.Notification.FLAG_INSISTENT
+        try { NotificationManagerCompat.from(context).notify(tag, ChatyNotificationPolicy.INCOMING_CALL_ID, built) } catch (_: SecurityException) {}
     }
 
     /** Generic copy never exposes a caller identity on locked/shared devices. */
@@ -231,17 +300,26 @@ object ChatyNotificationPoster {
             broadcast(context, action, nonce))
 
     /** Mute/Unmute and Hang up on the quiet ongoing-call notification. Speaker/Earpiece toggles the route. */
-    fun addOngoingCallActions(context: Context, builder: NotificationCompat.Builder, bridge: ChatyNotificationBridge?) {
+    /** Hang up, Mute and Speaker for the running call, shared with the island so its buttons act on the call. */
+    @Volatile var islandCallIntents: Triple<PendingIntent, PendingIntent, PendingIntent?>? = null
+
+    fun addOngoingCallActions(context: Context, builder: NotificationCompat.Builder, bridge: ChatyNotificationBridge?, callerName: String? = null) {
         val mute = bridge?.registerCallAction(ChatyNotificationPolicy.ACTION_MUTE) ?: return
         val hang = bridge.registerCallAction(ChatyNotificationPolicy.ACTION_HANGUP) ?: return
-        builder.addAction(
-            if (mute.second.muted) R.drawable.ic_notif_mic_off else R.drawable.ic_notif_mic,
-            if (mute.second.muted) "Unmute" else "Mute",
-            broadcast(context, ChatyNotificationPolicy.ACTION_MUTE, mute.first),
-        )
-        val spk = bridge.registerCallAction(ChatyNotificationPolicy.ACTION_SPEAKER) ?: return
-        builder.addAction(R.drawable.ic_notif_speaker, if (spk.second.onSpeaker) "Earpiece" else "Speaker", broadcast(context, ChatyNotificationPolicy.ACTION_SPEAKER, spk.first))
-        builder.addAction(R.drawable.ic_notif_hangup, "Hang up", broadcast(context, ChatyNotificationPolicy.ACTION_HANGUP, hang.first))
+        val spk = bridge.registerCallAction(ChatyNotificationPolicy.ACTION_SPEAKER)
+        val hangIntent = broadcast(context, ChatyNotificationPolicy.ACTION_HANGUP, hang.first)
+        val muteIntent = broadcast(context, ChatyNotificationPolicy.ACTION_MUTE, mute.first)
+        islandCallIntents = Triple(hangIntent, muteIntent, spk?.let { broadcast(context, ChatyNotificationPolicy.ACTION_SPEAKER, it.first) })
+        // Android's own call layout: a large red Hang up button, with Speaker and Mute beside it, spread across the
+        // whole width, the caller's name, and the call shown with other calls rather than as a plain notification.
+        val person = androidx.core.app.Person.Builder().setName(callerName?.takeIf { it.isNotBlank() } ?: "Chaty call").setImportant(true).build()
+        builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangIntent))
+        if (spk != null) builder.addAction(NotificationCompat.Action.Builder(
+            androidx.core.graphics.drawable.IconCompat.createWithResource(context, R.drawable.ic_notif_speaker),
+            if (spk.second.onSpeaker) "Earpiece" else "Speaker", broadcast(context, ChatyNotificationPolicy.ACTION_SPEAKER, spk.first)).build())
+        builder.addAction(NotificationCompat.Action.Builder(
+            androidx.core.graphics.drawable.IconCompat.createWithResource(context, if (mute.second.muted) R.drawable.ic_notif_mic_off else R.drawable.ic_notif_mic),
+            if (mute.second.muted) "Unmute" else "Mute", broadcast(context, ChatyNotificationPolicy.ACTION_MUTE, mute.first)).build())
         builder.setCategory(NotificationCompat.CATEGORY_CALL)
     }
 }

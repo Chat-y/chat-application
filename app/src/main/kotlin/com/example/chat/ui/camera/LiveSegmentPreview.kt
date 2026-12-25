@@ -39,7 +39,7 @@ class LiveSegmentPreview(private val bridge: SegmentationBridge) {
     ): Bitmap? {
         val thumb = try {
             CameraFrameSampler.toRgbThumbnail(frame, rotationDegrees)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return null
         }
         val w = thumb.width

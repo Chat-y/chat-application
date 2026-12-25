@@ -16,7 +16,7 @@ class CallBundlePresentationPolicyTest {
     }
     @Test fun unknownOrMissingBundleFallsBackWithoutLegacyTemplateInput() {
         for (raw in listOf(null, "", "corrupt", "sheet")) {
-            assertEquals(CallBundleId.APPLE_IOS, resolveCallBundlePresentation(raw, CallSessionState.connecting).bundleId)
+            assertEquals(CallBundleId.LIQUID_GLASS, resolveCallBundlePresentation(raw, CallSessionState.connecting).bundleId)
         }
     }
     @Test fun renamedOptionsPreserveStableIdsAndDistinctPresentation() {
@@ -26,8 +26,10 @@ class CallBundlePresentationPolicyTest {
         assertEquals(CallBundleId.APPLE_IOS, fresh.bundleId)
         assertNotEquals(old.template, fresh.template)
         assertEquals("Immersive", old.bundleId.displayName)
-        assertEquals("Chaty default", fresh.bundleId.displayName)
-        assertEquals("Default", fresh.bundleId.badge)
+        // The owner made Liquid Glass the Chaty default on Dec 24; apple_ios keeps its ID as the iOS design.
+        assertEquals("iOS", fresh.bundleId.displayName)
+        assertEquals("Chaty default", CallBundleId.LIQUID_GLASS.displayName)
+        assertEquals("Default", CallBundleId.LIQUID_GLASS.badge)
     }
     @Test fun outgoingStatesNeverOfferAnswerOrPrematureTimer() {
         for (state in listOf(CallSessionState.initiating, CallSessionState.ringing, CallSessionState.connecting, CallSessionState.reconnecting)) {

@@ -233,7 +233,7 @@ private fun ConversationMini(t: ThemeConfig, layout: PreviewLayout?) {
         Row(Modifier.fillMaxWidth().height(22.dp).background(tc(t.surfaceColor)).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(11.dp).background(tc(t.cardColor), CircleShape))
             Spacer(Modifier.width(4.dp))
-            Text("Maya", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = tc(t.primaryTextColor), fontSize = fixedSp(8.5f), fontWeight = FontWeight.Bold)
+            Text(com.example.chat.ui.kit.chatyPreviewName(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = tc(t.primaryTextColor), fontSize = fixedSp(8.5f), fontWeight = FontWeight.Bold)
             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.moreOptions, semanticLabel = null, modifier = Modifier.size(10.dp), color = tc(t.secondaryTextColor))
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 5.dp, vertical = 6.dp), verticalArrangement = Arrangement.Bottom) {

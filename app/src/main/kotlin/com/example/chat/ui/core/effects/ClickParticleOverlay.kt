@@ -84,11 +84,11 @@ fun ClickParticleOverlay(
                     // Dart TextPainter ignores the text scaler: size is logical px, so cancel Compose's fontScale.
                     val sp = (ClickParticleSim.fontSizeDp(p) / density.fontScale).sp
                     val travel = p.age * 1.5f * density.density
-                    drawText(
-                        measurer, p.symbol,
-                        topLeft = Offset(p.x + p.vx * travel, p.y + p.vy * travel),
-                        style = TextStyle(fontSize = sp, color = Color.White.copy(alpha = p.opacity)),
-                    )
+                    val at = Offset(p.x + p.vx * travel, p.y + p.vy * travel)
+                    // Off the screen there is nothing to draw, and measuring against the space left there crashed.
+                    if (at.x >= size.width || at.y >= size.height) continue
+                    val layout = measurer.measure(p.symbol, style = TextStyle(fontSize = sp, color = Color.White.copy(alpha = p.opacity.coerceIn(0f, 1f))))
+                    drawText(layout, topLeft = at)
                 }
             }
         }

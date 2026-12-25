@@ -96,9 +96,13 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
 
     private fun capture(): Boolean = isEnabled(this) && IslandSettings.enabled.value && !isScreenPrivate(this)
 
+    /** When the island went quiet for the lock screen, so messages that came meanwhile can be shown on unlock. */
+    private var privateSince = 0L
+
     private fun refreshPrivacy() {
         val suppressed = !capture()
         IslandController.setPrivacySuppressed(suppressed)
+        if (suppressed && privateSince == 0L) privateSince = System.currentTimeMillis()
         if (suppressed) {
             dismissPolicy.clear()
             fingerprints.clear()
@@ -189,6 +193,16 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         updatePlayer()
     }
 
+    /** Some players (video apps, browsers) fill only the display title, so fall back to it. */
+    private fun trackTitle(player: MediaController): String? = player.metadata?.let {
+        it.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { t -> t.isNotBlank() }
+            ?: it.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.takeIf { t -> t.isNotBlank() }
+    }
+
+    /** A player's own notification carries its session. Its arrival or removal is a sure sign the list changed. */
+    private fun mediaNotification(sbn: StatusBarNotification): Boolean =
+        sbn.notification?.extras?.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) == true
+
     private fun playing(player: MediaController): Boolean = player.playbackState?.state in
         setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)
 
@@ -200,15 +214,18 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
             return
         }
         val allowed = players.filter { it.packageName != packageName && it.packageName !in IslandSettings.blockedApps.value }
-        val player = allowed.firstOrNull { playing(it) } ?: allowed.firstOrNull()
+        // Prefer a player that is playing and says what it plays. A paused player with a title comes next, so a
+        // playing session that has not sent its title yet never hides one that has.
+        val player = allowed.firstOrNull { playing(it) && !trackTitle(it).isNullOrBlank() }
+            ?: allowed.firstOrNull { playing(it) } ?: allowed.firstOrNull { !trackTitle(it).isNullOrBlank() } ?: allowed.firstOrNull()
         IslandController.media = player
         if (!capture() || !IslandSettings.isOn(Trigger.Media)) { IslandController.setMedia(null); return }
         val metadata = player?.metadata
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val title = player?.let { trackTitle(it) }
         if (player == null || metadata == null || title.isNullOrBlank()) { IslandController.setMedia(null); artwork(null); return }
         val (artwork, accent) = artwork(metadata.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART))
         val playback = player.playbackState
-        IslandController.setMedia(IslandMode.Media(title, metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(),
+        IslandController.setMedia(IslandMode.Media(title, (metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() } ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)).orEmpty(),
             playing(player), artwork, accent,
             metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
             (playback?.position ?: 0).coerceAtLeast(0), playback?.lastPositionUpdateTime ?: 0,
@@ -237,10 +254,19 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         current.filter { it.packageName !in IslandSettings.blockedApps.value }.forEach {
             clockNotification(it) || liveNotification(it) || progressNotification(it)
         }
+        // Messages that arrived while the phone was locked are still in the shade: show the newest few now.
+        val since = privateSince
+        if (since > 0L) {
+            privateSince = 0L
+            current.filter { it.postTime >= since && !it.isOngoing && it.packageName !in IslandSettings.blockedApps.value && !callNotification(it) }
+                .sortedBy { it.postTime }.takeLast(5).forEach { presentAlert(it) }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName || !capture()) return
+        // A player's notification is not a message: read its session again so its controls are never missed.
+        if (mediaNotification(sbn)) { refreshPlayers(); return }
         if (callNotification(sbn)) { presentCall(sbn); return }
         if (sbn.packageName in IslandSettings.blockedApps.value) return
         if (clockNotification(sbn) || liveNotification(sbn) || progressNotification(sbn)) return
@@ -251,6 +277,7 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         // Our narrow shade-dismiss must not instantly erase the card/actions
         // that were just drawn. Normal lifetime/privacy/disable cleanup remains.
         if (dismissPolicy.consumeOwnRemoval(sbn.key)) return
+        if (mediaNotification(sbn)) refreshPlayers()
         if (callKeys.remove(sbn.key)) IslandController.clearCall(sbn.key)
         IslandController.clearLive(sbn.key)
         IslandController.clearDownload(sbn.key)
@@ -348,7 +375,12 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         callKeys.add(item.key)
         val value = item.notification
         fun action(matching: Set<String>) = value.actions.orEmpty().firstOrNull { words(it.title).intersect(matching).isNotEmpty() }?.actionIntent
-        val accept = action(setOf("answer", "accept", "pick"))
+        // Android's own call notifications label the answer button "Video" for a video call (owner, 2026-12-25: the
+        // island showed only Decline for one). Previous: setOf("answer", "accept", "pick").
+        val acceptAction = value.actions.orEmpty().firstOrNull { words(it.title).intersect(setOf("answer", "accept", "pick", "video", "voice", "audio")).isNotEmpty() &&
+            words(it.title).intersect(setOf("decline", "reject", "end", "hang")).isEmpty() }
+        val accept = acceptAction?.actionIntent
+        val videoCall = acceptAction?.let { "video" in words(it.title) } == true || value.extras.getBoolean("android.isVideo", false)
         // Never guess an action by its position. A mislabeled action must not be fired as decline.
         val reject = action(setOf("decline", "reject", "hang", "hangup", "end", "cut", "disconnect", "dismiss"))
         val type = value.extras.getInt("android.callType", 0)
@@ -365,7 +397,7 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
         } else null
         IslandController.setCall(value.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().ifBlank { "Call" },
             incoming, accept, reject, key = item.key, connectedSince = elapsedStart,
-            mute = action(setOf("mute", "unmute")), speaker = action(setOf("speaker", "speakerphone")))
+            mute = action(setOf("mute", "unmute")), speaker = action(setOf("speaker", "speakerphone")), video = videoCall)
     }
 
     private fun clockNotification(item: StatusBarNotification): Boolean {

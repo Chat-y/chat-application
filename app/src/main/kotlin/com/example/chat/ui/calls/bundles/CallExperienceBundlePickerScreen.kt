@@ -83,11 +83,19 @@ import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** The person in every preview. No contact, camera, sound or call is involved. */
-private val PreviewSession = ChatyCallSession(
-    callId = "preview", remoteUserId = "preview", remoteDisplayName = "Sophia Martinez", remoteAvatarInitials = "SM",
-    isVideo = false, isOutgoing = false, state = CallSessionState.incoming, startedAt = java.time.Instant.EPOCH, isDemo = true,
-)
+/** The person in every preview is the signed-in user, so the screen reads as their own. No contact, camera, sound or
+ * call is involved. Falls back to a neutral label when no name is known. */
+private val PreviewSession: ChatyCallSession get() {
+    val me = runCatching { com.example.chat.ServiceLocator.apiBackend.currentUser }.getOrNull()
+    val name = me?.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "You"
+    val initials = me?.avatarInitials?.takeIf { it.isNotBlank() }
+        ?: name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+    return ChatyCallSession(
+        callId = "preview", remoteUserId = "preview", remoteDisplayName = name, remoteAvatarInitials = initials,
+        remoteAvatarColorHex = me?.avatarColorHex,
+        isVideo = false, isOutgoing = false, state = CallSessionState.incoming, startedAt = java.time.Instant.EPOCH, isDemo = true,
+    )
+}
 private const val PREVIEW_SECONDS = 142
 
 /** Designs with a message layout under the same name can be used for chats as well. */
@@ -155,7 +163,7 @@ fun CallExperienceBundlePickerScreen(
                 }
             }
         }
-        SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
+        com.example.chat.ui.kit.ChatyNoticeHost(messages)
     }
 }
 
@@ -173,7 +181,7 @@ private fun DesignCard(bundle: CallBundleId, inUse: Boolean, applying: Boolean, 
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(Modifier.widthIn(max = 380.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CallMiniature(Modifier.weight(1f)) {
-                    BundleIncomingCallView(bundle, PreviewSession, onAccept = {}, onDecline = {}, locked = bundle == CallBundleId.APPLE_IOS)
+                    BundleIncomingCallView(bundle, PreviewSession, onAccept = {}, onDecline = {}, locked = bundle == CallBundleId.LIQUID_GLASS)
                 }
                 CallMiniature(Modifier.weight(1f)) { PreviewCall(bundle, PreviewSession.copy(state = CallSessionState.connected)) }
             }
@@ -260,7 +268,7 @@ fun CallBundleLivePreviewScreen(
     var dark by remember(bundleId) { mutableStateOf(config.isDark) }
     var session by remember(bundleId) { mutableStateOf(PreviewSession.copy(audioRoute = AudioRouteType.earpiece)) }
     var menu by remember { mutableStateOf(false) }
-    val slides = bundleId == CallBundleId.APPLE_IOS || bundleId == CallBundleId.CHATY_DEFAULT || bundleId == CallBundleId.LIQUID_GLASS
+    val slides = bundleId == CallBundleId.LIQUID_GLASS
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         ChatyAppBar(bundleId.displayName, onBack = onClose, actions = {
@@ -333,7 +341,7 @@ private fun PreviewGroup(bundle: CallBundleId, onLeave: () -> Unit) {
     var speaker by remember { mutableStateOf(true) }
     val people = remember {
         listOf(
-            GroupMeetingParticipant("1", "Sophia Martinez", "SM", isSpeaking = true), GroupMeetingParticipant("2", "Alex Wright", "AW"),
+            GroupMeetingParticipant("1", PreviewSession.remoteDisplayName, PreviewSession.remoteAvatarInitials ?: "Y", isSpeaking = true), GroupMeetingParticipant("2", "Alex Wright", "AW"),
             GroupMeetingParticipant("3", "Emily Chen", "EC", isMuted = true), GroupMeetingParticipant("4", "David Kim", "DK"),
         )
     }

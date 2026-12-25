@@ -120,4 +120,14 @@
     <string name="isl_music_controls">Music buttons</string>
     <string name="isl_music_controls_body">Play, skip and position on the open card</string>
     <string name="isl_files">%1$d files</string>
+    <string name="isl_colour">Island colour</string>
+    <string name="isl_colour_body">Black runs into the camera hole. Other tones show it.</string>
+    <string name="isl_colour_black">Black</string>
+    <string name="isl_colour_graphite">Graphite</string>
+    <string name="isl_colour_midnight">Midnight</string>
+    <string name="isl_colour_plum">Plum</string>
+    <string name="isl_opacity">Opacity</string>
+    <string name="isl_opacity_body">Below 100%, what is behind the island shows through.</string>
+    <string name="isl_save_battery">Save battery</string>
+    <string name="isl_save_battery_body">While your phone\'s battery saver is on, the island drops its outline and holds the sound bars still.</string>
 </resources>

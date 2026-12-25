@@ -136,7 +136,8 @@ fun ChatyTheme(config: ThemeConfig, content: @Composable () -> Unit) {
         // Shapes.extraLarge.
         MaterialTheme(
             colorScheme = scheme,
-            typography = com.example.chat.ui.core.theme.ChatyTypography.base(config.fontScale, chatyFormIdFor(config.id)),
+            // A theme no longer swaps the typeface (owner, 2026-12-25). Previous: chatyFormIdFor(config.id)
+            typography = com.example.chat.ui.core.theme.ChatyTypography.base(config.fontScale, ChatyFormId.Speech),
             shapes = Shapes(extraLarge = RoundedCornerShape(10.dp)),
             content = content,
         )

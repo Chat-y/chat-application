@@ -56,8 +56,9 @@ object HomePresetNormalizer {
 
     /** True only for an explicit One UI / Cards pick; the Default presentation
      *  and stock WhatsApp UI never get the raised-centre scrolling dock. */
-    fun oneUiRaisedCenterDockEnabled(homeStyle: String?): Boolean =
-        homeStyle != null && com.example.chat.core.preferences.HomePresentationPolicy.isOneUi(homeStyle)
+    // Previous: homeStyle != null && HomePresentationPolicy.isOneUi(homeStyle). One UI now shows Chaty default (owner, 2026-12-25).
+    @Suppress("UNUSED_PARAMETER")
+    fun oneUiRaisedCenterDockEnabled(homeStyle: String?): Boolean = false
 
     /** Dock-variant name the bottom shell renders for an explicit One UI pick. */
     const val RAISED_CENTER_SCROLL_DOCK = "OneUiRaisedCenterScroll"

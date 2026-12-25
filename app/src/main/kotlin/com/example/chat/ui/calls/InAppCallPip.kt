@@ -121,7 +121,7 @@ fun InAppCallPip(
             androidx.compose.ui.viewinterop.AndroidView(
                 factory = { context ->
                     org.webrtc.SurfaceViewRenderer(context).apply {
-                        videoSurfaces.attachRemoteRenderer(this)
+                        runCatching { videoSurfaces.attachRemoteRenderer(this) }.onFailure { android.util.Log.w("CallVideoRenderer", "Video surface could not attach", it) }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -222,7 +222,7 @@ private fun Spacer4() {
 internal fun compactCallStatus(state: com.example.chat.data.services.CallSessionState, seconds: Int): String = when (state) {
     com.example.chat.data.services.CallSessionState.connected -> formatCallDuration(seconds)
     com.example.chat.data.services.CallSessionState.initiating -> "Preparing call"
-    com.example.chat.data.services.CallSessionState.ringing -> "Ringing"
+    com.example.chat.data.services.CallSessionState.ringing -> "Calling"
     com.example.chat.data.services.CallSessionState.incoming -> "Incoming call"
     com.example.chat.data.services.CallSessionState.connecting -> "Connecting"
     com.example.chat.data.services.CallSessionState.reconnecting -> "Reconnecting"

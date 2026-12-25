@@ -136,6 +136,12 @@ private fun NotificationSettingsPage(preferences: ChatyPreferencesController, on
                     onChanged = { preferences.updateGbFeature("notify_recording_started", it, "Recording Alert") },
                 )
                 ChatySwitchTile(
+                    // Owner asked for this to work (2026-12-25), so an unset value reads as on.
+                    title = "Read alert", value = preferences.gbBool("notify_message_read", true), enabled = popUps, icon = ChatyGlyphVectors.of(ChatyIconId.checkDouble),
+                    subtitle = "When someone reads a message you sent them, while Chaty is in the background",
+                    onChanged = { preferences.updateGbFeature("notify_message_read", it, "Read Alert") },
+                )
+                ChatySwitchTile(
                     title = "Deleted message alert", value = notif.notifyMessageDeleted && preferences.privacy.messageRevokeAlert, icon = ChatyGlyphVectors.of(ChatyIconId.deleteSweep),
                     subtitle = "When someone deletes a message they sent you",
                     onChanged = { on ->
@@ -148,6 +154,6 @@ private fun NotificationSettingsPage(preferences: ChatyPreferencesController, on
             ChatBubblesSection()
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 }

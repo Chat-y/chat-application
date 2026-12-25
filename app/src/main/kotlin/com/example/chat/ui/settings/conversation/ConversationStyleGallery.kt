@@ -1,5 +1,12 @@
 package com.example.chat.ui.settings.conversation
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +50,8 @@ internal fun <T> ConversationStyleGallery(
     enhanced: Boolean = true,
     quickPickKeys: List<String> = emptyList(),
     quickPickTitle: String? = null,
+    /** A large live preview of the choice being looked at, pinned at the top of the picker (owner, 2026-12-25). */
+    livePreviewOf: (@Composable (T) -> Unit)? = null,
     previewOf: @Composable (T) -> Unit,
 ) {
     val strings = androidx.compose.ui.platform.LocalContext.current.resources
@@ -87,6 +96,10 @@ internal fun <T> ConversationStyleGallery(
         applyEnabled = draftKey != keyOf(selected) && values.any { keyOf(it) == draftKey },
         onApply = { values.firstOrNull { keyOf(it) == draftKey }?.let(onSelected);choicesOpen = false },
     ) {
+        values.firstOrNull { keyOf(it) == draftKey }?.let { draft -> livePreviewOf?.let { live ->
+            Box(Modifier.fillMaxWidth().heightIn(max = 300.dp).padding(horizontal = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())) { live(draft) }
+        } }
         androidx.compose.foundation.lazy.LazyColumn {
             items(values,key = keyOf) { option -> ChatyPreviewRadioRow(label = labelOf(option),selected = keyOf(option) == draftKey,onSelect = { draftKey = keyOf(option) }) }
         }
@@ -104,6 +117,11 @@ internal fun <T> ConversationStyleGallery(
         },
     ) {
         Column {
+            // Live preview of the choice being looked at, as a small chat (owner, 2026-12-25).
+            values.firstOrNull { keyOf(it) == draftKey }?.let { draft -> livePreviewOf?.let { live ->
+                Box(Modifier.fillMaxWidth().heightIn(max = 300.dp).padding(start = 12.dp, end = 12.dp, top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())) { live(draft) }
+            } }
             // Previous stock field:
             // OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
             //                 label = { Text(strings.getString(com.example.chat.R.string.conv_helper_search_styles)) }, modifier = Modifier.fillMaxWidth().padding(16.dp))
@@ -154,17 +172,26 @@ internal fun <T> ConversationStyleGallery(
                                 .padding(vertical = 8.dp).semantics { heading() })
                     }
                     items(options, key = { "style-${keyOf(it)}" }) { option ->
-                        Column {
-                            ChatyPreviewRadioRow(label = labelOf(option), selected = keyOf(option) == draftKey,
-                                onSelect = { draftKey = keyOf(option) })
-                            // Full width matters for entry bars with several 48dp actions.
-                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                // Previous per-row live renderer: previewOf(option)
-                                // Render only the pending selection; other rows remain cheap searchable labels.
-                                if (keyOf(option) == draftKey) previewOf(option)
-                            }
+                        // A list row (owner, 2026-12-25): the style itself on the left, its name in the middle, and a
+                        // radio on the right. Each row shows its own small preview; only visible rows are drawn.
+                        val picked = keyOf(option) == draftKey
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                                .background(if (picked) colors.accent.copy(alpha = 0.10f) else colors.foreground.copy(alpha = 0.03f))
+                                .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { draftKey = keyOf(option) }
+                                .semantics { this.selected = picked }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.foundation.layout.Box(Modifier.width(84.dp).heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) { previewOf(option) }
+                            Text(labelOf(option), color = colors.foreground, fontSize = 15.sp, fontWeight = if (picked) androidx.compose.ui.text.font.FontWeight.W700 else androidx.compose.ui.text.font.FontWeight.W500,
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                            androidx.compose.material3.RadioButton(selected = picked, onClick = { draftKey = keyOf(option) },
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = colors.accent, unselectedColor = colors.foregroundSecondary))
                         }
                     }
+                    /* Previous row: ChatyPreviewRadioRow with the preview drawn under the picked row only. */
                 }
             }
         }

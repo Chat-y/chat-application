@@ -36,13 +36,49 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import kotlin.math.max
 import kotlin.math.min
 
 /** Fill strength when nothing behind the glass can be sampled, so text on it stays readable. */
 private const val UNSAMPLED_ALPHA = 0.82f
+
+/** Fill strength for Reduced transparency: nearly solid, so nothing behind competes with text. */
+private const val REDUCED_ALPHA = 0.96f
+
+/**
+ * How much work Liquid Glass does. High bends and blurs what is behind (Android 13+), Balanced only blurs
+ * (Android 12+), Performance draws a flat tint and samples nothing, Reduced transparency draws a nearly solid
+ * surface. The saved value lives under its own key; no other preference changes.
+ */
+enum class LiquidGlassQuality(val label: String, val detail: String) {
+    High("High", "Bends and blurs what is behind the glass."),
+    Balanced("Balanced", "Blurs what is behind, without bending it."),
+    Performance("Performance", "A flat tint. Uses the least battery."),
+    ReducedTransparency("Reduced transparency", "Nearly solid, for easier reading."),
+    ;
+
+    val samples: Boolean get() = this == High || this == Balanced
+
+    companion object {
+        private const val KEY = "liquid_glass_quality"
+        var current by mutableStateOf(High)
+            private set
+
+        fun load(context: android.content.Context) {
+            val saved = context.getSharedPreferences("chaty_prefs", android.content.Context.MODE_PRIVATE).getString(KEY, null)
+            current = entries.firstOrNull { it.name == saved } ?: High
+        }
+
+        fun set(context: android.content.Context, value: LiquidGlassQuality) {
+            current = value
+            context.getSharedPreferences("chaty_prefs", android.content.Context.MODE_PRIVATE).edit().putString(KEY, value.name).apply()
+        }
+    }
+}
 
 /**
  * Draws [backdrop] and lets every [liquidGlass] inside [content] see through to it.
@@ -61,17 +97,19 @@ fun LiquidGlassScene(
 ) {
     val layer = rememberGraphicsLayer()
     val scene = remember(layer) { ChatyBackdropState(layer) }
+    // Performance and Reduced transparency never sample, so the backdrop is not recorded at all.
+    val recording = sampled && LiquidGlassQuality.current.samples
     Box(modifier.onGloballyPositioned { scene.hostOrigin = it.positionInWindow() }) {
         Box(
             Modifier.matchParentSize().then(
-                if (sampled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.drawWithContent {
+                if (recording && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.drawWithContent {
                     scene.layer.record { this@drawWithContent.drawContent() }
                     drawLayer(scene.layer)
                 } else Modifier,
             ),
             content = backdrop,
         )
-        CompositionLocalProvider(LocalChatyBackdrop provides scene) { content() }
+        CompositionLocalProvider(LocalChatyBackdrop provides scene.takeIf { recording }) { content() }
     }
 }
 
@@ -95,128 +133,45 @@ fun LiquidGlassScene(
  *   not measure what is behind it.
  * - Corner bending follows the shape's top start radius, so mixed corners bend evenly but clip right.
  */
+@Deprecated("Use liquidGlassSurface with a role preset; all glass math lives in ui/kit/liquidglass.")
 @Composable
-fun Modifier.liquidGlass(shape: Shape, tint: Color, pressed: () -> Float = { 0f }): Modifier {
-    val scene = LocalChatyBackdrop.current
-    val lens = rememberGraphicsLayer()
-    val program = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LiquidGlassProgram.createOrNull() else null
-    }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    val samples = scene != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val body = if (samples) tint else tint.copy(alpha = max(tint.alpha, UNSAMPLED_ALPHA))
-    return this
-        .onGloballyPositioned { origin = it.positionInWindow() }
-        .clip(shape)
-        .drawBehind {
-            if (size.minDimension < 1f) return@drawBehind
-            val press = pressed().coerceIn(0f, 1f)
-            val outline = shape.createOutline(size, layoutDirection, this)
-            if (scene != null && program != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val soft = 5.dp.toPx()
-                val depth = min(18.dp.toPx(), size.minDimension * 0.42f)
-                val margin = 3f * soft + depth
-                lens.renderEffect = program.effect(size, outline.cornerRadius(size), margin, depth, soft, press, body)
-                drawScene(lens, scene, origin, margin)
-            } else {
-                if (scene != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val soft = 14.dp.toPx()
-                    lens.renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
-                    drawScene(lens, scene, origin, 3f * soft)
-                }
-                drawRect(body)
-                drawEdgeLight(outline, press)
-            }
-        }
-}
+fun Modifier.liquidGlass(
+    shape: Shape,
+    tint: Color,
+    @Suppress("UNUSED_PARAMETER") blur: Dp = 5.dp,
+    pressed: () -> Float = { 0f },
+): Modifier = liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Card, shape, tintOverride = tint.copy(alpha = 1f), pressed = pressed)
 
-private fun Outline.cornerRadius(size: Size): Float = when (this) {
-    is Outline.Rounded -> roundRect.topLeftCornerRadius.x
-    is Outline.Rectangle -> 0f
-    is Outline.Generic -> size.minDimension / 2f
-}.coerceIn(0f, size.minDimension / 2f)
+/** True while the Liquid Glass Home style is chosen: every surface in the app turns to glass. */
+@Composable
+fun chatyGlassOn(): Boolean = CHATY_APP_WIDE_GLASS &&
+    com.example.chat.ui.theme.LocalChatyForm.current.id == com.example.chat.ui.theme.ChatyFormId.Glass
 
-/** Replays the part of the backdrop under this element, with a [margin] of real neighbours round it. */
-private fun DrawScope.drawScene(lens: GraphicsLayer, scene: ChatyBackdropState, origin: Offset, margin: Float) {
-    val at = origin - scene.hostOrigin
-    lens.record(size = IntSize((size.width + 2 * margin).toInt(), (size.height + 2 * margin).toInt())) {
-        translate(margin - at.x, margin - at.y) { drawLayer(scene.layer) }
-    }
-    translate(-margin, -margin) { drawLayer(lens) }
-}
+/** App-wide glass (chat header, composer, bubbles, settings tiles, switches, choice tiles, app bar) shows only once
+ * the person picks the Liquid Glass Home style or theme themselves. Out of the box the app keeps Chaty's own look,
+ * and only the call screen defaults to Liquid Glass. */
+const val CHATY_APP_WIDE_GLASS = true
 
-/** Light from the upper left, a weaker return on the far edge. Pressing moves it along the rim. */
-private fun DrawScope.drawEdgeLight(outline: Outline, press: Float) {
-    val slide = size.width * 0.5f * press
-    drawOutline(
-        outline,
-        brush = Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.55f), 0.4f to Color.White.copy(alpha = 0.06f), 1f to Color.White.copy(alpha = 0.24f),
-            start = Offset(slide, 0f), end = Offset(size.width, size.height),
-        ),
-        style = Stroke(2.dp.toPx()),
-    )
-}
+/**
+ * Frosted glass for surfaces that sit in the page itself and so cannot see through to a scene, such as
+ * message bubbles, settings tiles and selectors: a see-through fill, a soft sheen from the top and a
+ * lit rim. It samples nothing, so it costs no more than a plain fill. Reduced transparency makes it
+ * nearly solid.
+ */
+@Deprecated("Use liquidGlassSurface with an Inline preset such as ListSurface or Pill.")
+@Composable
+fun Modifier.chatyFrost(shape: Shape, tint: Color, pressed: () -> Float = { 0f }): Modifier =
+    liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.ListSurface, shape, tintOverride = tint.copy(alpha = 1f), pressed = pressed)
 
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class LiquidGlassProgram private constructor(private val shader: RuntimeShader) {
-    fun effect(
-        size: Size, corner: Float, margin: Float, depth: Float, soft: Float, press: Float, tint: Color,
-    ): RenderEffect {
-        shader.setFloatUniform("paneSize", size.width, size.height)
-        shader.setFloatUniform("corner", corner)
-        shader.setFloatUniform("margin", margin)
-        shader.setFloatUniform("depth", max(depth, 1f))
-        shader.setFloatUniform("press", press)
-        shader.setColorUniform("tint", tint.toArgb())
-        val bend = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
-        val soften = android.graphics.RenderEffect.createBlurEffect(soft, soft, Shader.TileMode.CLAMP)
-        return android.graphics.RenderEffect.createChainEffect(bend, soften).asComposeRenderEffect()
-    }
-
-    companion object {
-        /** Null when a driver refuses the program; the blurred path is used instead. */
-        fun createOrNull(): LiquidGlassProgram? =
-            runCatching { LiquidGlassProgram(RuntimeShader(LENS)) }.getOrNull()
-
-        private const val LENS = """
-uniform shader content;
-uniform float2 paneSize;
-uniform float corner;
-uniform float margin;
-uniform float depth;
-uniform float press;
-layout(color) uniform half4 tint;
-
-float pane(float2 p) {
-    float2 q = abs(p) - paneSize * 0.5 + corner;
-    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - corner;
-}
-
-half4 main(float2 xy) {
-    float2 p = xy - float2(margin) - paneSize * 0.5;
-    float d = pane(p);
-    if (d > 1.0) { return half4(0.0); }
-    float2 slope = float2(
-        pane(p + float2(1.0, 0.0)) - pane(p - float2(1.0, 0.0)),
-        pane(p + float2(0.0, 1.0)) - pane(p - float2(0.0, 1.0)));
-    float2 n = slope / max(length(slope), 0.001);
-    float rim = clamp(1.0 + d / depth, 0.0, 1.0);
-    float bend = rim * rim * depth * (0.85 + 0.55 * press);
-    half3 c;
-    c.r = content.eval(xy - n * bend * 1.06).r;
-    c.g = content.eval(xy - n * bend).g;
-    c.b = content.eval(xy - n * bend * 0.94).b;
-    c = mix(c, tint.rgb, tint.a);
-    float turn = -2.2 + 1.5 * press;
-    float2 light = float2(cos(turn), sin(turn));
-    float edge = smoothstep(0.72, 1.0, rim);
-    float lit = pow(max(dot(n, light), 0.0), 2.5);
-    float back = pow(max(dot(n, -light), 0.0), 3.0);
-    c += half3(edge * (0.42 * lit + 0.16 * back) + 0.05 * press);
-    float cover = clamp(0.5 - d, 0.0, 1.0);
-    return half4(clamp(c, half3(0.0), half3(1.0)) * cover, cover);
-}
-"""
-    }
+/**
+ * The soft colour wash behind glass pages, so the glass has light to bend. Two blurred pools of the
+ * accent over the page colour; nothing moves and nothing is sampled.
+ */
+fun Modifier.chatyGlassWash(page: Color, accent: Color, dark: Boolean): Modifier = this.drawBehind {
+    drawRect(page)
+    val a = if (dark) 0.30f else 0.20f
+    drawRect(Brush.radialGradient(listOf(accent.copy(alpha = a), Color.Transparent),
+        center = Offset(size.width * 0.08f, size.height * 0.12f), radius = size.maxDimension * 0.55f))
+    drawRect(Brush.radialGradient(listOf(accent.copy(alpha = a * 0.7f), Color.Transparent),
+        center = Offset(size.width * 0.95f, size.height * 0.78f), radius = size.maxDimension * 0.6f))
 }

@@ -11,11 +11,13 @@ class CallRedesignSourceContractTest {
   val registry=source("app/src/main/kotlin/com/example/chat/ui/calls/bundles/CallExperienceBundle.kt")
   val old=registry.substringAfter("    CHATY_DEFAULT(").substringBefore("    APPLE_IOS(")
   val fresh=registry.substringAfter("    APPLE_IOS(").substringBefore("    SAMSUNG_ONE_UI(")
+  val glass=registry.substringAfter("    LIQUID_GLASS(").substringBefore(");")
   assertTrue(old.contains("id = \"chaty_default\""));assertTrue(old.contains("displayName = \"Immersive\""))
-  assertTrue(fresh.contains("id = \"apple_ios\""));assertTrue(fresh.contains("displayName = \"Chaty default\""));assertTrue(fresh.contains("badge = \"Default\""))
-  assertTrue(registry.contains("?: APPLE_IOS"))
+  assertTrue(fresh.contains("id = \"apple_ios\""));assertTrue(fresh.contains("displayName = \"iOS\""))
+  assertTrue(glass.contains("id = \"liquid_glass\""));assertTrue(glass.contains("displayName = \"Chaty default\""));assertTrue(glass.contains("badge = \"Default\""))
+  assertTrue(registry.contains("?: LIQUID_GLASS"))
   val prefs=source("app/src/main/kotlin/com/example/chat/ui/calls/CallPresentation.kt")
-  assertTrue(prefs.contains("val callExperienceBundleId: String = \"apple_ios\""))
+  assertTrue(prefs.contains("val callExperienceBundleId: String = \"liquid_glass\""))
  }
  @Test fun callSurfacesTakeColoursFromThePalette() {
   for(f in listOf("OngoingCallScreen.kt","InAppCallPip.kt","bundles/BundleIncomingCallView.kt")) {

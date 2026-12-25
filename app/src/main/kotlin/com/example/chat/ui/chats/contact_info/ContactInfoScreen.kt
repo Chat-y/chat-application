@@ -1,5 +1,7 @@
 package com.example.chat.ui.chats.contact_info
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import com.example.chat.ui.navigation.ReferenceLayoutMetrics as IdentityMetrics
 
@@ -155,6 +157,33 @@ fun ContactInfoScreen(
     // Previous fixed collapse distances: 132.dp / 276.dp.
     var measuredIdentityPx by remember(conversation.id, contact.id) { mutableStateOf(0f) }
     val collapseFraction = infoHeaderFraction(infoScroll, measuredIdentityPx)
+    // Telegram-style pull (owner, 2026-12-25): pulling down at the top stretches the photo, and a full pull opens it
+    // edge to edge. The list itself does not move while you pull.
+    val infoPull = remember(conversation.id, contact.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val pullConnection = remember(infoScroll) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                // Giving the pull back as the list scrolls up again.
+                if (available.y < 0 && infoPull.floatValue > 0f) {
+                    val used = maxOf(available.y, -infoPull.floatValue)
+                    infoPull.floatValue += used
+                    return androidx.compose.ui.geometry.Offset(0f, used)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y > 0 && infoScroll.value == 0 && source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    infoPull.floatValue += available.y * 0.5f
+                    return androidx.compose.ui.geometry.Offset(0f, available.y)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                infoPull.floatValue = 0f
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
 
     // R1-07/R5-45: one contact action at a time, independent of the parent's busy flag.
     var actionInFlight by remember(conversation.id, contact.id) { mutableStateOf(false) }
@@ -185,7 +214,7 @@ fun ContactInfoScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             containerColor = colors.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         ) { padding ->
         if (loading) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -199,9 +228,14 @@ fun ContactInfoScreen(
                 .fillMaxSize()
                 .padding(padding)
                 // Previous scrolling state retained: .verticalScroll(rememberScrollState())
+                .nestedScroll(pullConnection)
                 .verticalScroll(infoScroll)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            var coverViewerOpen by remember { mutableStateOf(false) }
+            var photoViewerOpen by remember { mutableStateOf(false) }
+            if (photoViewerOpen) com.example.chat.ui.profile.ProfileImageViewer(url = contact.avatarUrl, cover = false,
+                onTakePhoto = {}, onGallery = {}, onDismiss = { photoViewerOpen = false }, editable = false)
             Column(Modifier.fillMaxWidth().onSizeChanged { measuredIdentityPx = it.height.toFloat() }) {
             // Use the same image loader and fallback as profile/home.
             if (!contact.bannerUrl.isNullOrBlank()) {
@@ -210,15 +244,27 @@ fun ContactInfoScreen(
                     url = contact.bannerUrl,
                     selected = bannerPlaybackSelected && !showAllMedia && confirmAction == null,
                     contentDescription = "Contact banner",
-                    modifier = Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(18.dp)),
+                    // Tap opens the cover full size, view only (owner, 2026-12-25).
+                    modifier = Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(18.dp))
+                        .clickable(onClickLabel = "Open cover") { coverViewerOpen = true },
                     placeholder = { Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(18.dp)).background(colors.surface)) },
                     error = { Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(18.dp)).background(colors.surface)) },
                 )
-                Spacer(Modifier.height(12.dp))
+                // Previous: Spacer(Modifier.height(12.dp)) and the photo below the cover. The photo now sits over the
+                // cover's lower edge, as on your own profile in Settings.
             }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+            if (coverViewerOpen) com.example.chat.ui.profile.ProfileImageViewer(url = contact.bannerUrl, cover = true,
+                onTakePhoto = {}, onGallery = {}, onDismiss = { coverViewerOpen = false }, editable = false)
+            val coverOverlap = if (!contact.bannerUrl.isNullOrBlank()) with(androidx.compose.ui.platform.LocalDensity.current) { (IdentityMetrics.profileAvatarOuterDp.dp * 0.5f).roundToPx() } else 0
+            Box(Modifier.fillMaxWidth().layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, (placeable.height - coverOverlap).coerceAtLeast(0)) { placeable.place(0, -coverOverlap) }
+            }, contentAlignment = Alignment.TopEnd) {
                 InfoAvatarHero(conversation.id to contact.id, contact.avatarUrl, contact.avatarInitials,
                     Color(parseAvatarColorArgbKit(contact.avatarColorHex, com.example.chat.ui.theme.LocalThemeConfig.current.accentColor)), contactName, IdentityMetrics.profileAvatarOuterDp.dp, collapseFraction,
+                    pull = infoPull,
+                    // Owner, 2026-12-25: growing in place covered the cover oddly. A tap opens the photo full size instead.
+                    onOpen = if (contact.avatarUrl.isNullOrBlank()) null else ({ photoViewerOpen = true }),
                     badge = if (online) ({
                         Box(Modifier.padding(2.dp).size(16.dp).background(colors.background, CircleShape)
                             .padding(2.5.dp).background(colors.success, CircleShape))
@@ -247,7 +293,8 @@ fun ContactInfoScreen(
                 style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().semantics { heading() },
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).semantics { heading() },
             )
             Spacer(Modifier.height(2.dp))
             // R1-09: no bare "@" when the username is missing (was "@${contact.username}").
@@ -278,7 +325,8 @@ fun ContactInfoScreen(
             Spacer(Modifier.height(12.dp))
 
             // Quick action row: Call / Video / Search / Share.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
+            // Owner, 2026-12-25 redesign: four equal cards that always fit the screen width (labels never wrap or clip).
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 QuickAction(Icons.Outlined.Call, "Call") {
                     onStartCall(false)
                 }
@@ -293,10 +341,12 @@ fun ContactInfoScreen(
 
             if (contact.about.trim().isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Box(
-                    Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp)).padding(12.dp),
-                ) {
-                    Text(contact.about, color = colors.foreground, fontSize = 14.5.sp, lineHeight = 20.sp)
+                com.example.chat.ui.kit.ConnectedGroup {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("About", color = colors.foregroundSecondary, fontSize = 12.sp, fontWeight = FontWeight.W600)
+                        Spacer(Modifier.height(3.dp))
+                        Text(contact.about, color = colors.foreground, fontSize = 15.sp, lineHeight = 21.sp)
+                    }
                 }
             }
             if (loadError != null) {
@@ -317,9 +367,9 @@ fun ContactInfoScreen(
                 com.example.chat.ui.kit.ConnectedGroup {
                     InfoTile(
                         icon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.tune, semanticLabel = null, color = colors.primary) },
-                        title = "Individual Privacy Controls",
+                        title = "Privacy for this contact",
                         titleColor = colors.foreground,
-                        subtitle = "Read receipts, typing indicator, recording & online presence",
+                        subtitle = "Read receipts, typing, recording and online status",
                         trailing = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = colors.foregroundSecondary) },
                         onClick = onOpenPrivacy,
                     )
@@ -329,12 +379,8 @@ fun ContactInfoScreen(
 
             // Calling is authorized by server block/privacy policy at signaling time.
             // Contact acceptance is not a second, client-only call permission gate.
-            Text(
-                "Calls follow this contact's privacy settings. Blocked contacts cannot call.",
-                color = colors.foregroundSecondary, fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            )
-            Spacer(Modifier.height(12.dp))
+            // Previous: a loose line "Calls follow this contact's privacy settings. Blocked contacts cannot call." here.
+            // It now sits under the block row, where it applies.
 
             // GB "Media, links, and docs" row: label left, total count + chevron right.
             Row(
@@ -346,15 +392,14 @@ fun ContactInfoScreen(
                     .padding(horizontal = 4.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Media, links, and docs", color = colors.foregroundSecondary, fontSize = 13.sp)
+                Text("Media, links and docs", color = colors.foreground, fontSize = 15.sp, fontWeight = FontWeight.W600)
                 Spacer(Modifier.weight(1f))
-                Text("${ContactInfoLogic.loadedItemCount(media.size, documents.size, links.size)}", color = colors.foregroundSecondary, fontSize = 13.sp)
+                Text("${ContactInfoLogic.loadedItemCount(media.size, documents.size, links.size)}", color = colors.primary, fontSize = 14.sp, fontWeight = FontWeight.W600)
                 Spacer(Modifier.width(4.dp))
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = colors.foregroundSecondary, modifier = Modifier.size(18.dp))
             }
             // R1-53: the count covers loaded chat data only, not the full history.
-            Text("Counts include loaded messages only.", color = colors.foregroundSecondary, fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 4.dp))
+            // Previous: a line "Counts include loaded messages only." under the heading.
             Spacer(Modifier.height(6.dp))
             com.example.chat.ui.kit.ConnectedGroup {
                 if (media.isEmpty() && links.isEmpty() && documents.isEmpty()) {
@@ -370,21 +415,21 @@ fun ContactInfoScreen(
                 if (media.isNotEmpty()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            "${media.size} Photos & Videos",
+                            if (media.size == 1) "1 photo or video" else "${media.size} photos and videos",
                             color = colors.foreground,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                         )
                         Spacer(Modifier.height(8.dp))
                         // R1-25: lazy row so a long history is not composed eagerly (was Row + horizontalScroll over every item).
-                        LazyRow(Modifier.height(80.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                        LazyRow(Modifier.height(88.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                             items(media, key = { it.id }) { message ->
                                 val attachment = message.attachment ?: return@items
                                 val kindLabel = if (attachment.type == "video") "Video" else "Photo"
                                 Column(
                                     Modifier
-                                        .width(110.dp)
-                                        .height(80.dp)
+                                        .width(88.dp)
+                                        .height(88.dp)
                                         .background(colors.surfaceSecondary, RoundedCornerShape(12.dp))
                                         .clickable(onClickLabel = "Open $kindLabel", role = Role.Button) { onOpenMedia(message) }
                                         .semantics(mergeDescendants = true) { contentDescription = "$kindLabel, ${attachment.name.ifBlank { kindLabel }}" }
@@ -417,7 +462,7 @@ fun ContactInfoScreen(
                         com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.link, Icons.Rounded.Link, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            link,
+                            link, Modifier.weight(1f),
                             color = colors.primary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -439,7 +484,7 @@ fun ContactInfoScreen(
 //Icon(Icons.Outlined.Description, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
                         com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.document, Icons.Outlined.Description, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(12.dp))
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 attachment.name.ifBlank { "Document" }, // R1-57
                                 color = colors.foreground,
@@ -510,7 +555,8 @@ fun ContactInfoScreen(
             }
             Spacer(Modifier.height(12.dp))
 
-            // Destructive actions stay flat at the bottom like the GB reference (no section header).
+            // Destructive actions at the bottom under their own heading.
+            com.example.chat.ui.kit.ConnectedGroupHeading("Block and delete")
             com.example.chat.ui.kit.ConnectedGroup {
                 InfoTile(
                     icon = {
@@ -522,7 +568,7 @@ fun ContactInfoScreen(
                     },
                     title = if (blocked) "Unblock $contactName" else "Block $contactName",
                     titleColor = colors.error,
-                    subtitle = if (blocked) "Allow messages from this contact again." else "Stop receiving messages from this contact.",
+                    subtitle = if (blocked) "Allow messages and calls from this contact again." else "Stop messages and calls from this contact.",
                     onClick = {
                         // Dart _toggleBlock: the confirm dialog only gates
                         // blocking; unblocking applies directly.
@@ -548,21 +594,24 @@ fun ContactInfoScreen(
                 )
                 InfoTile(
                     icon = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.deleteOutline, semanticLabel = null, color = colors.error) },
-                    title = "Delete Conversation",
+                    title = "Delete chat",
                     titleColor = colors.error,
-                    subtitle = "Remove this chat and all message history.",
+                    subtitle = "Remove this chat and all its messages.",
                     onClick = { if (!busy && !actionInFlight) confirmAction = "deleteConversation" },
                 )
                 InfoTile(
                     icon = {
 //Icon(Icons.Rounded.PersonRemove, contentDescription = null, tint = colors.error)
                     com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.personRemove, Icons.Rounded.PersonRemove, contentDescription = null, tint = colors.error) },
-                    title = "Delete Contact & Chat",
+                    title = "Delete contact and chat",
                     titleColor = colors.error,
                     subtitle = "Remove $contactName and all conversations.",
                     onClick = { if (!busy && !actionInFlight) confirmAction = "deleteUser" },
                 )
             }
+            Text("Calls follow this contact's privacy settings. Blocked contacts can't call you.",
+                color = colors.foregroundSecondary, fontSize = 12.sp, lineHeight = 16.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
             Spacer(Modifier.height(12.dp))
 
             Spacer(Modifier.height(24.dp))
@@ -629,7 +678,7 @@ fun ContactInfoScreen(
         "deleteUser" -> ConfirmDialog(
             title = "Delete $contactName?",
             message = "This removes $contactName from your contacts, directory, and deletes the conversation.",
-            confirmLabel = "Delete User",
+            confirmLabel = "Delete contact",
             onConfirm = {
                 confirmAction = null
                 if (actionInFlight) return@ConfirmDialog
@@ -670,28 +719,25 @@ fun ContactInfoScreen(
 }
 
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, onTap: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.QuickAction(icon: ImageVector, label: String, onTap: () -> Unit) {
     val colors = LocalAppColors.current
-    // Round icon button with its label underneath, GB/WhatsApp contact-info style.
+    // Owner, 2026-12-25 redesign: an equal-width card with the icon over its label, sized to the screen, so the four
+    // actions never crowd or cut their labels. Previous: a 52dp tinted well with a loose label under it.
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            // R1-44: at least 48dp in both directions, exposed as a button.
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(role = Role.Button, onClick = onTap)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .weight(1f)
+            .heightIn(min = 68.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onTap)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(52.dp)
-                .background(colors.primary.copy(alpha = 0.14f), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(52.dp)),
-        ) {
-            Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(21.dp))
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(label, color = colors.foregroundSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(23.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = colors.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.W600, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -720,14 +766,14 @@ internal fun InfoTile(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = titleColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(subtitle, color = colors.foregroundSecondary, fontSize = 12.sp)
+            Text(title, color = titleColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = colors.foregroundSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) trailing()
     }

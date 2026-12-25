@@ -399,7 +399,7 @@ fun CustomFilePickerScreen(
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
             Column {
                 TopAppBar(

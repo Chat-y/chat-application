@@ -87,6 +87,7 @@ fun GlobalRouteLayers(content: @Composable () -> Unit) {
     @Suppress("UNUSED_EXPRESSION") rev
     // main.dart _buildMinimizedCallCapsule.
     val session = service.currentSession
+    com.example.chat.ui.calls.CallPeerReach.Watch(session)
     val live = session != null && ServiceLocator.apiBackend.isAuthenticated && when (session.state) {
         CallSessionState.initiating, CallSessionState.ringing, CallSessionState.connecting,
         CallSessionState.connected, CallSessionState.reconnecting -> true
@@ -101,8 +102,8 @@ fun GlobalRouteLayers(content: @Composable () -> Unit) {
             ChatyCallActivityCapsule(
                 contactName = session.remoteDisplayName,
                 status = when (session.state) {
-                    CallSessionState.initiating -> "Calling…"
-                    CallSessionState.ringing -> if (session.isOutgoing) "Ringing…" else "Connecting…"
+                    CallSessionState.initiating -> com.example.chat.ui.calls.CallPeerReach.waitingLabel(session, ellipsis = true)
+                    CallSessionState.ringing -> if (session.isOutgoing) com.example.chat.ui.calls.CallPeerReach.waitingLabel(session, ellipsis = true) else "Connecting…"
                     CallSessionState.connecting -> "Connecting…"
                     CallSessionState.reconnecting -> "Reconnecting…"
                     CallSessionState.connected -> if (session.isMuted) "Connected · muted" else "Connected"

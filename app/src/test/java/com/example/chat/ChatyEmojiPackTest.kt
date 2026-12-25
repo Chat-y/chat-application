@@ -46,7 +46,8 @@ class ChatyEmojiPackTest {
 
     @Test fun onlyAndroidSystemIdentityIsSelectable() {
         // Previous selectable order included all custom packs; now only Android system is allowed.
-        assertEquals(listOf(ChatyEmojiPack.SYSTEM), ChatyEmojiPack.ORDER)
+        // Owner, 2026-12-25: animated pack first, phone emoji as the opt-out.
+        assertEquals(listOf(ChatyEmojiPack.MICROSOFT), ChatyEmojiPack.ORDER) // Chaty Animated is the only set (owner, 2026-12-25)
         assertEquals(ChatyEmojiPack.SYSTEM, ChatyEmojiPack.normalize("microsoft"))
         assertEquals(ChatyEmojiPack.SYSTEM, ChatyEmojiPack.normalize("OPENMOJI"))
         assertEquals(ChatyEmojiPack.SYSTEM, ChatyEmojiPack.normalize("Telegram"))
@@ -54,7 +55,7 @@ class ChatyEmojiPackTest {
     }
 
     @Test fun codePointPackPaths() {
-        assertEquals("emoji/fluent_animated/1f602.webp", ChatyEmojiPack.assetPathFor("Microsoft", "\uD83D\uDE02"))
+        assertEquals("emoji/chaty_animated/1f602.webp", ChatyEmojiPack.assetPathFor("Microsoft", "\uD83D\uDE02"))
         assertEquals("emoji/openmoji/1F602.png", ChatyEmojiPack.assetPathFor("OpenMoji", "\uD83D\uDE02"))
         assertEquals("emoji/openmoji/263A.png", ChatyEmojiPack.assetPathFor("OpenMoji", "\u263A\uFE0F"))
         assertNull(ChatyEmojiPack.assetPathFor("Microsoft", "\uD83D\uDE02\uD83D\uDE02"))

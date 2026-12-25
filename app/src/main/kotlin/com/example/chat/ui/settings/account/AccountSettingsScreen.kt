@@ -242,18 +242,7 @@ fun AccountSettingsScreen(
     Scaffold(
         containerColor = colors.background,
         snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                val bg = snackColor
-                if (bg != null) {
-                    Snackbar(
-                        snackbarData = data,
-                        containerColor = bg,
-                        contentColor = com.example.chat.ui.kit.chatyReadableOn(bg, Color.White, Color.Black),
-                    )
-                } else {
-                    Snackbar(snackbarData = data)
-                }
-            }
+            com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState)
         },
     ) { padding ->
         // AC5-34: pane title for screen readers.

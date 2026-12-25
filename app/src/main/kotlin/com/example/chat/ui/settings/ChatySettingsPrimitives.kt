@@ -1,6 +1,7 @@
 package com.example.chat.ui.settings
 
 import androidx.compose.ui.semantics.liveRegion
+import com.example.chat.ui.kit.chatyGlassWash
 import androidx.compose.ui.semantics.LiveRegionMode
 
 import androidx.compose.ui.semantics.error
@@ -114,7 +115,9 @@ fun ChatySettingsPage(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalAppColors.current
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    // Liquid Glass: a soft accent wash behind the page, so its frosted tiles have light to show.
+    val glass = com.example.chat.ui.kit.chatyGlassOn()
+    Column(Modifier.fillMaxSize().then(if (glass) Modifier.chatyGlassWash(colors.background, colors.primary, com.example.chat.ui.theme.LocalThemeConfig.current.isDark) else Modifier.background(colors.background))) {
         ChatyAppBar(
             title = title,
             subtitle = subtitle,
@@ -243,7 +246,7 @@ fun ChatySwitch(
 @Composable
 fun ChatySlider(value: Float, onChanged: (Float) -> Unit, min: Float = 0f, max: Float = 1f, divisions: Int? = null) {
     val colors = LocalAppColors.current
-    Slider(
+    com.example.chat.ui.kit.ChatyFluidSlider(
         value = value.coerceIn(min, max),
         onValueChange = onChanged,
         valueRange = min..max,

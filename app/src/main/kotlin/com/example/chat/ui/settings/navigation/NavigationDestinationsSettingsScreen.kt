@@ -153,7 +153,7 @@ fun NavigationDestinationsSettingsScreen(
     Scaffold(
         modifier = Modifier.chatyPredictiveBack(predictiveBack, enabled = !saving),
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
             Row(
                 modifier = Modifier

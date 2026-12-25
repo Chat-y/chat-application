@@ -53,7 +53,9 @@ class IslandGeometryTest {
 
     @Test fun sidewaysSwipeDependsOnWhatIsThere() {
         fun act(content: IslandMode, dir: SwipeDir, several: Boolean) = islandSwipeAction(SwipeAction.Switch, content, dir, several)
-        assertEquals(SwipeAction.Switch, act(song, SwipeDir.Left, true))
+        // On the music player sideways always changes the track, even with other activities waiting.
+        assertEquals(SwipeAction.NextTrack, act(song, SwipeDir.Left, true))
+        assertEquals(SwipeAction.Switch, act(note, SwipeDir.Left, true))
         assertEquals(SwipeAction.NextTrack, act(song, SwipeDir.Left, false))
         assertEquals(SwipeAction.PrevTrack, act(song, SwipeDir.Right, false))
         assertEquals(SwipeAction.Dismiss, act(note, SwipeDir.Left, false))

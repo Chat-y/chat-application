@@ -749,7 +749,7 @@ class CallContactPickerProofTest {
 
     @Test fun horizontalReferencePucksCancelAndCommit() {
         runGestureCase("google-latest-reference", CallBundleId.GOOGLE_PHONE_LATEST,
-            controlDesc = "Answer or decline puck", acceptDelta = 430 to 0, declineDelta = -430 to 0)
+            controlDesc = "Swipe right to answer, left to decline", acceptDelta = 430 to 0, declineDelta = -430 to 0)
     }
 
     @Test fun sharedIncomingBannerUsesSameCallbacks() {
@@ -773,7 +773,7 @@ class CallContactPickerProofTest {
     fun verticalHoldStartControlledFiresRealCallbacks() {
         runHoldStartControlledCase(
             "vertical-holdstart-controlled", CallBundleId.AZURE_RING_VERTICAL,
-            controlDesc = "Azure ring answer or decline puck",
+            controlDesc = "Pull down to answer, up to decline",
             acceptDelta = 0 to 430, declineDelta = 0 to -430,
         )
     }
@@ -782,7 +782,7 @@ class CallContactPickerProofTest {
     fun verticalPuckResetsAfterSuccessBeforeOppositeAndSmallDrag() {
         runGestureCase(
             "vertical-reset-regression", CallBundleId.AZURE_RING_VERTICAL,
-            controlDesc = "Azure ring answer or decline puck",
+            controlDesc = "Pull down to answer, up to decline",
             acceptDelta = 0 to 430, declineDelta = 0 to -430,
         )
     }
@@ -793,19 +793,15 @@ class CallContactPickerProofTest {
         // Azure Ring Vertical: drag the ring down = answer, up = decline.
         runGestureCase(
             "azure_ring_vertical", CallBundleId.AZURE_RING_VERTICAL,
-            controlDesc = "Azure ring answer or decline puck", acceptDelta = 0 to 430, declineDelta = 0 to -430,
+            controlDesc = "Pull down to answer, up to decline", acceptDelta = 0 to 430, declineDelta = 0 to -430,
         )
-        // Mono Chevron Dark: drag the puck down = answer, up = decline.
+        // Minimal (id mono_chevron_dark): swipe the Answer lane right, the Decline lane left.
         runGestureCase(
             "mono_chevron_dark", CallBundleId.MONO_CHEVRON_DARK,
-            controlDesc = "Mono chevron answer or decline puck", acceptDelta = 0 to 430, declineDelta = 0 to -430,
+            controlDesc = "Answer, swipe right", acceptDelta = 430 to 0,
+            declineDelta = -430 to 0, declineDesc = "Decline, swipe left",
         )
-        // Nextcloud Talk: swipe up on the accept circle (tap also accepted by design).
-        runGestureCase(
-            "nextcloud_talk", CallBundleId.NEXTCLOUD_TALK,
-            controlDesc = "Accept call", acceptDelta = 0 to -430,
-            declineDelta = null, declineDesc = null,
-        )
+        // Compact (id nextcloud_talk) now answers with plain buttons, so it has no gesture case.
     }
 
     @Test
@@ -832,11 +828,11 @@ class CallContactPickerProofTest {
                 assertNotNull(accept)
                 assertNotNull(decline)
                 assertTrue("Decline stays left of Answer", decline.visibleBounds.centerX() < accept.visibleBounds.centerX())
-                assertTrue("Horizontal puck is present", dev.wait(Until.hasObject(By.desc("Answer or decline puck")), 8000))
+                assertTrue("Horizontal puck is present", dev.wait(Until.hasObject(By.desc("Swipe right to answer, left to decline")), 8000))
                 shot("google-latest-horizontal-puck-single-fire")
                 // Labels establish side layout but are not tap actions. Drive real puck.
                 repeat(2) {
-                    swipeFrom("Answer or decline puck", if (answer) 430 else -430, 0)
+                    swipeFrom("Swipe right to answer, left to decline", if (answer) 430 else -430, 0)
                     dev.waitForIdle(2000)
                     Thread.sleep(600) // settle/reset completes; pending still blocks repeat
                 }
@@ -906,16 +902,16 @@ class CallContactPickerProofTest {
                     }
                 }
                 assertTrue(
-                    "persisted id must route to the Mono Chevron incoming view",
-                    dev.wait(Until.hasObject(By.desc("Mono chevron answer or decline puck")), 8000),
+                    "persisted id must route to the Minimal incoming view",
+                    dev.wait(Until.hasObject(By.desc("Answer, swipe right")), 8000),
                 )
                 assertEquals("Isolated fixture remains resumed", androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
                 shot("bundle-applied-mono-chevron")
-                assertTrue("Mounted Mono view remains after capture", dev.wait(Until.hasObject(By.desc("Mono chevron answer or decline puck")), 8000))
+                assertTrue("Mounted Minimal view remains after capture", dev.wait(Until.hasObject(By.desc("Answer, swipe right")), 8000))
                 // Same gated + witnessed drive path as the other gesture cases: this
                 // drive is the first injection of the whole class run and failed
                 // ungated in run 41901570247 with no readiness evidence recorded.
-                driveGesture("applied-bundle-routed", "Mono chevron answer or decline puck", 0 to 430, "answer motion", scenario)
+                driveGesture("applied-bundle-routed", "Answer, swipe right", 430 to 0, "answer motion", scenario)
                 assertTrue("routed view's answer gesture must fire onAccept", accepted.get())
             } finally {
                 scenario.close()
@@ -1032,20 +1028,20 @@ class CallContactPickerProofTest {
             callsRow!!.click()
             dev.waitForIdle(3000)
 
-            val tile = dev.wait(Until.findObject(By.text("Selected Call Bundle")), 8000)
-            assertNotNull("Selected Call Bundle tile missing", tile)
+            val tile = dev.wait(Until.findObject(By.text("Call screen style")), 8000)
+            assertNotNull("Call screen style row missing", tile)
             tile.click()
             dev.waitForIdle(3000)
 
-            var row = dev.wait(Until.findObject(By.text("Mono Chevron Dark")), 2000)
+            var row = dev.wait(Until.findObject(By.text("Minimal")), 2000)
             repeat(10) {
                 if (row == null) {
                     dev.swipe(dev.displayWidth/2, dev.displayHeight*3/4, dev.displayWidth/2, dev.displayHeight/3, 40)
-                    row = dev.wait(Until.findObject(By.text("Mono Chevron Dark")),1500)
+                    row = dev.wait(Until.findObject(By.text("Minimal")),1500)
                 }
             }
             shot("bundle-picker-mono-visible-before-apply")
-            assertNotNull("Mono Chevron Dark option missing from picker", row)
+            assertNotNull("Minimal option missing from picker", row)
             row!!.click()
             dev.waitForIdle(3000)
             shot("bundle-picker-applied-mono-chevron")
@@ -1074,12 +1070,12 @@ class CallContactPickerProofTest {
             val calls = com.example.chat.ServiceLocator.callSignaling
             calls.startDemoCall("synthetic-bundle-peer", "Bundle Route Caller", null, null, isVideo = false, isOutgoing = false)
             assertTrue(
-                "GlobalCallHost must render the persisted Mono Chevron incoming view",
-                dev.wait(Until.hasObject(By.desc("Mono chevron answer or decline puck")), 12000),
+                "GlobalCallHost must render the persisted Minimal incoming view",
+                dev.wait(Until.hasObject(By.desc("Decline, swipe left")), 12000),
             )
             shot("bundle-live-demo-mono-chevron")
 
-            swipeFrom("Mono chevron answer or decline puck", 0, -430)
+            swipeFrom("Decline, swipe left", -430, 0)
             deadline = System.currentTimeMillis() + 8000
             val declinedCallId = calls.currentSession?.callId
             while (calls.currentSession?.state != com.example.chat.data.services.CallSessionState.declined) {
@@ -1088,7 +1084,7 @@ class CallContactPickerProofTest {
             }
             assertNotNull("Declined demo keeps its terminal record until next session", declinedCallId)
             assertEquals(declinedCallId, calls.currentSession?.callId)
-            assertTrue("Decline must remove rendered incoming control", dev.wait(Until.gone(By.desc("Mono chevron answer or decline puck")), 5000))
+            assertTrue("Decline must remove rendered incoming control", dev.wait(Until.gone(By.desc("Decline, swipe left")), 5000))
             assertFalse("Declined call must not remain active", calls.hasActiveSession)
             shot("bundle-live-demo-declined-state-and-dismissal")
         } catch (failure: Throwable) {

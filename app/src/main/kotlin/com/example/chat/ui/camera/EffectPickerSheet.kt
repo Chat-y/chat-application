@@ -256,7 +256,7 @@ fun EffectPickerSheet(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.W600,
                 )
-                Slider(
+                com.example.chat.ui.kit.ChatyFluidSlider(
                     value = engine.intensity.toFloat(),
                     onValueChange = { engine.setIntensity(it.toDouble()) },
                     modifier = Modifier.cameraActionFocusRing().weight(1f),

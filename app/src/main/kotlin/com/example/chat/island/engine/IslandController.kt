@@ -301,15 +301,38 @@ object IslandController {
 
     fun setCall(name: String, incoming: Boolean, answer: PendingIntent?, decline: PendingIntent?,
         key: String? = null, canAnswer: Boolean = answer != null,
-        connectedSince: Long? = null, mute: PendingIntent? = null, speaker: PendingIntent? = null) {
+        connectedSince: Long? = null, mute: PendingIntent? = null, speaker: PendingIntent? = null, video: Boolean = false) {
         val id = callKey(key)
         items.keys.removeAll { it.startsWith("call:") && it != id }
         // "Not incoming" can still mean an outgoing call that rings. Only a running clock starts the time.
         val start = connectedSince?.takeIf { !incoming && it > 0L } ?: 0L
+        // Owner, 2026-12-25: a normal phone call opened on the island showed only Hang up. Most phone apps give no mute
+        // or speaker button in their notification, so during a live call the island uses the phone's own audio
+        // controls for those two instead.
+        val local = !incoming && context != null
         ongoing(id, IslandMode.Call(name, incoming, start, canAnswer && answer != null, decline != null,
-            mute != null, speaker != null), IslandActions(
-            answer = { send(answer) }, decline = { send(decline) }, mute = { send(mute) }, speaker = { send(speaker) },
+            mute != null || local, speaker != null || local, video = video), IslandActions(
+            answer = { send(answer) }, decline = { send(decline) },
+            mute = { if (mute != null) send(mute) else toggleCallMicrophone() },
+            speaker = { if (speaker != null) send(speaker) else toggleCallSpeaker() },
         ))
+    }
+
+    private fun toggleCallMicrophone() {
+        val audio = context?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        runCatching { audio.isMicrophoneMute = !audio.isMicrophoneMute }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun toggleCallSpeaker() {
+        val audio = context?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val current = audio.communicationDevice
+                if (current?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) audio.clearCommunicationDevice()
+                else audio.availableCommunicationDevices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { audio.setCommunicationDevice(it) }
+            } else audio.isSpeakerphoneOn = !audio.isSpeakerphoneOn
+        }
     }
 
     fun clearCall(key: String? = null) {
@@ -319,13 +342,23 @@ object IslandController {
 
     // ---- music ----------------------------------------------------------------------------------
 
+    // Players often report "nothing playing" for a moment while they change songs. Waiting a little before taking
+    // the music away keeps the open player on screen across a swipe to the next song (owner, 2026-12-25).
+    private var mediaGone: kotlinx.coroutines.Job? = null
+
     fun setMedia(m: IslandMode.Media?) {
         if (m == null) {
-            retiredSong = null
-            sentAway.remove(MEDIA)
-            if (items.remove(MEDIA) != null) publish()
+            if (mediaGone?.isActive == true) return
+            mediaGone = main.launch {
+                delay(1500)
+                mediaGone = null
+                retiredSong = null
+                sentAway.remove(MEDIA)
+                if (items.remove(MEDIA) != null) publish()
+            }
             return
         }
+        mediaGone?.cancel(); mediaGone = null
         if (m.playing) retiredSong = null
         else if (m.title == retiredSong) return
         val item = items[MEDIA]
@@ -496,8 +529,9 @@ object IslandController {
             SwipeAction.ClearAll -> clearAll()
             SwipeAction.Expand -> if (shown.value.phase != IslandPhase.Expanded) openCard(primary.key)
             SwipeAction.OpenApp -> openApp(primary.key)
-            SwipeAction.NextTrack -> items[primary.key]?.actions?.next?.invoke()
-            SwipeAction.PrevTrack -> items[primary.key]?.actions?.previous?.invoke()
+            // Changing the song keeps the open player up and starts its time again.
+            SwipeAction.NextTrack -> { items[primary.key]?.actions?.next?.invoke(); if (shown.value.phase == IslandPhase.Expanded) collapseLater() }
+            SwipeAction.PrevTrack -> { items[primary.key]?.actions?.previous?.invoke(); if (shown.value.phase == IslandPhase.Expanded) collapseLater() }
             SwipeAction.PlayPause -> items[primary.key]?.actions?.playPause?.invoke()
         }
         return shown.value.phase == IslandPhase.Dismissing || shown.value.phase == IslandPhase.Hidden

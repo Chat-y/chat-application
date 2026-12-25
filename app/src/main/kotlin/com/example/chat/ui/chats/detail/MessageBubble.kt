@@ -1,5 +1,10 @@
 package com.example.chat.ui.chats.detail
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.animateFloat
+import com.example.chat.ui.kit.liquidglass.drawLiquidGlassInline
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -185,6 +190,8 @@ fun ChatMessageBubble(
     showGroupAvatar: Boolean = true,
     // Chaty #29: group sender avatar quick view; null keeps the avatar inert.
     onAvatarTap: (() -> Unit)? = null,
+    // The sender's photo beside incoming group messages (owner, 2026-12-25), when they have one.
+    senderAvatarUrl: String? = null,
     senderCluster: SenderClusterPosition = SenderClusterPosition.SINGLE,
     isSenderAdmin: Boolean = false,
     makeTextSelectable: Boolean = true,
@@ -455,6 +462,27 @@ fun ChatMessageBubble(
             verticalAlignment = Alignment.Bottom,
         ) {
             if (!isMe && senderName != null && showGroupAvatar) {
+                // Redesign: the sender's real photo (or their default avatar), shown once at the end of a run of
+                // their messages, with room kept beside the others so the bubbles stay lined up.
+                val lastOfRun = senderCluster == SenderClusterPosition.SINGLE || senderCluster == SenderClusterPosition.LAST
+                if (lastOfRun) {
+                    com.example.chat.ui.chats.home.HomeAvatar(
+                        initials = senderName.split(" ").filter { it.isNotEmpty() }.take(2).joinToString("") { it[0].uppercase() }.ifEmpty { "?" },
+                        color = Color(0xFF6366F1),
+                        size = 28f,
+                        shape = "circle",
+                        url = senderAvatarUrl,
+                        modifier = Modifier
+                            .padding(end = 8.dp, bottom = 2.dp)
+                            .then(if (onAvatarTap != null) Modifier.clip(CircleShape).clickable(
+                                role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "View $senderName", onClick = onAvatarTap) else Modifier),
+                    )
+                } else {
+                    Spacer(Modifier.padding(end = 8.dp).size(28.dp))
+                }
+            }
+            /* Previous accent initials circle beside every incoming group message:
+            if (!isMe && senderName != null && showGroupAvatar) {
                 Box(
                     Modifier
                         .padding(end = 8.dp, bottom = 2.dp)
@@ -483,6 +511,7 @@ fun ChatMessageBubble(
                     )
                 }
             }
+            */
             var bubbleRect by remember { mutableStateOf<Rect?>(null) }
             Column(
                 Modifier
@@ -542,9 +571,18 @@ fun ChatMessageBubble(
                                         topLeft = c(if (isMe) outer else top), topRight = c(if (isMe) top else outer),
                                         bottomRight = c(if (isMe) bottom else outer), bottomLeft = c(if (isMe) outer else bottom)))
                                 }
+                                if (com.example.chat.ui.kit.CHATY_APP_WIDE_GLASS && form.id == com.example.chat.ui.theme.ChatyFormId.Glass) {
+                                    // Liquid Glass bubbles come from the central template (Inline tier, nothing sampled).
+                                    val glassTokens = com.example.chat.ui.kit.liquidglass.LiquidGlassDefaults.live
+                                    val solid = com.example.chat.ui.kit.LiquidGlassQuality.current == com.example.chat.ui.kit.LiquidGlassQuality.ReducedTransparency
+                                    drawLiquidGlassInline(if (isMe) com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.BubbleOutgoing else com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.BubbleIncoming,
+                                        androidx.compose.ui.graphics.Outline.Generic(path), glassTokens, glassTokens.isDark(theme.isDark),
+                                        Color(bubbleBg).copy(alpha = 1f), solid)
+                                } else {
                                 drawPath(path, Color(bubbleBg))
                                 if (!isMe) drawPath(path, Color(theme.dividerColor).copy(alpha = 0.14f),
                                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = density))
+                                }
                             } else if (theme.bubbleStyle == com.example.chat.core.theme.BubbleStyleId.stock &&
                                 message.type == MessageType.text && conversationClassicGroupedShape(senderCluster, colorOverrides?.classicTailLastOnly == true)) {
                                 // Previous/default condition: senderCluster != SenderClusterPosition.SINGLE.
@@ -947,7 +985,10 @@ fun ChatMessageBubble(
                                     }
                                 }
                             }
-                            if (makeTextSelectable) {
+                            val sharedLocation = remember(message.text) { SharedLocationParser.parse(message.text) }
+                            if (sharedLocation != null) {
+                                LocationMessageCard(sharedLocation, Color(textColor), Color(resolvedLinkColor), senderId = message.senderId)
+                            } else if (makeTextSelectable) {
                                 SelectionContainer {
                                     bodyText(Modifier)
                                 }
@@ -956,7 +997,7 @@ fun ChatMessageBubble(
                             }
                         }
                     }
-                    if (!isVisualMedia && message.attachment == null && message.type == MessageType.text) {
+                    if (!isVisualMedia && message.attachment == null && message.type == MessageType.text && SharedLocationParser.parse(message.text) == null) {
                         MessageLinkPolicy.extractUrls(message.text).forEach { link ->
                             LinkPreviewCard(
                                 url = link,
@@ -974,8 +1015,10 @@ fun ChatMessageBubble(
                     }
                 }
                 if (message.reactions.isNotEmpty()) {
+                    // Reactions sit on the bubble itself, tucked against its lower edge on the bubble's own side.
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                        Modifier.align(if (isMe) Alignment.End else Alignment.Start).offset(y = (-6).dp).zIndex(1f)
+                            .horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         message.reactions.forEach { reaction ->
@@ -1302,29 +1345,36 @@ private fun ReactionBadge(
             androidx.compose.animation.core.tween(com.example.chat.ui.kit.ChatyMotion.fastMs),
         label = "reactionBorder",
     )
-    Row(
+    // Redesign (owner, 2026-12-25: "reactions need to be rounded and simply animated"): a round pill that pops in
+    // with a spring when it first appears, a soft shadow, and the emoji gently animated. The 48dp touch area stays,
+    // around the smaller pill.
+    val appear = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!reduceMotion) appear.animateTo(1f, androidx.compose.animation.core.spring(0.5f, 420f)) }
+    Box(
         Modifier
-            .reactionFeedback(count, isSelected, reduceMotion)
-            .clip(RoundedCornerShape(14.dp))
-            .background(backgroundColor)
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                // Previous immediate border: if (isSelected) activeBorderColor else activeBorderColor.copy(alpha = 0.25f)
-                color = borderColor,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .clickable(role = androidx.compose.ui.semantics.Role.Button) { tapNow() }
             .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 7.dp, vertical = 3.5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { tapNow() },
+        contentAlignment = Alignment.Center,
     ) {
-        // Previous: Text(emoji, fontSize = 19.sp)
-        AnimatedEmojiView(unicode = emoji, size = 19f, animate = false, mode = EmojiDisplayMode.reaction)
-        if (count > 0) {
-            Box(Modifier.width(4.dp))
-            Text("$count", color = textColor, fontSize = 11.sp, fontWeight = FontWeight.W700)
+        Row(
+            Modifier
+                .graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = appear.value.coerceIn(0f, 1f) }
+                .reactionFeedback(count, isSelected, reduceMotion)
+                .shadow(3.dp, androidx.compose.foundation.shape.CircleShape)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (isSelected) androidx.compose.ui.graphics.lerp(backgroundColor, activeBorderColor, 0.18f) else backgroundColor)
+                .border(width = if (isSelected) 1.5.dp else 1.dp, color = borderColor, shape = androidx.compose.foundation.shape.CircleShape)
+                .padding(start = 7.dp, end = if (count > 1) 9.dp else 7.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AnimatedEmojiView(unicode = emoji, size = 17f, animate = !reduceMotion, mode = EmojiDisplayMode.reaction)
+            if (count > 1) {
+                Box(Modifier.width(4.dp))
+                Text("$count", color = textColor, fontSize = 11.5.sp, fontWeight = FontWeight.W700)
+            }
         }
     }
+    /* Previous badge: RoundedCornerShape(14.dp) row with a 48dp minimum height, static emoji, count shown from 1. */
 }
 
 @Composable
@@ -1401,9 +1451,12 @@ private fun GuardedVoiceNoteCard(
     ownerCurrent: () -> Boolean,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // A speed chip on the note itself (owner, 2026-12-25): tap to cycle 1x, 1.5x, 2x for this note.
+    var localSpeed by remember { mutableStateOf<Double?>(null) }
+    val effectiveSpeed = localSpeed ?: playbackSpeed
     val audioContext = androidx.compose.ui.platform.LocalContext.current
     val player = remember { android.media.MediaPlayer() }
-    var waveform by remember { mutableStateOf<List<Float>?>(null) }
+    var waveform by remember(message.id) { mutableStateOf<List<Float>?>(VoiceWaveCache.get(audioContext, message.id)) }
     var waveformJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var loading by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
@@ -1482,12 +1535,12 @@ private fun GuardedVoiceNoteCard(
         voiceLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { voiceLifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    androidx.compose.runtime.LaunchedEffect(playing, playbackSpeed, guard) {
+    androidx.compose.runtime.LaunchedEffect(playing, effectiveSpeed, guard) {
         if (playing && prepared) {
             try {
                 val accepted = guard.runNative {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                        player.playbackParams = player.playbackParams.setSpeed(playbackSpeed.toFloat())
+                        player.playbackParams = player.playbackParams.setSpeed(effectiveSpeed.toFloat())
                     }
                 }
                 if (!accepted) { playing = false; playbackError = "Playback is unavailable during a call or account change." }
@@ -1566,14 +1619,14 @@ private fun GuardedVoiceNoteCard(
                         waveformJob = scope.launch {
                             val peaks = decodeVoiceWaveform(source.lease.file)
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            if (ownerAlive.get() && ownerCurrent()) binding?.deliverIfCurrent { waveform = peaks }
+                            if (ownerAlive.get() && ownerCurrent()) binding?.deliverIfCurrent { waveform = peaks; if (peaks != null) VoiceWaveCache.put(audioContext, message.id, peaks) }
                         }
                     }
                 }
                 val accepted = guard.runNative {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         // playbackParams can implicitly start native audio, so it belongs here too.
-                        player.playbackParams = player.playbackParams.setSpeed(playbackSpeed.toFloat())
+                        player.playbackParams = player.playbackParams.setSpeed(effectiveSpeed.toFloat())
                         if (binding == null) player.start()
                         else check(binding.deliverIfCurrent { player.start() }) { "Session changed" }
                         playing = true
@@ -1581,32 +1634,48 @@ private fun GuardedVoiceNoteCard(
                 }
                 if (!accepted) {
                     playing = false
-                    playbackError = "Playback is unavailable during a call or account change."
+                    playbackError = if (com.example.chat.ServiceLocator.callSignaling.currentSession != null) "Voice messages play after the call ends." else "Playback is unavailable right now. Tap to try again."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 resetNativeAndRelease(); throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 resetNativeAndRelease()
-                playbackError = "Audio could not be played. Try again when no call is active."
+                playbackError = if (com.example.chat.ServiceLocator.callSignaling.currentSession != null)
+                    "Voice messages play after the call ends."
+                else e.message?.takeIf { it.isNotBlank() && it.length < 90 && !it.contains("Exception") } ?: "This voice message could not be played. Tap to try again."
             } finally { loading = false }
         }
     }
     val fallbackMs = (attachment.durationSeconds.toLong() * 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
     val total = totalMs?.takeIf { it > 0 } ?: fallbackMs
     val progress = if (total <= 0) 0f else (positionMs.toFloat() / total).coerceIn(0f, 1f)
+    // Owner, 2026-12-25: on themes where the accent is the same colour as the sent bubble, the play button and the
+    // wave were drawn in the bubble's own colour and disappeared. Unless the user picked colours, the button and the
+    // wave now use the bubble's text colour, which always reads on the bubble (as in Telegram and WhatsApp).
+    val accentFill = playButtonColor ?: textColor
+    val barColor = playingBarColor ?: textColor
     Row(
         Modifier
-            .widthIn(max = 250.dp)
+            .widthIn(min = 220.dp, max = 260.dp)
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .background(Color.Black.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(start = 0.dp, end = 4.dp, top = 4.dp, bottom = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The play button wears a thin ring that fills as the note plays.
         Box(
             Modifier
-                .size(48.dp)
-                .background(playButtonColor ?: accentColor, CircleShape)
+                .size(44.dp)
+                .drawBehind {
+                    val stroke = 2.5.dp.toPx()
+                    drawCircle(accentFill.copy(alpha = 0.22f), size.minDimension / 2f - stroke / 2f, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                    if (progress > 0f) drawArc(accentFill, -90f, 360f * progress, false,
+                        topLeft = androidx.compose.ui.geometry.Offset(stroke / 2f, stroke / 2f),
+                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+                .padding(5.dp)
+                .clip(CircleShape)
+                .background(accentFill)
                 .testTag("voice-note-toggle-" + message.id)
                 .clickable(enabled = !loading, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (playing) "Pause voice note" else "Play voice note") { toggle() },
             contentAlignment = Alignment.Center,
@@ -1614,40 +1683,123 @@ private fun GuardedVoiceNoteCard(
             if (loading) {
                 androidx.compose.material3.CircularProgressIndicator(
                     modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
-                    // Previous fixed tint: Color.White
-                    color = com.example.chat.ui.kit.themeGlyphColor(playButtonColor ?: accentColor, com.example.chat.ui.theme.LocalThemeConfig.current),
+                    color = com.example.chat.ui.kit.themeGlyphColor(accentFill, com.example.chat.ui.theme.LocalThemeConfig.current),
                 )
             } else {
+                val iconPop by androidx.compose.animation.core.animateFloatAsState(if (playing) 1f else 0f,
+                    androidx.compose.animation.core.spring(0.55f, 600f), label = "voicePlayIcon")
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playing) "Pause voice note" else "Play voice note",
-                    // Previous fixed tint: Color.White
-                    tint = com.example.chat.ui.kit.themeGlyphColor(playButtonColor ?: accentColor, com.example.chat.ui.theme.LocalThemeConfig.current),
-                    modifier = Modifier.size(20.dp),
+                    tint = com.example.chat.ui.kit.themeGlyphColor(accentFill, com.example.chat.ui.theme.LocalThemeConfig.current),
+                    modifier = Modifier.size(22.dp).graphicsLayer {
+                        val s = 1f - 0.18f * kotlin.math.sin(iconPop * Math.PI.toFloat()); scaleX = s; scaleY = s
+                    },
                 )
             }
         }
-        Box(Modifier.width(8.dp))
+        Box(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
+            // Rounded bars drawn from the note's own sound. Until it has been read, the bars lie flat and even,
+            // so nothing pretends to be the shape of the sound.
             val peaks = waveform
-            if (peaks != null) androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(25.dp)) {
-                val step = size.width / peaks.size
-                peaks.forEachIndexed { index, amplitude ->
-                    val height = (amplitude * size.height).coerceAtLeast(1f)
-                    val x = step * index + step / 2
-                    drawLine((playingBarColor ?: accentColor).copy(alpha = if (index.toFloat() / peaks.size <= progress) 1f else 0.35f),
-                        androidx.compose.ui.geometry.Offset(x, (size.height - height) / 2),
-                        androidx.compose.ui.geometry.Offset(x, (size.height + height) / 2), strokeWidth = (step * 0.55f).coerceAtLeast(1f))
+            val bars = 34
+            // While it plays, the bars around the playhead ripple like a music visualiser.
+            val waveMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "voiceWave")
+            val wavePhase by waveMotion.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "voiceWavePhase")
+            // Until the note's own sound has been read, a slim track shows (no invented shape); once read, the
+            // bars grow out of the track with a spring (owner, 2026-12-25: the flat bars looked like a barcode).
+            val grow = remember(message.id) { androidx.compose.animation.core.Animatable(if (peaks.isNullOrEmpty()) 0f else 1f) }
+            androidx.compose.runtime.LaunchedEffect(peaks) {
+                if (!peaks.isNullOrEmpty() && grow.value < 1f) grow.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 260f))
+            }
+            val levels = remember(peaks) {
+                if (peaks.isNullOrEmpty()) List(bars) { 0f } else List(bars) { i ->
+                    val from = i * peaks.size / bars
+                    val to = ((i + 1) * peaks.size / bars).coerceAtLeast(from + 1).coerceAtMost(peaks.size)
+                    peaks.subList(from, to).maxOrNull()?.coerceIn(0f, 1f) ?: 0f
                 }
-            } else androidx.compose.material3.LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)),
-                color = playingBarColor ?: MaterialTheme.colorScheme.primary,
-                trackColor = (playingBarColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.24f),
-            )
-            Box(Modifier.height(5.dp))
+            }
+            androidx.compose.foundation.Canvas(
+                Modifier.fillMaxWidth().height(30.dp)
+                    .pointerInput(prepared, total) {
+                        detectTapGestures { at ->
+                            if (prepared && total > 0) {
+                                val target = (at.x / size.width).coerceIn(0f, 1f) * total
+                                runCatching { player.seekTo(target.toInt()) }
+                                positionMs = target.toInt()
+                            }
+                        }
+                    }
+                    // Drag along the wave to move through the note.
+                    .pointerInput(prepared, total) {
+                        detectHorizontalDragGestures { change, _ ->
+                            if (prepared && total > 0) {
+                                change.consume()
+                                val target = (change.position.x / size.width).coerceIn(0f, 1f) * total
+                                runCatching { player.seekTo(target.toInt()) }
+                                positionMs = target.toInt()
+                            }
+                        }
+                    },
+            ) {
+                val step = size.width / bars
+                val width = (step * 0.56f).coerceAtLeast(2f)
+                if (peaks.isNullOrEmpty()) {
+                    // Owner, 2026-12-25: a voice message showed no wave until it was played. Until the real wave is read
+                    // from the file, draw a steady stand-in wave made from the message id, so the bubble never looks empty.
+                    // Previous: a slim track with a dot.
+                    var seed = message.id.hashCode().toLong() and 0xFFFFFFFFL
+                    for (index in 0 until bars) {
+                        seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
+                        val level = 0.22f + 0.6f * ((seed % 1000L) / 1000f) * (0.6f + 0.4f * kotlin.math.sin(index * 0.55f).let { it * it })
+                        val h = (size.height * level).coerceIn(width, size.height)
+                        val x = step * index + (step - width) / 2f
+                        val played = (index + 0.5f) / bars <= progress
+                        drawRoundRect(if (played) barColor else barColor.copy(alpha = 0.38f), androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2f),
+                            androidx.compose.ui.geometry.Size(width, h), androidx.compose.ui.geometry.CornerRadius(width / 2f))
+                    }
+                    return@Canvas
+                }
+                if (false) {
+                    val th = 3.dp.toPx(); val y = size.height / 2f
+                    drawRoundRect(barColor.copy(alpha = 0.26f), androidx.compose.ui.geometry.Offset(0f, y - th / 2f),
+                        androidx.compose.ui.geometry.Size(size.width, th), androidx.compose.ui.geometry.CornerRadius(th / 2f))
+                    if (progress > 0f) drawRoundRect(barColor, androidx.compose.ui.geometry.Offset(0f, y - th / 2f),
+                        androidx.compose.ui.geometry.Size(size.width * progress, th), androidx.compose.ui.geometry.CornerRadius(th / 2f))
+                    drawCircle(barColor, (if (playing) 6f else 5f).dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * progress).coerceAtLeast(5.dp.toPx()), y))
+                    return@Canvas
+                }
+                levels.forEachIndexed { index, rawLevel ->
+                    val level = rawLevel * grow.value
+                    val near = if (playing) (1f - kotlin.math.abs((index + 0.5f) / bars - progress) * 6f).coerceIn(0f, 1f) else 0f
+                    val ripple = 1f + near * 0.45f * kotlin.math.sin(wavePhase + index * 0.9f)
+                    val h = (size.height * (0.14f + 0.86f * level) * ripple).coerceIn(width, size.height)
+                    val x = step * index + (step - width) / 2f
+                    val played = (index + 0.5f) / bars <= progress
+                    drawRoundRect(if (played) barColor else barColor.copy(alpha = 0.32f),
+                        androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2f), androidx.compose.ui.geometry.Size(width, h),
+                        androidx.compose.ui.geometry.CornerRadius(width / 2f))
+                }
+                if (progress > 0f) drawCircle(barColor, 4.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width * progress, size.height / 2f))
+            }
+            Box(Modifier.height(4.dp))
             playbackError?.let { Text(it, color = textColor, fontSize = 10.sp) }
-            Text("${fmt(positionMs)} / ${if (total > 0) fmt(total) else "--:--"}", color = textColor.copy(alpha = 0.75f), fontSize = 10.5.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (playing || positionMs > 0) fmt(positionMs) else if (total > 0) fmt(total) else "--:--",
+                    color = textColor.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                val speedLabel = when (effectiveSpeed) { 1.5 -> "1.5×"; 2.0 -> "2×"; else -> "1×" }
+                // The speed chip shows while the note plays (or once a speed is picked), as in other messengers.
+                val chipIn by androidx.compose.animation.core.animateFloatAsState(if (playing || localSpeed != null) 1f else 0f,
+                    androidx.compose.animation.core.spring(0.6f, 500f), label = "voiceSpeedChip")
+                if (chipIn > 0.01f) Text(speedLabel, color = barColor, fontSize = 11.sp, fontWeight = FontWeight.W800,
+                    modifier = Modifier.graphicsLayer { scaleX = chipIn; scaleY = chipIn; alpha = chipIn }
+                        .clip(RoundedCornerShape(10.dp)).background(barColor.copy(alpha = 0.16f))
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Change playback speed") {
+                            localSpeed = when (effectiveSpeed) { 1.0 -> 1.5; 1.5 -> 2.0; else -> 1.0 }
+                        }.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
         }
     }
 }
@@ -1659,69 +1811,57 @@ private fun DocumentPreview(
     accentColor: Color,
     onTap: (() -> Unit)?,
 ) {
-    val extension = if (attachment.name.contains('.')) {
-        attachment.name.substringAfterLast('.').uppercase()
-    } else "FILE"
+    // Redesign (owner, 2026-12-25: the file card looked plain). A file glyph with a folded corner, coloured by kind
+    // (PDF, picture, document, sheet, archive, audio, video), the name and size, and a round open button.
+    val extension = if (attachment.name.contains('.')) attachment.name.substringAfterLast('.').uppercase().take(4) else "FILE"
+    val kind = when (extension) {
+        "PDF" -> Color(0xFFE5484D)
+        "JPG", "JPEG", "PNG", "WEBP", "HEIC", "GIF" -> Color(0xFF30A46C)
+        "DOC", "DOCX", "TXT", "RTF", "ODT" -> Color(0xFF3E63DD)
+        "XLS", "XLSX", "CSV", "ODS" -> Color(0xFF29A383)
+        "PPT", "PPTX", "KEY" -> Color(0xFFF76B15)
+        "ZIP", "RAR", "7Z", "TAR", "GZ" -> Color(0xFFFFB224)
+        "MP3", "M4A", "WAV", "AAC", "OGG", "OPUS" -> Color(0xFF8E4EC6)
+        "MP4", "MOV", "MKV", "WEBM" -> Color(0xFFD6409F)
+        "APK" -> Color(0xFF46A758)
+        else -> accentColor
+    }
     Row(
         Modifier
-            .widthIn(max = 270.dp)
-            .fillMaxWidth()
+            .widthIn(min = 220.dp, max = 270.dp)
             .padding(vertical = 3.dp)
-            .background(Color.Black.copy(alpha = 0.13f), RoundedCornerShape(12.dp))
-            .clickable(enabled = onTap != null, role = androidx.compose.ui.semantics.Role.Button) { onTap?.invoke() }
-            .padding(10.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(textColor.copy(alpha = 0.06f))
+            .clickable(enabled = onTap != null, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open ${attachment.name}") { onTap?.invoke() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            Modifier
-                .width(44.dp)
-                .height(48.dp)
-                .background(accentColor.copy(alpha = 0.2f), RoundedCornerShape(10.dp)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-
-//Icon(
-//                Icons.Rounded.Description,
-//                contentDescription = null,
-//                tint = accentColor,
-//                modifier = Modifier.size(22.dp),
-//            )
-            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.document, Icons.Rounded.Description,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                extension,
-                color = accentColor,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.W800,
-                maxLines = 1,
-            )
+        Box(Modifier.width(38.dp).height(46.dp), contentAlignment = Alignment.BottomCenter) {
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val fold = size.width * 0.32f
+                val sheet = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, 6f); quadraticBezierTo(0f, 0f, 6f, 0f); lineTo(size.width - fold, 0f); lineTo(size.width, fold)
+                    lineTo(size.width, size.height - 6f); quadraticBezierTo(size.width, size.height, size.width - 6f, size.height)
+                    lineTo(6f, size.height); quadraticBezierTo(0f, size.height, 0f, size.height - 6f); close()
+                }
+                drawPath(sheet, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(kind.copy(alpha = 0.95f), kind.copy(alpha = 0.75f))))
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(size.width - fold, 0f); lineTo(size.width - fold, fold - 3f)
+                    quadraticBezierTo(size.width - fold, fold, size.width - fold + 3f, fold); lineTo(size.width, fold); close() }, Color.White.copy(alpha = 0.45f))
+            }
+            Text(extension, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.W800, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp))
         }
-        Box(Modifier.width(10.dp))
+        Box(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                attachment.name,
-                color = textColor,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.W800,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Box(Modifier.height(3.dp))
-            Text(
-                "${attachment.size} • $extension",
-                color = textColor.copy(alpha = 0.7f),
-                fontSize = 10.5.sp,
-            )
+            Text(attachment.name, color = textColor, fontSize = 13.5.sp, fontWeight = FontWeight.W600, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.height(2.dp))
+            Text("${attachment.size} · $extension", color = textColor.copy(alpha = 0.65f), fontSize = 11.5.sp)
         }
-        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight,
-            semanticLabel = null,
-            color = textColor.copy(alpha = 0.7f),
-        )
+        Box(Modifier.width(8.dp))
+        Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).background(kind.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = kind, size = 18.dp)
+        }
     }
+    /* Previous card: dark translucent row with an accent-tinted icon tile and a bare chevron. */
 }
 
 @Composable
@@ -2064,6 +2204,9 @@ private fun SwipeToReplyContainer(
     val view = androidx.compose.ui.platform.LocalView.current
     val reduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
     val reply by androidx.compose.runtime.rememberUpdatedState(onSwipeReply)
+    // The offset below is placed relative to the layout direction, so in right-to-left the finger
+    // drags towards the start edge and the bubble follows it the same way.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val thresholdPx = with(density) { 48.dp.toPx() }
     val maxDragPx = with(density) { 68.dp.toPx() }
     var dragOffset by remember { mutableStateOf(0f) }
@@ -2081,7 +2224,7 @@ private fun SwipeToReplyContainer(
         com.example.chat.ui.kit.ChatySprings.reaction.specOrSnap(reduceMotion), label = "swipeReplyCue")
 
     Box(
-        Modifier.pointerInput(thresholdPx, maxDragPx, view) {
+        Modifier.pointerInput(thresholdPx, maxDragPx, view, rtl) {
             var thresholdHapticSent = false
             detectHorizontalDragGestures(
                 onDragStart = { dragging = true; thresholdHapticSent = false },
@@ -2091,7 +2234,8 @@ private fun SwipeToReplyContainer(
                     dragging = false
                 },
                 onDragCancel = { dragOffset = 0f; dragging = false },
-                onHorizontalDrag = { change, dragAmount ->
+                onHorizontalDrag = { change, rawAmount ->
+                    val dragAmount = if (rtl) -rawAmount else rawAmount
                     if (!(dragOffset <= 0f && dragAmount < 0f)) {
                         change.consume()
                         dragOffset = (dragOffset + dragAmount).coerceIn(0f, maxDragPx * 4f)
@@ -4510,3 +4654,26 @@ private fun SwipeToReplyContainer(
 
 
 */
+
+
+/** Decoded voice-note shapes, kept per message so a note shows its real waveform again after it was played once. */
+internal object VoiceWaveCache {
+    private val memory = android.util.LruCache<String, List<Float>>(256)
+    fun get(context: android.content.Context, id: String): List<Float>? {
+        memory.get(id)?.let { return it }
+        val raw = context.getSharedPreferences("chaty_voice_waves", android.content.Context.MODE_PRIVATE).getString(id, null) ?: return null
+        val list = raw.map { (it.code - 48).coerceIn(0, 40) / 40f }
+        memory.put(id, list); return list
+    }
+    fun put(context: android.content.Context, id: String, peaks: List<Float>) {
+        val bars = 48
+        val reduced = List(bars) { i ->
+            val from = i * peaks.size / bars
+            val to = ((i + 1) * peaks.size / bars).coerceAtLeast(from + 1).coerceAtMost(peaks.size)
+            if (from >= peaks.size) 0f else peaks.subList(from, to).maxOrNull()?.coerceIn(0f, 1f) ?: 0f
+        }
+        memory.put(id, reduced)
+        val encoded = reduced.joinToString("") { (48 + (it * 40).toInt()).toChar().toString() }
+        context.getSharedPreferences("chaty_voice_waves", android.content.Context.MODE_PRIVATE).edit().putString(id, encoded).apply()
+    }
+}

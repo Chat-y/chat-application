@@ -31,13 +31,25 @@ object ChatTranslationPolicy {
     fun normalizeTarget(code: String?): String =
         code?.takeIf { supported(it) } ?: DEFAULT_TARGET
 
-    fun endpoint(text: String, target: String): String {
+    /** Source code that asks the service to work out the language itself. */
+    const val DETECT = "auto"
+
+    fun endpoint(text: String, target: String, source: String = DETECT): String {
         require(text.isNotBlank()) { "Nothing to translate" }
         require(text.length <= MAX_CHARS) { "Message is too long to translate online" }
         require(supported(target)) { "Unsupported target language: $target" }
+        require(source == DETECT || supported(source)) { "Unsupported source language: $source" }
         val q = java.net.URLEncoder.encode(text, "UTF-8")
-        return "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$target&dt=t&q=$q"
+        return "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$source&tl=$target&dt=t&q=$q"
     }
+
+    /** The language the service found the text to be in (third element of the response), if it said. */
+    fun parseDetectedSource(body: String): String? = try {
+        org.json.JSONArray(body).optString(2, "").takeIf { it.isNotBlank() && it != "null" }
+    } catch (e: org.json.JSONException) { null }
+
+    fun labelFor(code: String?): String? = languages.firstOrNull { it.code == code }?.label
+        ?: code?.substringBefore('-')?.let { base -> languages.firstOrNull { it.code == base }?.label }
 
     /** Response shape: [[["translated","source",...],...],...]; join segments. */
     fun parseResponse(body: String): String? {

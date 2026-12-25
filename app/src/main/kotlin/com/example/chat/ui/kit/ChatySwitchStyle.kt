@@ -17,6 +17,8 @@ fun chatySwitchColors(
     checkedTrackColor: Color = LocalAppColors.current.primary,
 ): SwitchColors {
     val c = LocalAppColors.current
+    // Liquid Glass switches take their colours from the central tokens.
+    if (chatyGlassOn()) return com.example.chat.ui.kit.liquidglass.liquidGlassSwitchColors(checkedTrackColor)
     val offThumb = c.foregroundSecondary
     val offTrack = c.foregroundSecondary.copy(alpha = 0.22f)
     val offBorder = c.foregroundSecondary.copy(alpha = 0.7f)

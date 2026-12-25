@@ -1,5 +1,7 @@
 package com.example.chat.ui.settings.templates
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import com.example.chat.ui.icons.ChatyIconId
 import com.example.chat.ui.icons.ChatyIcon
 import androidx.compose.foundation.background
@@ -352,65 +354,57 @@ fun TemplatesSettingsScreen(
                 matchingTemplates.forEach { tmpl ->
                     val isBase = config.baseTemplate == tmpl.id
                     item(key = "tmpl-${tmpl.id.key}") {
+                        // Owner, 2026-12-25: template cards redesigned as showcase cards. The layout preview sits on a
+                        // tinted stage at the top, edge to edge; an "In use" badge marks the current one; the name and a
+                        // one-line description sit under it with a round Apply button on the right. Previous: a bordered
+                        // box with the name, the preview, a long caption and a full-width "Apply Complete Template".
+                        val shape = RoundedCornerShape(26.dp)
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 16.dp)
-                                .background(colors.surfaceSecondary, RoundedCornerShape(20.dp))
-                                .border(
-                                    width = if (isBase) 2.dp else 1.dp,
-                                    color = if (isBase) colors.primary else colors.border,
-                                    shape = RoundedCornerShape(20.dp),
-                                )
-                                .padding(16.dp),
+                                .padding(bottom = 18.dp)
+                                .shadow(if (isBase) 10.dp else 4.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                .clip(shape)
+                                .background(colors.surfaceElevated)
+                                .then(if (isBase) Modifier.border(2.dp, colors.primary, shape) else Modifier),
                         ) {
-                            Text(
-                                tmpl.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.W800,
-                                color = colors.foreground,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                tmpl.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.foregroundSecondary,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            AppliedPairPreview(
-                                palette = palette,
-                                layout = appliedTemplateLayout(tmpl.id, preferences),
-                                applyTemplateConversation = true,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "After Apply Complete Template: this layout with your current colours. Component overrides are cleared. Wallpaper and the finer Home UI styling are not drawn.",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.foregroundSecondary,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            // Previous: Button(
-                            // Previous: onClick = { applyCandidate = tmpl },
-                            // Previous: enabled = !(isBase && overridesCount == 0),
-                            // Previous: modifier = Modifier.fillMaxWidth(),
-                            // Previous: shape = RoundedCornerShape(12.dp),
-                            // Previous: colors = ButtonDefaults.buttonColors(
-                            // Previous: containerColor = if (isBase) colors.surfaceElevated else colors.primary,
-                            // Previous: contentColor = if (isBase) colors.foregroundSecondary else Color.White,
-                            // Previous: ),
-                            // Previous: ) {
-                            // Previous: Text(if (isBase && overridesCount == 0) "Currently Used" else "Apply Complete Template")
-                            // Previous: }
-                            com.example.chat.ui.kit.ChatyActionButton(
-                                onClick = { applyCandidate = tmpl },
-                                enabled = !(isBase && overridesCount == 0),
-                                modifier = Modifier.fillMaxWidth(),
-                                containerColor = if (isBase) colors.surfaceElevated else colors.primary,
-                                contentColor = if (isBase) colors.foregroundSecondary else colors.onPrimary,
-                                label = if (isBase && overridesCount == 0) "Currently Used" else "Apply Complete Template",
-                            )
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.16f), colors.primary.copy(alpha = 0.04f))))
+                                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                            ) {
+                                AppliedPairPreview(
+                                    palette = palette,
+                                    layout = appliedTemplateLayout(tmpl.id, preferences),
+                                    applyTemplateConversation = true,
+                                )
+                                if (isBase) Text(
+                                    if (overridesCount == 0) "In use" else "In use · customised",
+                                    Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(12.dp)).background(colors.primary)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    color = colors.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.W700,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(tmpl.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W800, color = colors.foreground,
+                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text(tmpl.description, style = MaterialTheme.typography.bodySmall, color = colors.foregroundSecondary,
+                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                val usedAsIs = isBase && overridesCount == 0
+                                Box(
+                                    Modifier.height(42.dp).clip(RoundedCornerShape(21.dp))
+                                        .background(if (usedAsIs) colors.foreground.copy(alpha = 0.06f) else colors.primary)
+                                        .clickable(enabled = !usedAsIs, role = androidx.compose.ui.semantics.Role.Button) { applyCandidate = tmpl }
+                                        .padding(horizontal = 18.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (usedAsIs) "Using" else "Apply", color = if (usedAsIs) colors.foregroundSecondary else colors.onPrimary,
+                                        fontSize = 14.sp, fontWeight = FontWeight.W700)
+                                }
+                            }
                         }
                     }
                 }

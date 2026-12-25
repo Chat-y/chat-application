@@ -12,9 +12,24 @@ import kotlinx.coroutines.launch
  *  factory install (the Dart side loads the native library at service first
  *  use; installing at app start keeps first-use latency off the UI path),
  *  then locator setup + persisted auth session restore. */
-class ChatyApplication : Application() {
+class ChatyApplication : Application(), coil.ImageLoaderFactory {
+    /**
+     * Photos offline (owner, 2026-12-25: profile photos and covers should show like other messengers do, even with
+     * a weak or no connection). Pictures are kept on the phone and shown from there next time, whatever caching
+     * hints the server sends; a fresh copy is still fetched when the connection allows.
+     */
+    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
+        .respectCacheHeaders(false)
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.20).build() }
+        .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("chaty_images")).maxSizeBytes(160L * 1024 * 1024).build() }
+        .crossfade(true)
+        .build()
+
     override fun onCreate() {
         super.onCreate()
+        // Keep the reason for an unexpected close on this phone, so the next launch can offer to copy it.
+        com.example.chat.ui.kit.ChatyCrashReport.install(this)
+        com.example.chat.ui.kit.ChatyCrashReport.collectExitReasons(this)
         // Tamper guard (patch 26): collect signature / debugger / emulator /
         // hook signals off the UI thread in report-only mode. Enforcement still
         // runs before engine/locator setup; every probe failure is

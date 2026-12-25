@@ -9,7 +9,7 @@ package com.example.chat.ui.core.controllers
  * settings screen) compile against one canonical contract. Pure JVM.
  */
 
-enum class LauncherIconVariant { bird, warm, outline, obsidian, glass, signal, fold }
+enum class LauncherIconVariant { bird, warm, outline, obsidian, glass, signal, fold, dots, ring, santa, diya }
 
 enum class BrandIconSource { bundled, custom }
 
@@ -25,6 +25,10 @@ val LauncherIconVariant.title: String
         LauncherIconVariant.glass -> "Spatial Glass"
         LauncherIconVariant.signal -> "Signal"
         LauncherIconVariant.fold -> "Fold"
+        LauncherIconVariant.dots -> "Chat Bubble"
+        LauncherIconVariant.ring -> "Bubble Line"
+        LauncherIconVariant.santa -> "Christmas"
+        LauncherIconVariant.diya -> "Festival Lights"
     }
 
 val LauncherIconVariant.subtitle: String
@@ -36,6 +40,10 @@ val LauncherIconVariant.subtitle: String
         LauncherIconVariant.glass -> "Layered translucent glass facets with soft reflections"
         LauncherIconVariant.signal -> "Warm presence pulse geometry with core Chaty mark"
         LauncherIconVariant.fold -> "Origami dimensional folded conversation surfaces"
+        LauncherIconVariant.dots -> "White speech bubble with three dots on bright blue"
+        LauncherIconVariant.ring -> "Outlined bubble with sky dots on deep navy"
+        LauncherIconVariant.santa -> "Speech bubble in a green festive hat on red"
+        LauncherIconVariant.diya -> "A glowing lamp with a warm flame on deep amber"
     }
 
 val LauncherIconVariant.androidAlias: String get() = name

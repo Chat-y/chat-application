@@ -194,6 +194,8 @@ fun GbSettingRow(
                     maxLines = subtitleMaxLines.coerceAtLeast(1), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
+        // Keeps long titles and subtitles clear of the switch, dot or chevron.
+        Spacer(Modifier.width(12.dp))
         when {
             switchValue != null && onSwitchChanged != null -> Box(Modifier.clearAndSetSemantics { }) {
                 GbCustomSwitch(switchValue, onSwitchChanged, interactive = false)
@@ -245,7 +247,7 @@ fun GbSliderTile(
             Spacer(Modifier.height(4.dp))
             Text(subtitle, color = Color(config.secondaryTextColor), fontSize = 12.sp)
         }
-        Slider(
+        com.example.chat.ui.kit.ChatyFluidSlider(
             modifier = Modifier.semantics { stateDescription = "${value.toInt()}${unit ?: suffix}" },
             value = value.coerceIn(min, max),
             onValueChange = onChanged,

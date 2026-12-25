@@ -1,5 +1,6 @@
 package com.example.chat.island.engine
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -52,6 +53,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -95,6 +103,7 @@ internal data class IslandLook(
     val outline: Boolean = true, val haptics: Boolean = false, val accent: Color? = null,
     val styles: Map<String, KindStyle> = emptyMap(),
     val detail: IslandMessageDetail = IslandMessageDetail.Full, val musicControls: Boolean = true,
+    val ink: Color = Color.Black, val still: Boolean = false, val depth: Boolean = true,
 ) {
     fun styleOf(content: IslandMode): KindStyle = kindOf(content)?.let { styles[it.key] } ?: KindStyle()
 }
@@ -114,8 +123,14 @@ internal fun rememberIslandLook(): IslandLook {
     val styles by IslandSettings.kindStyles.collectAsState()
     val detail by IslandSettings.messageDetail.collectAsState()
     val musicControls by IslandSettings.musicControls.collectAsState()
-    return IslandLook(scale, width, height, corner, IslandMotionStyle.of(motion), speed, outline, haptics,
-        if (ownAccent) Color(seed) else null, styles, IslandMessageDetail.of(detail), musicControls)
+    val tone by IslandSettings.fillTone.collectAsState()
+    val opacity by IslandSettings.fillOpacity.collectAsState()
+    val saverOption by IslandSettings.batterySaver.collectAsState()
+    val saving = saverOption && rememberPhoneBatterySaver()
+    val depth by IslandSettings.depth.collectAsState()
+    return IslandLook(scale, width, height, corner, IslandMotionStyle.of(motion), speed, outline && !saving, haptics,
+        if (ownAccent) Color(seed) else null, styles, IslandMessageDetail.of(detail), musicControls,
+        islandInk(tone, opacity), saving, depth && !saving)
 }
 
 /** What touches lead to. The settings preview has its own, so it never acts on real activities. */
@@ -207,7 +222,7 @@ internal fun IslandSurface(
     val density = remember(base, zoom, style.text) { Density(base.density * zoom, base.fontScale * style.text) }
     CompositionLocalProvider(LocalDensity provides density) {
         val reduce = rememberChatyReduceMotion()
-        val palette = rememberIslandPalette(look.accent ?: (primary.content as? IslandMode.Media)?.accent?.let { Color(it) })
+        val palette = rememberIslandPalette(look.accent ?: (primary.content as? IslandMode.Media)?.accent?.let { Color(it) }, look.ink, look.still)
         val view = LocalView.current
         val scope = rememberCoroutineScope()
         val latest by rememberUpdatedState(handlers)
@@ -238,10 +253,16 @@ internal fun IslandSurface(
         }
 
         val messageStack = !pill && islandRank(primary.content) == IslandRank.Message
+        // Your picture on the pill (owner, 2026-12-25): with a picture set, the open island grows to the picture's own
+        // shape, so a square photo opens a square island and a wide one a wide card. Content still sets the least height.
+        val pictureShapeOn by IslandSettings.customImage.collectAsState()
+        val pictureAspect by IslandSettings.customImageAspect.collectAsState()
         val target = with(density) {
+            val openWidth = if (leaving) pillPx else widthOf(primary.content, form).dp.toPx()
             IslandTarget(
-                width = if (leaving) pillPx else widthOf(primary.content, form).dp.toPx(),
-                height = if (pill) pillPx else cardHeight,
+                width = openWidth,
+                height = if (pill) pillPx else if (pictureShapeOn && form == IslandForm.Card)
+                    maxOf(cardHeight, openWidth / pictureAspect.coerceIn(0.8f, 3f)).coerceAtMost(openWidth * 1.15f) else cardHeight,
                 corner = islandCorner(!pill, pillHeight, look.corner, style).dp.toPx(),
                 pair = state.phase == IslandPhase.MinimalPair,
                 leaving = leaving,
@@ -264,9 +285,10 @@ internal fun IslandSurface(
                     val spring = islandSpring(opening, look.motion, look.speed).pixels(reduce)
                     report?.invoke(boundsOf(motion.width.value, motion.height.value, to.copy(pair = to.pair || motion.split.value > 0f))
                         .union(boundsOf(to.width, to.height, to)))
+                    val (widthWait, heightWait) = if (reduce) 0L to 0L else islandAxisDelays(look.motion, opening)
                     joinAll(
-                        launch { motion.width.animateTo(to.width, spring) },
-                        launch { motion.height.animateTo(to.height, spring) },
+                        launch { if (widthWait > 0) kotlinx.coroutines.delay(widthWait); motion.width.animateTo(to.width, spring) },
+                        launch { if (heightWait > 0) kotlinx.coroutines.delay(heightWait); motion.height.animateTo(to.height, spring) },
                         launch { motion.corner.animateTo(to.corner, spring) },
                         launch {
                             motion.split.animateTo(if (to.pair) 1f else 0f,
@@ -293,6 +315,39 @@ internal fun IslandSurface(
         LaunchedEffect(state.phase, primary.key) {
             if (look.haptics && !pill) ChatyHapticsPort.light(view)
         }
+        // On unlock the island grows out of the camera hole (owner, 2026-12-25): it starts as a small circle where
+        // the camera sits, swells into a round drop, then stretches out to both sides, instead of arriving from
+        // anywhere else.
+        val unlockScope = rememberCoroutineScope()
+        val unlockContext = androidx.compose.ui.platform.LocalContext.current
+        DisposableEffect(unlockContext, reduce) {
+            val receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+                    if (reduce) return
+                    unlockScope.launch {
+                        val hole = pillPx * 0.62f
+                        motion.width.snapTo(hole); motion.height.snapTo(hole); motion.corner.snapTo(hole / 2f)
+                        motion.presence.snapTo(1f)
+                        // First the circle swells to the pill's height, still round.
+                        joinAll(
+                            launch { motion.width.animateTo(pillPx, spring(dampingRatio = 0.55f, stiffness = 520f)) },
+                            launch { motion.height.animateTo(pillPx, spring(dampingRatio = 0.55f, stiffness = 520f)) },
+                            launch { motion.corner.animateTo(pillPx / 2f, spring(dampingRatio = 0.55f, stiffness = 520f)) },
+                        )
+                        // Then it stretches sideways into the island it should be.
+                        val to = goal
+                        joinAll(
+                            launch { motion.width.animateTo(to.width, spring(dampingRatio = 0.68f, stiffness = 300f)) },
+                            launch { motion.height.animateTo(to.height, spring(dampingRatio = 0.72f, stiffness = 300f)) },
+                            launch { motion.corner.animateTo(to.corner, spring(dampingRatio = 0.72f, stiffness = 300f)) },
+                        )
+                    }
+                }
+            }
+            val filter = android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT)
+            runCatching { androidx.core.content.ContextCompat.registerReceiver(unlockContext, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED) }
+            onDispose { runCatching { unlockContext.unregisterReceiver(receiver) } }
+        }
 
         // The second activity is remembered while it flows back into the pill.
         val beside = arrangement.secondary.takeIf { state.phase == IslandPhase.MinimalPair }
@@ -301,9 +356,102 @@ internal fun IslandSurface(
         val bubbleDrawn by remember { derivedStateOf { motion.split.value > 0.02f } }
         val edges = animateFloatAsState(target.edges.toFloat(), ChatySprings.message.fraction(reduce), label = "islandStack")
 
+        val customImageOn by IslandSettings.customImage.collectAsState()
+        val customImageRev by IslandSettings.customImageRev.collectAsState()
+        val islandContext = androidx.compose.ui.platform.LocalContext.current
+        val islandPicture = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, customImageOn, customImageRev) {
+            value = if (!customImageOn) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { android.graphics.BitmapFactory.decodeFile(java.io.File(islandContext.filesDir, "island_bg.png").path)?.asImageBitmap() }.getOrNull()
+            }
+        }
+        // Festival decorations on the pill itself, swaying slowly (owner, 2026-12-25). Read in the draw phase only.
+        val festivalNow = rememberIslandFestival()
+        val festivalLoop = androidx.compose.animation.core.rememberInfiniteTransition(label = "islandFestival")
+        val festivalSway = festivalLoop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(if (festivalNow != null && !reduce) 3600 else 600_000, easing = androidx.compose.animation.core.LinearEasing)), label = "islandFestivalT")
+        val frameId by IslandSettings.edgeFrame.collectAsState()
+        val frameThick by IslandSettings.frameThickness.collectAsState()
+        val frameLight by IslandSettings.frameIntensity.collectAsState()
+        val frameSpeed by IslandSettings.frameSpeed.collectAsState()
+        val frame = if (look.still) IslandEdgeFrame.Off else IslandEdgeFrame.of(frameId)
+        val frameLoop = androidx.compose.animation.core.rememberInfiniteTransition(label = "islandFrame")
+        val frameT = frameLoop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(if (frame != IslandEdgeFrame.Off && !reduce) (3200 / frameSpeed.coerceIn(0.2f, 3f)).toInt() else 600_000,
+                easing = androidx.compose.animation.core.LinearEasing)), label = "islandFrameT")
+        val framePx = with(density) { frameThick.dp.toPx() }
+        val liquidOn by IslandSettings.batteryLiquid.collectAsState()
+        val charging = (primary.content as? IslandMode.Charging)?.takeIf { liquidOn && it.connected && !look.still }
+        val liquidT = frameLoop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(if (charging != null && !reduce) 2400 else 600_000, easing = androidx.compose.animation.core.LinearEasing)), label = "islandLiquidT")
+        // Notification arrival (owner's island spec): the island swells briefly as it takes a new message in, and/or a
+        // soft ring spreads out from it. Off by default; still under battery saver and reduced motion.
+        val arrival by IslandSettings.arrivalEffect.collectAsState()
+        val swell = remember { Animatable(0f) }
+        val ring = remember { Animatable(1f) }
+        val arrivalKey = (primary.content as? IslandMode.Notification)?.let { primary.key + ":" + primary.since }
+        LaunchedEffect(arrivalKey) {
+            if (arrivalKey == null || arrival == 0 || reduce || look.still) return@LaunchedEffect
+            if (arrival == 1 || arrival == 3) launch {
+                swell.snapTo(0f)
+                swell.animateTo(1f, androidx.compose.animation.core.tween(140))
+                swell.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 380f))
+            }
+            if (arrival == 2 || arrival == 3) launch { ring.snapTo(0f); ring.animateTo(1f, androidx.compose.animation.core.tween(900)) }
+        }
+        val ringReach = with(density) { 26.dp.toPx() }
         Box(
-            modifier.fillMaxSize().drawBehind {
-                drawIsland(motion, edges.value, pillPx, gap, edgeStep, palette, look.outline)
+            modifier.fillMaxSize()
+                .graphicsLayer {
+                    val g = swell.value
+                    scaleX = 1f + g * 0.05f; scaleY = 1f + g * 0.14f
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                }
+                .drawBehind {
+                if (ring.value < 1f) {
+                    val w = motion.width.value; val h = motion.height.value
+                    val grow = ring.value * ringReach
+                    val left = size.width / 2f + motion.drag.value.x - w / 2f - grow
+                    drawRoundRect(palette.accent.copy(alpha = (1f - ring.value) * 0.45f), androidx.compose.ui.geometry.Offset(left, motion.drag.value.y - grow * 0.4f),
+                        androidx.compose.ui.geometry.Size(w + grow * 2f, h + grow * 1.4f),
+                        androidx.compose.ui.geometry.CornerRadius(motion.corner.value + grow),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx() * (1f - ring.value * 0.6f)))
+                }
+                drawIsland(motion, edges.value, pillPx, gap, edgeStep, palette, look.outline, look.depth, islandPicture.value)
+                if (charging != null) {
+                    // Battery liquid: the pill fills from the bottom to the battery level, with a gentle wave on top.
+                    val w = motion.width.value; val h = motion.height.value
+                    val left = size.width / 2f + motion.drag.value.x - w / 2f; val top = motion.drag.value.y
+                    val level = (charging.percent / 100f).coerceIn(0.04f, 1f)
+                    val tint = when { charging.percent >= 50 -> Color(0xFF34C759); charging.percent >= 20 -> Color(0xFFFFB020); else -> Color(0xFFFF453A) }
+                    val clip = androidx.compose.ui.graphics.Path().apply {
+                        addRoundRect(androidx.compose.ui.geometry.RoundRect(left, top, left + w, top + h, androidx.compose.ui.geometry.CornerRadius(motion.corner.value.coerceIn(0f, minOf(w, h) / 2f))))
+                    }
+                    clipPath(clip) {
+                        val surface = top + h * (1f - level)
+                        val amp = h * 0.06f
+                        val wave = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(left, top + h); lineTo(left, surface)
+                            var x = 0f
+                            while (x <= w) {
+                                lineTo(left + x, surface + amp * kotlin.math.sin((x / w) * 4f * Math.PI.toFloat() + liquidT.value * 2f * Math.PI.toFloat()))
+                                x += 4f
+                            }
+                            lineTo(left + w, top + h); close()
+                        }
+                        drawPath(wave, tint.copy(alpha = 0.32f * motion.presence.value.coerceIn(0f, 1f)))
+                    }
+                }
+                if (frame != IslandEdgeFrame.Off) {
+                    val w = motion.width.value; val h = motion.height.value
+                    val a = motion.presence.value.coerceIn(0f, 1f) * carried(motion.drag.value)
+                    drawIslandEdgeFrame(frame, size.width / 2f + motion.drag.value.x - w / 2f, motion.drag.value.y, w, h,
+                        motion.corner.value.coerceIn(0f, minOf(w, h) / 2f), frameT.value, framePx, frameLight, a)
+                }
+                if (festivalNow != null) {
+                    val w = motion.width.value; val h = motion.height.value
+                    val a = motion.presence.value.coerceIn(0f, 1f) * carried(motion.drag.value)
+                    drawIslandFestival(festivalNow.id, size.width / 2f + motion.drag.value.x - w / 2f, motion.drag.value.y, w, h, a, festivalSway.value)
+                }
             },
         ) {
             Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopCenter, unbounded = true)) {
@@ -448,7 +596,7 @@ private fun bubbleCentre(motion: IslandShapeMotion, diameter: Float, gap: Float)
 
 private fun DrawScope.drawIsland(
     motion: IslandShapeMotion, edges: Float, diameter: Float, gap: Float, edgeStep: Float,
-    palette: IslandPalette, outline: Boolean,
+    palette: IslandPalette, outline: Boolean, depth: Boolean = true, picture: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
     val width = motion.width.value
     val height = motion.height.value
@@ -466,24 +614,61 @@ private fun DrawScope.drawIsland(
         drawRoundRect(lerp(palette.ink, palette.text, .26f - .08f * i), Offset(left + inset, top + (i - 1 + out) * edgeStep),
             Size((width - inset * 2f).coerceAtLeast(0f), height), corner, alpha = alpha * out)
     }
+    if (depth && alpha > 0.01f) {
+        // A soft shadow under the pill, offset down, so it reads as floating above the screen.
+        drawIntoCanvas { canvas ->
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.TRANSPARENT
+                setShadowLayer(14.dp.toPx(), 0f, 6.dp.toPx(), android.graphics.Color.argb((110 * alpha).toInt(), 0, 0, 0))
+            }
+            canvas.nativeCanvas.drawRoundRect(left + 4.dp.toPx(), top + 2.dp.toPx(), left + width - 4.dp.toPx(), top + height,
+                corner.x, corner.y, paint)
+        }
+    }
     drawRoundRect(palette.ink, Offset(left, top), Size(width, height), corner, alpha = alpha)
+    if (picture != null && alpha > 0.01f && height > 4f) {
+        // The person's picture fills the island, centred and cropped like CSS cover, with a dark veil so the white
+        // text stays readable. As the island opens, the same picture grows with it.
+        val path = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(left, top, left + width, top + height, corner)) }
+        clipPath(path) {
+            val scale = maxOf(width / picture.width, height / picture.height)
+            val w = picture.width * scale; val h = picture.height * scale
+            drawImage(picture, srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                srcSize = androidx.compose.ui.unit.IntSize(picture.width, picture.height),
+                dstOffset = androidx.compose.ui.unit.IntOffset((centre - w / 2f).roundToInt(), (top + (height - h) / 2f).roundToInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(w.roundToInt(), h.roundToInt()), alpha = alpha)
+            drawRect(Color.Black.copy(alpha = .42f * alpha), Offset(left, top), Size(width, height))
+        }
+    }
+    if (depth && alpha > 0.01f && height > 4f) {
+        // Light from above on the upper half, a darker lower edge, and a thin bright rim along the top: a raised pill.
+        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .16f), Color.White.copy(alpha = .03f), Color.Transparent),
+            startY = top, endY = top + height * .6f), Offset(left, top), Size(width, height), corner, alpha = alpha)
+        drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .35f)),
+            startY = top + height * .55f, endY = top + height), Offset(left, top), Size(width, height), corner, alpha = alpha)
+        val rim = .8.dp.toPx()
+        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .38f), Color.White.copy(alpha = .04f), Color.White.copy(alpha = .10f)),
+            startY = top, endY = top + height), Offset(left + rim / 2f, top + rim / 2f), Size(width - rim, height - rim), corner, style = Stroke(rim), alpha = alpha)
+    }
 
     val split = motion.split.value
     if (split > 0.02f) {
-        val radius = diameter / 2f
-        val middle = top + radius
-        val from = centre + width / 2f - radius
+        val full = diameter / 2f
+        val middle = top + full
+        val from = centre + width / 2f - full
         val to = centre + bubbleCentre(motion, diameter, gap)
+        // The new cell starts smaller inside the island's end and swells to full size as it pulls away.
+        val radius = full * (0.62f + 0.38f * split.coerceIn(0f, 1f))
         drawCircle(palette.ink, radius, Offset(to, middle), alpha = alpha)
         val neck = islandNeck(to - from, diameter, ISLAND_NECK_BREAK.dp.toPx())
         if (neck > 0.5f && to > from) {
             // A quadratic passes half way to its control point, so this makes the middle exactly `neck` high.
-            val pull = neck * 2f - radius
+            val pull = neck * 2f - (full + radius) / 2f
             drawPath(Path().apply {
-                moveTo(from, middle - radius)
+                moveTo(from, middle - full)
                 quadraticTo((from + to) / 2f, middle - pull, to, middle - radius)
                 lineTo(to, middle + radius)
-                quadraticTo((from + to) / 2f, middle + pull, from, middle + radius)
+                quadraticTo((from + to) / 2f, middle + pull, from, middle + full)
                 close()
             }, palette.ink, alpha = alpha)
         }

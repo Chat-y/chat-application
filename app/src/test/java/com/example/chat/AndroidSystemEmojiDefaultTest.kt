@@ -13,7 +13,8 @@ class AndroidSystemEmojiDefaultTest {
         assertEquals(ChatyEmojiPack.SYSTEM, ChatyEmojiPack.normalize(""))
         assertEquals(ChatyEmojiPack.SYSTEM, ChatyEmojiPack.normalize("Chaty"))
         assertEquals(ChatyEmojiPack.SYSTEM, ChatyEmojiPack.normalize("iOS"))
-        assertEquals(listOf(ChatyEmojiPack.SYSTEM), ChatyEmojiPack.ORDER)
+        // Owner, 2026-12-25: animated pack first, phone emoji as the opt-out.
+        assertEquals(listOf(ChatyEmojiPack.MICROSOFT), ChatyEmojiPack.ORDER) // Chaty Animated is the only set (owner, 2026-12-25)
         assertNull(ChatyEmojiPack.assetPack(ChatyEmojiPack.SYSTEM))
         assertNull(ChatyEmojiPack.assetPathFor(ChatyEmojiPack.SYSTEM, "😀"))
         assertEquals("Android system", UniversalPreferences().emojiStyle)

@@ -317,15 +317,13 @@ class ChatyNotificationCoordinator(
             if (session.callId != callId || !session.isActive) return@withAuthScope
             muted = session.isMuted
             mute = registry.register(expected, ChatyNotificationPolicy.ACTION_MUTE, callId = callId)
-            hangup = registry.register(expected, ChatyNotificationPolicy.ACTION_HANGUP, callId = callId)
         }
         val muteNonce = mute ?: return emptyList()
-        val hangupNonce = hangup ?: return emptyList()
+        // Hang up is not offered on the floating window itself. Its buttons sit where people tap to open the
+        // window, so a tap meant to open the call ended it. Hang up stays on the call screen and notification.
         return listOf(
             ChatyNotificationPoster.pipAction(context, ChatyNotificationPolicy.ACTION_MUTE, muteNonce,
                 if (muted) "Unmute" else "Mute", if (muted) com.example.chat.R.drawable.ic_notif_mic_off else com.example.chat.R.drawable.ic_notif_mic),
-            ChatyNotificationPoster.pipAction(context, ChatyNotificationPolicy.ACTION_HANGUP, hangupNonce,
-                "Hang up", com.example.chat.R.drawable.ic_notif_hangup),
         )
     }
 
@@ -349,7 +347,15 @@ class ChatyNotificationCoordinator(
         if (e.action != action) return
         val account = e.scope
         // The exact scope the action was built for must still be the live one.
-        if (api.authSnapshot() !== account || account.token.isNullOrBlank()) return
+        // Owner, 2026-12-25: Mute and Speaker on the call notification and the island did nothing. A token refresh
+        // during the call replaces the scope object, so the identity check failed for every later tap. Call controls
+        // now accept the same signed-in account (same user, workspace and server); messages keep the strict check.
+        val callControl = action == ChatyNotificationPolicy.ACTION_MUTE || action == ChatyNotificationPolicy.ACTION_SPEAKER ||
+            action == ChatyNotificationPolicy.ACTION_HANGUP
+        val live = api.authSnapshot()
+        val sameAccount = live === account || (callControl && live.userId == account.userId &&
+            live.tenantId == account.tenantId && live.baseUrl == account.baseUrl && !live.token.isNullOrBlank())
+        if (!sameAccount || (live === account && account.token.isNullOrBlank())) return
         when (action) {
             ChatyNotificationPolicy.ACTION_REPLY -> {
                 val id = e.conversationId ?: return
@@ -378,11 +384,11 @@ class ChatyNotificationCoordinator(
             ChatyNotificationPolicy.ACTION_DISMISS -> e.conversationId?.let { lane.cancelMessageFor(account, it) }
             ChatyNotificationPolicy.ACTION_MUTE -> {
                 val id = e.callId ?: return
-                api.withAuthScope(account) { if (callOk(id)) calls.toggleMute() }
+                api.withAuthScope(live) { if (callOk(id)) calls.toggleMute() }
             }
             ChatyNotificationPolicy.ACTION_HANGUP -> {
                 val id = e.callId ?: return
-                api.withAuthScope(account) { if (callOk(id)) calls.endCall("ended") }
+                api.withAuthScope(live) { if (callOk(id)) calls.endCall("ended") }
             }
             ChatyNotificationPolicy.ACTION_SPEAKER -> {
                 val id = e.callId ?: return

@@ -449,7 +449,7 @@ fun SecurityCenterScreen(
                 )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 
     val setupAdapter = remember(lockService) { LockSetupServiceAdapter(lockService) }

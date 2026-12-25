@@ -72,14 +72,10 @@ class ApiConfigClientTest {
         var client = ApiConfigClient({ "https://api.test" }, { "t" }, { "tok" }, transport, cache)
         assertTrue(client.fetch() is ApiConfigClient.FetchResult.Updated)
         assertEquals("\"cfg-b\"", cache.read()!!.etag)
-        // Mid-session: a newer document is staged, not activated.
+        // Mid-session (owner, 2026-12-25): server switches apply at once, so a newer document is active right away.
         transport = ApiHttpTransport { _, _, _, _ -> 200 to body(1_000_002, "\"cfg-c\"", 50) }
         client = ApiConfigClient({ "https://api.test" }, { "t" }, { "tok" }, transport, cache)
         assertTrue(client.fetch() is ApiConfigClient.FetchResult.Updated)
-        assertEquals("\"cfg-b\"", cache.read()!!.etag)   // active unchanged
-        assertEquals("\"cfg-c\"", cache.readPending()!!.etag)
-        // Next app start: promote.
-        client.activatePending()
         assertEquals("\"cfg-c\"", cache.read()!!.etag)
         assertEquals(null, cache.readPending())
     }

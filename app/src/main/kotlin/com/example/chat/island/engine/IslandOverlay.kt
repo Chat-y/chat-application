@@ -70,6 +70,23 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
         val tree = WindowTree()
         val content = ComposeView(host)
         val signals = SystemSignals(host) { refresh() }
+        /** Panic shake: a hard shake hides the island for a minute. */
+        private val shake = object : android.hardware.SensorEventListener {
+            private var last = 0L
+            private val sensors = host.getSystemService(android.hardware.SensorManager::class.java)
+            fun start() { sensors?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let { sensors.registerListener(this, it, android.hardware.SensorManager.SENSOR_DELAY_UI) } }
+            fun stop() { sensors?.unregisterListener(this) }
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val g = kotlin.math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / android.hardware.SensorManager.GRAVITY_EARTH
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (g > 2.7f && now - last > 1500L) {
+                    last = now
+                    content.animate().alpha(0f).setDuration(120).start()
+                    content.postDelayed({ content.animate().alpha(1f).setDuration(240).start() }, 60_000L)
+                }
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        }
         private var bounds: IslandBounds? = null
         private var typing = false
         private var expanded = false
@@ -99,10 +116,12 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
                 false
             }
             signals.start()
-            com.example.chat.ui.island.ChatyIslandFeed.start()
+            com.example.chat.ui.island.ChatyIslandFeed.start(host)
             windows.addView(content, layout)
             lifetime.launch { combine(IslandSettings.offsetX, IslandSettings.offsetY) { x, y -> x to y }.collect { refresh() } }
             lifetime.launch { IslandSettings.triggers.collect { signals.refreshSubscriptions() } }
+            lifetime.launch { IslandSettings.hideInRecordings.collect { refresh() } }
+            lifetime.launch { IslandSettings.panicShake.collect { on -> if (on) shake.start() else shake.stop() } }
             com.example.chat.ui.island.ChatyIslandTransfers.follow(lifetime) { com.example.chat.island.core.AppLanguage.wrap(host).getString(it) }
             lifetime.launch { IslandController.replying.collect { typing = it; refresh() } }
             lifetime.launch { IslandController.state.collect { expanded = it.phase == IslandPhase.Expanded; refresh() } }
@@ -118,6 +137,8 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
             val area = bounds
             val size = islandWindowSize(mode, area, margin, screen, (ROOM_DP * density).toInt())
             var flags = BASE_FLAGS
+            // Kept out of screenshots and screen recordings when chosen (owner's island spec, 2026-12-25).
+            if (IslandSettings.hideInRecordings.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
             if (!size.touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             if (!typing) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             // A touch anywhere else puts an open card away. Not while typing: the keyboard is "anywhere else".
@@ -142,6 +163,7 @@ class IslandOverlay(private val host: Context, private val windowType: Int) {
         fun close() {
             lifetime.cancel()
             signals.close()
+            shake.stop()
             if (hosts == 0) com.example.chat.ui.island.ChatyIslandFeed.stop()
             try { if (content.isAttachedToWindow) windows.removeViewImmediate(content) } catch (_: Exception) {}
             content.disposeComposition()

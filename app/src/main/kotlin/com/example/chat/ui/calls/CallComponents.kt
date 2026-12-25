@@ -1,5 +1,6 @@
 package com.example.chat.ui.calls
 
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -142,11 +143,17 @@ internal fun callFailureReason(session: ChatyCallSession): String? = when (sessi
         CallFailureStage.MICROPHONE_UNAVAILABLE, CallFailureStage.LOCAL_CAPTURE ->
             "The microphone could not start. Check microphone access."
         CallFailureStage.PERMISSION -> "Chaty needs microphone access to call."
-        CallFailureStage.FOREGROUND -> "Android stopped the call in the background."
+        // Previous text for every cause: "Android stopped the call in the background."
+        CallFailureStage.FOREGROUND -> com.example.chat.data.services.CallForegroundService.lastStartProblemText()
+            ?: "The call could not keep running. Keep Chaty open and try again."
         CallFailureStage.REST_SIGNAL_UNAVAILABLE, CallFailureStage.WS_SIGNAL_NOT_QUEUED ->
             "Chaty could not reach the server. Check your connection."
         CallFailureStage.REST_SIGNAL_UNAUTHORIZED -> "You are signed out. Sign in and call again."
-        else -> "The call could not be set up. Try again."
+        CallFailureStage.AUDIO_SESSION, CallFailureStage.INITIAL_ROUTE, CallFailureStage.AUDIO_FOCUS ->
+            "The call sound could not start. Disconnect Bluetooth and try again. (code ${session.failureStage?.name})"
+        CallFailureStage.ICE_CONFIG -> "Chaty could not get call servers from the server. (code ICE_CONFIG)"
+        // A short code so a failed call can be traced (owner, 2026-12-25). Previous: no code.
+        else -> "The call could not be set up. Try again. (code ${session.failureStage?.name ?: "UNKNOWN"})"
     }
     else -> null
 }
@@ -196,7 +203,22 @@ internal fun CallBackdrop(palette: CallPalette, person: CallPerson, style: CallB
                 ) else Brush.verticalGradient(listOf(veil.copy(alpha = 0.8f), veil.copy(alpha = 0.88f))),
             ))
         } else if (large) {
-            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // Calm light instead of shapes (owner, 2026-12-25: the circles and the giant faded letter looked like
+            // stuck-on widgets): two soft glows in the call's own colours drift very slowly behind the person.
+            val motion = callMotion()
+            val drift: State<Float>? = if (motion.loops) rememberInfiniteTransition(label = "call-glow").animateFloat(
+                0f, 1f, infiniteRepeatable(tween(14000, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Reverse), label = "call-glow-t") else null
+            Box(Modifier.fillMaxSize().drawBehind {
+                val t = drift?.value ?: 0.5f
+                val a = Offset(size.width * (0.18f + 0.18f * t), size.height * (0.28f + 0.06f * t))
+                val b = Offset(size.width * (0.86f - 0.14f * t), size.height * (0.78f - 0.05f * t))
+                drawRect(Brush.radialGradient(listOf(palette.ink.copy(alpha = 0.13f), Color.Transparent), a, size.maxDimension * 0.55f))
+                drawRect(Brush.radialGradient(listOf(palette.ink.copy(alpha = 0.08f), Color.Transparent), b, size.maxDimension * 0.6f))
+                // A gentle vignette keeps the edges quiet.
+                drawRect(Brush.radialGradient(listOf(Color.Transparent, palette.bottom.copy(alpha = 0.55f)),
+                    Offset(size.width / 2f, size.height * 0.45f), size.maxDimension * 0.78f))
+            })
+            if (false) BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val letter = minOf(maxWidth * 0.92f, maxHeight * 0.6f)
                 if (style == CallBackdropStyle.Depth) Box(Modifier.fillMaxSize().drawBehind {
                     drawCircle(palette.ink.copy(alpha = 0.10f), size.minDimension * 0.62f, Offset(size.width * 0.12f, size.height * 0.68f))
@@ -375,7 +397,7 @@ internal fun CallControl(
             Box(
                 Modifier.callPress(press).graphicsLayer { alpha = faint }.size(diameter)
                     .then(when (look) {
-                        CallControlLook.Glass -> Modifier.liquidGlass(shape, fill) { press.value }
+                        CallControlLook.Glass -> Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.ButtonIcon, shape, interactive = true, tintOverride = fill.copy(alpha = 1f)) { press.value }
                         CallControlLook.Outline -> Modifier.clip(shape).background(fill).border(1.5.dp, palette.ink.copy(alpha = 0.5f), shape)
                         else -> Modifier.clip(shape).background(fill)
                     }),
@@ -427,7 +449,7 @@ internal fun CallRoundAction(
     ) {
         Box(
             Modifier.callPress(press).size(diameter).then(
-                if (glass) Modifier.liquidGlass(CircleShape, fill.copy(alpha = 0.78f)) { press.value }
+                if (glass) Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.ButtonPrimary, CircleShape, interactive = true, tintOverride = fill.copy(alpha = 1f)) { press.value }
                 else Modifier.clip(CircleShape).background(fill),
             ),
             contentAlignment = Alignment.Center,
@@ -450,7 +472,7 @@ internal fun CallWideAction(
     val press = rememberCallPress(source)
     val view = LocalView.current
     val body = modifier.callPress(press).heightIn(min = height)
-        .then(if (glass) Modifier.liquidGlass(shape, fill) { press.value } else Modifier.clip(shape).background(fill))
+        .then(if (glass) Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.ButtonPrimary, shape, interactive = true, tintOverride = fill.copy(alpha = 1f)) { press.value } else Modifier.clip(shape).background(fill))
         .clickable(source, null, enabled = enabled, onClickLabel = label, role = Role.Button) {
             ChatyHapticsPort.threshold(view); onClick()
         }.padding(horizontal = 16.dp, vertical = 12.dp)

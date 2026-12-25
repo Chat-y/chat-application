@@ -154,6 +154,17 @@ private fun AboutMain(onBack: () -> Unit, onLicences: () -> Unit, onPolicy: () -
                     }
                 }, onTap = ::onVersionTap)
                 AboutText("Chats and group chats", "They travel over a secure connection (HTTPS), but are not end-to-end encrypted in this version. The Chaty service can read them.")
+                // Last problem report (owner, 2026-12-25): copy the report of the last crash or freeze any time.
+                val aboutContext = androidx.compose.ui.platform.LocalContext.current
+                val latestReport = remember { com.example.chat.ui.kit.ChatyCrashReport.latest(aboutContext) }
+                AboutRow(ChatyIconId.copy, "Copy last problem report",
+                    if (latestReport == null) "No crash or freeze recorded on this phone" else latestReport.lineSequence().drop(1).firstOrNull().orEmpty().removePrefix("Time: ")) {
+                    if (latestReport != null) {
+                        aboutContext.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("Chaty problem report", latestReport))
+                        android.widget.Toast.makeText(aboutContext, "Report copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
             ConnectedGroupHeading("Legal")
             ConnectedGroup {
@@ -166,7 +177,7 @@ private fun AboutMain(onBack: () -> Unit, onLicences: () -> Unit, onPolicy: () -
             }
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 
     confirmWithPhoneLock?.let { phoneLock ->

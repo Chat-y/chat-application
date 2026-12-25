@@ -41,18 +41,32 @@ object ChatyEmojiPack {
     /** Picker order: Chaty, iOS, Microsoft, OpenMoji, Telegram. */
     // Previous default order: Chaty first. Keep custom pack IDs as explicit choices.
     // Removed custom choices retained: listOf(SYSTEM, CHATY, IOS, MICROSOFT, OPENMOJI, TELEGRAM, TELEGRAM_LOTTIE, DRIVE_MOV)
-    val ORDER = listOf(SYSTEM)
+    // Owner, 2026-12-25: the animated pack used first is the default again; the phone's own emoji stay one tap away.
+    // Previous: val ORDER = listOf(SYSTEM)
+    const val SYSTEM_STATIC = "Phone emoji"
+    // Previous (build 27): listOf(MICROSOFT, SYSTEM_STATIC). Only Chaty Animated is offered now (owner, 2026-12-25).
+    val ORDER = listOf(MICROSOFT)
+
+    /** Shown name for a pack. Packs take Chaty's own names, never a company's. */
+    fun label(style: String): String = when (style) {
+        MICROSOFT -> "Chaty Animated"
+        SYSTEM_STATIC, SYSTEM -> "Phone emoji"
+        else -> style
+    }
 
     /**
      * Code-point named asset packs. Files are <hex>.<ext> under [dir] (lowercase
      * hex, or uppercase when [upperHex]); a missing file falls back to Chaty (Noto)
-     * for that emoji. Microsoft = Fluent Emoji Animated (MIT) converted to animated
+     * for that emoji. Microsoft id = Chaty Animated, the original 3D set from the first builds, as animated
      * WebP; OpenMoji = static colour PNG (CC BY-SA 4.0), never animated.
      */
     data class AssetPack(val id: String, val dir: String, val ext: String, val animated: Boolean, val upperHex: Boolean)
 
     val TELEGRAM_PACK = AssetPack(TELEGRAM, "emoji/telegram19", "webp", animated = true, upperHex = false)
-    val MICROSOFT_PACK = AssetPack(MICROSOFT, "emoji/fluent_animated", "webp", animated = true, upperHex = false)
+    // Owner, 2026-12-25: Chaty Animated is the original glossy 3D set from the app's first builds (132 faces, hands
+    // and hearts, the former drive pack), re-encoded small. It replaced the Fluent set briefly restored in build 23.
+    // Previous: AssetPack(MICROSOFT, "emoji/fluent_animated", "webp", animated = true, upperHex = false)
+    val MICROSOFT_PACK = AssetPack(MICROSOFT, "emoji/chaty_animated", "webp", animated = true, upperHex = false)
     val OPENMOJI_PACK = AssetPack(OPENMOJI, "emoji/openmoji", "png", animated = false, upperHex = true)
 
     fun assetPack(style: String): AssetPack? = when (style) {
@@ -66,6 +80,10 @@ object ChatyEmojiPack {
     /** Asset path for a single emoji in a code-point pack, or null for sequences / empty. */
     fun packAssetPath(pack: AssetPack, unicode: String): String? {
         val s = unicode.replace("\uFE0F", "")
+        // Chaty Animated also has a few joined sequences (shrug, facepalm, gesturing no), named by their code points.
+        if (pack === MICROSOFT_PACK && s.contains("\u200D") && s.codePointCount(0, s.length) > 1) {
+            return "${pack.dir}/" + s.codePoints().toArray().joinToString("-") { Integer.toHexString(it) } + ".${pack.ext}"
+        }
         if (s.isEmpty() || s.codePointCount(0, s.length) != 1) return null
         val hex = Integer.toHexString(s.codePointAt(0)).let { if (pack.upperHex) it.uppercase() else it }
         return "${pack.dir}/$hex.${pack.ext}"
@@ -250,7 +268,13 @@ object ChatyEmojiPack {
     // Previous absent/legacy default resolved to bundled custom artwork:
     // ORDER.firstOrNull { it != CHATY && it.equals(style, ignoreCase = true) } ?: CHATY
     // Previous saved-ID lookup: ORDER.firstOrNull { it.equals(style, ignoreCase = true) } ?: SYSTEM
-    fun normalize(@Suppress("UNUSED_PARAMETER") style: String?): String = SYSTEM
+    // Previous: fun normalize(style: String?): String = SYSTEM
+    // Animated emoji by default where the phone can play them (Android 9 and later); choosing "Phone emoji" keeps the
+    // phone's own glyphs. Older phones always use their own glyphs.
+    // Owner, 2026-12-25: Chaty Animated is the one emoji set. Any saved choice (including "Phone emoji") reads as
+    // Chaty Animated; the saved value itself is kept. Phones older than Android 9 cannot play it and use their own.
+    // Previous: style == SYSTEM_STATIC -> SYSTEM; iosSupported() -> MICROSOFT; else -> SYSTEM
+    fun normalize(@Suppress("UNUSED_PARAMETER") style: String?): String = if (iosSupported()) MICROSOFT else SYSTEM
 
     /** Animated WebP decoding needs android.graphics.ImageDecoder (API 28+). */
     fun iosSupported(sdk: Int = Build.VERSION.SDK_INT): Boolean = sdk >= 28
@@ -368,7 +392,10 @@ internal fun IosAnimatedEmoji(
     val d = drawable ?: return
     var view by remember { mutableStateOf<ImageView?>(null) }
     DisposableEffect(d) {
+        val counted = d is AnimatedImageDrawable && animate
+        if (counted) AnimatedEmojiBudget.started()
         onDispose {
+            if (counted) AnimatedEmojiBudget.stopped()
             if (d is AnimatedImageDrawable) d.stop()
             // Do not clear a replacement drawable installed by the next composition.
             view?.takeIf { it.drawable === d }?.setImageDrawable(null)

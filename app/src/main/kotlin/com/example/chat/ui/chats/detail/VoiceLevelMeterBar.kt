@@ -1,5 +1,6 @@
 package com.example.chat.ui.chats.detail
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,46 +37,31 @@ fun VoiceLevelMeterBar(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    // A live line of your voice: rounded bars that grow above and below the middle, the newest on the right
+    // and the oldest fading out on the left, so it reads as sound moving past.
     val context = LocalContext.current
     val durationMs = ChatyMotion.durationMs(context, ChatyMotion.instantMs)
     val curve = ChatyMotion.curve(context, ChatyMotion.enter)
+    val latest = levels.lastOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f
+    val swell by animateFloatAsState(latest, tween(durationMillis = durationMs, easing = curve), label = "voiceLevelSwell")
     Box(
         modifier = modifier.semantics(mergeDescendants = true) {
             contentDescription = "Live voice level"
         },
     ) {
-        Row(
-            modifier = Modifier
-                .height(26.dp)
-                .clearAndSetSemantics { },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (rawLevel in levels) {
-                val level = if (rawLevel.isFinite()) rawLevel.coerceIn(0.0, 1.0) else 0.0
-                val barHeight by animateDpAsState(
-                    targetValue = (4 + 20 * level).dp,
-                    animationSpec = tween(durationMillis = durationMs, easing = curve),
-                    label = "voiceLevelHeight",
-                )
-                val barAlpha by animateFloatAsState(
-                    targetValue = (0.45 + 0.55 * level).toFloat(),
-                    animationSpec = tween(durationMillis = durationMs, easing = curve),
-                    label = "voiceLevelAlpha",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .height(barHeight)
-                            .background(accent.copy(alpha = barAlpha), RoundedCornerShape(2.dp)),
-                    )
-                }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(30.dp).clearAndSetSemantics { }) {
+            if (levels.isEmpty()) return@Canvas
+            val step = size.width / levels.size
+            val width = (step * 0.5f).coerceIn(2f, 3.5.dp.toPx())
+            levels.forEachIndexed { i, raw ->
+                val base = if (raw.isFinite()) raw.coerceIn(0.0, 1.0).toFloat() else 0f
+                val level = if (i == levels.lastIndex) swell else base
+                val h = (size.height * (0.12f + 0.88f * level)).coerceAtLeast(width)
+                val age = i.toFloat() / levels.lastIndex.coerceAtLeast(1)
+                val x = step * i + (step - width) / 2f
+                drawRoundRect(accent.copy(alpha = (0.25f + 0.75f * age) * (0.55f + 0.45f * level)),
+                    androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2f), androidx.compose.ui.geometry.Size(width, h),
+                    androidx.compose.ui.geometry.CornerRadius(width / 2f))
             }
         }
     }

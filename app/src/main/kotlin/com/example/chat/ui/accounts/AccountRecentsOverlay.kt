@@ -40,6 +40,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
 import com.example.chat.core.theme.ThemeConfig
 import com.example.chat.data.api.AccountRecentChatSummary
@@ -97,27 +100,34 @@ fun AccountRecentsOverlay(
         val screenH = maxHeight
         // Reference proportions measured from the approved preview
         // (720x1600 reference mapped onto the device viewport).
-        val cardWidth = screenW * 0.875f
-        val cardStartPad = screenW * 0.083f
-        val cardSpacing = screenW * -0.525f
-        val cardHeight = screenH * 0.597f
-        val cardShape = RoundedCornerShape(16.dp)
+        // Redesign (owner, 2026-12-25: "laggy and ugly"): cards no longer pile on top of each other. Each account is a
+        // centred card with the neighbours peeking at the sides; cards shrink, dim and turn slightly as they leave
+        // the centre (drawn on the GPU only), and the set rises in with a spring when the switcher opens.
+        // Previous: cardWidth = screenW * 0.875f, cardStartPad = screenW * 0.083f, cardSpacing = screenW * -0.525f, cardHeight = screenH * 0.597f
+        val cardWidth = screenW * 0.74f
+        val cardStartPad = (screenW - cardWidth) / 2
+        val cardSpacing = 12.dp
+        val cardHeight = screenH * 0.56f
+        val cardShape = RoundedCornerShape(28.dp)
+        val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 260f)) }
 
         // Approved plain backdrop: never expose home content behind account cards.
         // Outside taps still dismiss, like the classic overlay.
         Box(
             Modifier
                 .fillMaxSize()
-                .background(colors.background)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    // AC1-33: a labelled close action for TalkBack on the backdrop.
-                    onClickLabel = "Close account switcher",
-                    role = androidx.compose.ui.semantics.Role.Button,
-                    onClick = { if (!isSwitching) onDismiss() },
-                ),
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(colors.background, colors.accent.copy(alpha = 0.10f).compositeOver(colors.background))))
+                // A stray tap on the background no longer closes the switcher (owner, 2026-12-25: the background
+                // vanished on any tap). It closes with the close button or Back. Taps here are simply absorbed.
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
         )
+        Box(
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp).size(44.dp).clip(CircleShape)
+                .background(colors.foreground.copy(alpha = 0.08f))
+                .clickable(enabled = !isSwitching, onClickLabel = "Close account switcher", role = androidx.compose.ui.semantics.Role.Button) { onDismiss() },
+            contentAlignment = Alignment.Center,
+        ) { ChatyIcon(ChatyIconId.close, size = 22.dp, color = colors.foreground) }
 
         Column(
             Modifier
@@ -132,15 +142,25 @@ fun AccountRecentsOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 pageSize = PageSize.Fixed(cardWidth),
                 pageSpacing = cardSpacing,
+                beyondViewportPageCount = 1,
                 contentPadding = PaddingValues(
                     start = cardStartPad,
-                    end = screenW - cardStartPad - cardWidth,
+                    end = cardStartPad,
                 ),
                 verticalAlignment = Alignment.Top,
                 userScrollEnabled = !isSwitching,
             ) { pageIndex ->
                 val page = pages[pageIndex]
-                Column(Modifier.width(cardWidth)) {
+                Column(Modifier.width(cardWidth).graphicsLayer {
+                    val signed = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+                    val off = kotlin.math.abs(signed).coerceIn(0f, 1f)
+                    val s = 1f - 0.12f * off
+                    scaleX = s; scaleY = s
+                    alpha = (1f - 0.45f * off) * appear.value.coerceIn(0f, 1f)
+                    rotationY = signed.coerceIn(-1f, 1f) * 9f
+                    cameraDistance = 14f * density
+                    translationY = (1f - appear.value) * (220f + 60f * kotlin.math.abs(pageIndex - startPage)) * density
+                }) {
                     AccountRecentsLabel(page)
                     Spacer(Modifier.height(8.dp))
                     Box(
@@ -173,6 +193,15 @@ fun AccountRecentsOverlay(
                 }
             }
 
+            if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+                pages.indices.forEach { i ->
+                    val selected = pagerState.currentPage == i
+                    val w by androidx.compose.animation.core.animateDpAsState(if (selected) 20.dp else 6.dp,
+                        androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f), label = "accountDot")
+                    Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(w).clip(CircleShape)
+                        .background(if (selected) colors.accent else colors.foreground.copy(alpha = 0.22f)))
+                }
+            }
             if (errorMessage != null) {
                 Spacer(Modifier.height(10.dp))
                 Text(

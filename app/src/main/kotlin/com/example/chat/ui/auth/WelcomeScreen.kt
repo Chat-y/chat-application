@@ -1,6 +1,7 @@
 package com.example.chat.ui.auth
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -46,10 +47,16 @@ fun WelcomeScreen(onLogin: () -> Unit, onRegister: () -> Unit) {
                 Modifier.widthIn(max = ChatyUiTokens.contentMaxWidth).fillMaxWidth().heightIn(min = page).padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Spacer(Modifier.height(24.dp))
-                Column(Modifier.fillMaxWidth()) {
-                    AuthBrandMark(96.dp)
-                    Spacer(Modifier.height(32.dp))
+                // Living cells around the brand mark, then the words and the two ways in rise one after another.
+                val still = com.example.chat.ui.kit.rememberChatyReduceMotion()
+                val rise = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (still) 1f else 0f) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { rise.animateTo(1f, androidx.compose.animation.core.tween(900)) }
+                fun Modifier.stagger(step: Int) = this.graphicsLayer {
+                    val p = ((rise.value - step * 0.12f) / 0.6f).coerceIn(0f, 1f)
+                    alpha = p; translationY = (1f - p) * 24.dp.toPx()
+                }
+                AuthCellHero(Modifier.fillMaxWidth().height((page * 0.42f).coerceIn(220.dp, 380.dp)).stagger(0), markSize = 96.dp)
+                Column(Modifier.fillMaxWidth().stagger(1)) {
                     Text(copy("Welcome to Chaty"), Modifier.semantics { heading() }, color = authReadable(theme, theme.primaryTextColor),
                         fontSize = ChatyUiTokens.text30 * 1.2f, lineHeight = 1.15.em, fontWeight = FontWeight.W800, letterSpacing = (-0.02).em)
                     Spacer(Modifier.height(12.dp))
@@ -57,7 +64,7 @@ fun WelcomeScreen(onLogin: () -> Unit, onRegister: () -> Unit) {
                         fontSize = ChatyUiTokens.text16, lineHeight = 1.45.em)
                     Spacer(Modifier.height(32.dp))
                 }
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().stagger(3)) {
                     AuthPrimaryButton(text = copy("Log In"), theme = theme, onClick = onLogin, capsule = true)
                     AuthSecondaryButton(text = copy("Register"), theme = theme, onClick = onRegister)
                 }

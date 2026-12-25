@@ -1,5 +1,7 @@
 package com.example.chat.ui.kit
 
+import com.example.chat.ui.kit.liquidglass.drawLiquidGlassInline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,6 +17,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.Layout
@@ -43,6 +46,10 @@ fun ConnectedGroup(
     content: @Composable () -> Unit,
 ) {
     val form = LocalChatyForm.current
+    val glass = chatyGlassOn()
+    val dark = LocalThemeConfig.current.isDark
+    val glassTokens = com.example.chat.ui.kit.liquidglass.LocalLiquidGlassTokens.current
+    val glassReduced = com.example.chat.ui.kit.liquidglass.LocalLiquidGlassAccessibility.current.reducedTransparency
     var tiles by remember { mutableStateOf(emptyList<Pair<Int, Int>>()) }
     Layout(
         content = content,
@@ -52,9 +59,17 @@ fun ConnectedGroup(
             tiles.forEachIndexed { i, (top, bottom) ->
                 val t = if (i == 0) outer else inner
                 val b = if (i == tiles.lastIndex) outer else inner
-                drawPath(Path().apply {
+                val tile = Path().apply {
                     addRoundRect(RoundRect(Rect(0f, top.toFloat(), size.width, bottom.toFloat()), t, t, b, b))
-                }, containerColor)
+                }
+                if (glass) {
+                    // Liquid Glass tiles come from the central template (Inline tier).
+                    translate(0f, top.toFloat()) {
+                        val local = Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, size.width, (bottom - top).toFloat()), t, t, b, b)) }
+                        drawLiquidGlassInline(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.ListSurface, androidx.compose.ui.graphics.Outline.Generic(local),
+                            glassTokens, glassTokens.isDark(dark), containerColor.copy(alpha = 1f), glassReduced)
+                    }
+                } else drawPath(tile, containerColor)
             }
         },
     ) { measurables, constraints ->

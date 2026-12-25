@@ -136,14 +136,16 @@ fun ContextualNavigationFab(
      * slot to the physical bottom-left and apply system/gesture safe insets. */
     leftHandedCompose: Boolean = false,
 ) {
-    if (prefs.hideFab || activeDestinationId == ChatyNavigationDestinationIds.calls) return
+    // Calls uses this same button, so it sits beside the dock like every other tab.
+    if (prefs.hideFab) return
     val scope = rememberCoroutineScope()
     var restartConfirm by remember { mutableStateOf(false) }
     var quickActionsOpen by remember { mutableStateOf(false) }
     var directNumberOpen by remember { mutableStateOf(false) }
 
     val referenceShape = LocalReferenceDefaultPresentation.current && activeDestinationId in setOf(ChatyNavigationDestinationIds.chats, ChatyNavigationDestinationIds.groups)
-    val mainFabShape: androidx.compose.ui.graphics.Shape = com.example.chat.ui.theme.LocalChatyForm.current.actionShape
+    // The owner wants every floating button a true circle, on every tab and in every style.
+    val mainFabShape: androidx.compose.ui.graphics.Shape = CircleShape
     val accent = colors.primary
     val effectiveFabColor = prefs.fabNormalColor?.let(::Color) ?: accent
     val effectiveIconColor = prefs.fabIconsColor?.let(::Color) ?: colors.onPrimary
@@ -165,7 +167,7 @@ fun ContextualNavigationFab(
             }
         }
         ChatyNavigationDestinationIds.tasks -> FabSpec("Create task") { actions.onCreateTask() }
-        "calls" -> FabSpec("New call") { actions.onNewCall() }
+        ChatyNavigationDestinationIds.calls -> FabSpec("New call") { actions.onNewCall() }
         ChatyNavigationDestinationIds.desktop -> FabSpec("Scan QR") { actions.onScanQr() }
         else -> FabSpec("New message") { actions.onNewChat(false) }
     }
@@ -205,6 +207,10 @@ fun ContextualNavigationFab(
             ChatyNavigationDestinationIds.tasks -> Icons.Rounded.AddTask
             ChatyNavigationDestinationIds.desktop -> Icons.Rounded.QrCodeScanner
             else -> Icons.Rounded.ChatBubble
+        }
+        if (activeDestinationId == ChatyNavigationDestinationIds.calls) {
+            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.dialpad, Icons.Rounded.Dialpad, contentDescription = null, tint = effectiveIconColor)
+            return
         }
         Icon(icon, contentDescription = null, tint = effectiveIconColor, modifier = Modifier.size(24.dp))
     }
@@ -252,11 +258,8 @@ fun ContextualNavigationFab(
         // Actions go through the scoped header event queue, which drops them if the Home page is not mounted.
         val homeToolsController = LocalHomeHeaderController.current
         val homeToolsEntry = homeToolsController?.entry("chats")
-        androidx.compose.runtime.DisposableEffect(homeToolsEntry) {
-            homeToolsEntry?.fabHostsHomeTools = true
-            onDispose { homeToolsEntry?.fabHostsHomeTools = false }
-        }
-        if (homeToolsController != null && homeToolsEntry != null) {
+        // The privacy curtain moved back to its Home chip; the FAB is for starting chats.
+        if (false && homeToolsController != null && homeToolsEntry != null) {
             val homeSelecting = homeToolsEntry.selectedIds.isNotEmpty()
             // The curtain only has an effect over displayed entries; offer it then, or to turn an active curtain off.
             if (homeToolsEntry.privacyCurtainOn || (!homeSelecting && homeToolsEntry.hasVisibleChats)) {
@@ -286,10 +289,13 @@ fun ContextualNavigationFab(
         if (developer && !prefs.hideCutEditFab) {
             quickActions.add(DialActionLike("restart-chaty", "Restart Chaty", Icons.Rounded.RestartAlt) { restartConfirm = true })
         }
+        /* Settings and More tools removed from the Home FAB (Settings stays in the dock and the menu):
         if (!prefs.hideGbwaSettingsFab) {
             quickActions.add(DialActionLike("chaty-settings", "Settings", Icons.Rounded.Settings) { actions.onOpenSettings() })
         }
         quickActions.add(DialActionLike("more-tools", "More tools", Icons.Rounded.GridView) { quickActionsOpen = true })
+        */
+        if (quickActions.isEmpty()) return
 
         /* Removed unreachable fallback, preserved for review:
         if (quickActions.isEmpty()) {
@@ -387,9 +393,10 @@ private fun HomeSpeedDialFab(
                 .chatyDepth(ReferenceQuickActionMetrics.quickActionsElevationDp.dp, buttonShape)
                 .clip(buttonShape)
                 .background(normalColor)
-                .clickable(role = Role.Button) { expanded = !expanded }
+                // With one action (New message by default) a tap opens it straight away; with more, they bud out.
+                .clickable(role = Role.Button) { if (actions.size == 1) actions.first().onPressed() else expanded = !expanded }
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "Quick actions"
+                    contentDescription = if (actions.size == 1) actions.first().label else "Quick actions"
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
                 },
         ) {
@@ -419,6 +426,18 @@ private fun HomeSpeedDialFab(
                 }
             }
         }
+        // The actions bud off the button one cell at a time, each from the one before, and fuse back when closed.
+        FabCellDivision(
+            expanded = expanded,
+            actions = actions,
+            fabColor = normalColor,
+            iconColor = iconColor,
+            cellColor = surfaceColor,
+            textColor = textColor,
+            leftHanded = leftHandedCompose,
+            onClose = { expanded = false },
+        )
+        /* Previous anchored dropdown retained:
         com.example.chat.ui.kit.ChatyDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
@@ -441,6 +460,7 @@ private fun HomeSpeedDialFab(
                 )
             }
         }
+        */
     }
 }
 
@@ -676,4 +696,170 @@ private fun DirectNumberDialog(
         },
         dismissButton = { ChatyTextButton(onClick = onDismiss, label = "Cancel") },
     )
+}
+
+
+/**
+ * Cell-division speed dial. Each action is a round cell that pinches off the one below it (the first one off the
+ * button itself), joined by a liquid neck until it pulls free; its name shows under it once it has separated.
+ * Closing runs the other way, top cell first, each fusing back into the one below.
+ */
+@Composable
+private fun FabCellDivision(
+    expanded: Boolean,
+    actions: List<DialActionLike>,
+    fabColor: Color,
+    iconColor: Color,
+    cellColor: Color,
+    textColor: Color,
+    leftHanded: Boolean,
+    onClose: () -> Unit,
+) {
+    val reduce = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val progress = remember(actions.size) { List(actions.size) { androidx.compose.animation.core.Animatable(0f) } }
+    var shown by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(expanded, actions.size) {
+        if (expanded) {
+            shown = true
+            progress.forEachIndexed { i, a ->
+                launch {
+                    if (!reduce) kotlinx.coroutines.delay(i * 85L)
+                    a.animateTo(1f, if (reduce) androidx.compose.animation.core.snap()
+                        else androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 320f))
+                }
+            }
+        } else if (shown) {
+            kotlinx.coroutines.coroutineScope {
+                progress.indices.reversed().forEachIndexed { order, i ->
+                    launch {
+                        if (!reduce) kotlinx.coroutines.delay(order * 60L)
+                        progress[i].animateTo(0f, if (reduce) androidx.compose.animation.core.snap()
+                            else androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 520f))
+                    }
+                }
+            }
+            shown = false
+        }
+    }
+    if (!shown || actions.isEmpty()) return
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val fabSize = 60.dp
+    val cell = 50.dp
+    val spacing = 86.dp
+    val widthDp = 200.dp
+    val heightDp = fabSize + spacing * actions.size + 8.dp
+    androidx.compose.ui.window.Popup(
+        popupPositionProvider = object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+                val fab = with(density) { fabSize.roundToPx() }
+                val x = if (leftHanded) anchorBounds.left else anchorBounds.left + fab - popupContentSize.width
+                return androidx.compose.ui.unit.IntOffset(x, anchorBounds.top + fab - popupContentSize.height)
+            }
+        },
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        Box(Modifier.size(widthDp, heightDp)) {
+            val fabCx = if (leftHanded) fabSize / 2 else widthDp - fabSize / 2
+            val fabCy = heightDp - fabSize / 2
+            // Centre of each cell: it travels up from the cell below it as it divides.
+            fun centreY(i: Int): Float {
+                var y = with(density) { fabCy.toPx() }
+                for (k in 0..i) y -= with(density) { spacing.toPx() } * progress[k].value
+                return y
+            }
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val cx = fabCx.toPx()
+                val fabR = fabSize.toPx() / 2f
+                var prevY = fabCy.toPx(); var prevR = fabR
+                actions.indices.forEach { i ->
+                    val p = progress[i].value
+                    val y = centreY(i)
+                    val r = cell.toPx() / 2f * (0.55f + 0.45f * p.coerceIn(0f, 1f))
+                    val c = androidx.compose.ui.geometry.Offset(cx, y)
+                    val neck = metaballNeck(androidx.compose.ui.geometry.Offset(cx, prevY), prevR, c, r)
+                    // Cells are the button's own colour, so the neck reads as one liquid.
+                    if (neck != null) drawPath(neck, fabColor)
+                    drawCircle(fabColor, r, c)
+                    prevY = y; prevR = r
+                }
+                drawCircle(fabColor, fabR, androidx.compose.ui.geometry.Offset(cx, fabCy.toPx()))
+            }
+            actions.forEachIndexed { i, action ->
+                val p = progress[i].value
+                val yPx = centreY(i)
+                val cellPx = with(density) { cell.toPx() }
+                val cxPx = with(density) { fabCx.toPx() }
+                Box(
+                    Modifier.offset { androidx.compose.ui.unit.IntOffset((cxPx - cellPx / 2).toInt(), (yPx - cellPx / 2).toInt()) }
+                        .size(cell).clip(CircleShape)
+                        .clickable(enabled = p > 0.8f && action.enabled, role = Role.Button, onClickLabel = action.label) { onClose(); action.onPressed() }
+                        .semantics { contentDescription = action.label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(action.icon, contentDescription = null, tint = iconColor,
+                        modifier = Modifier.size(22.dp).graphicsLayer { alpha = ((p - 0.35f) / 0.4f).coerceIn(0f, 1f) })
+                }
+                // The name appears under the cell once it has pulled free.
+                val labelAlpha = ((p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+                if (labelAlpha > 0f) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.width(widthDp)
+                            .offset { androidx.compose.ui.unit.IntOffset(
+                                if (leftHanded) (cxPx - with(density) { widthDp.toPx() } / 2).toInt().coerceAtLeast(0) else
+                                    (cxPx - with(density) { widthDp.toPx() } / 2).toInt(),
+                                (yPx + cellPx / 2 + with(density) { 3.dp.toPx() }).toInt()) }
+                            .graphicsLayer { alpha = labelAlpha; translationY = (1f - labelAlpha) * -6f }) {
+                        Text(action.label, color = textColor, fontSize = 11.5.sp, maxLines = 1,
+                            modifier = Modifier.chatyDepth(2.dp, CircleShape).clip(CircleShape).background(cellColor)
+                                .padding(horizontal = 9.dp, vertical = 3.dp))
+                    }
+                }
+            }
+            // The button itself, now showing close, so tapping it fuses the cells back.
+            Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(
+                    with(density) { (fabCx - fabSize / 2).roundToPx() }, with(density) { (fabCy - fabSize / 2).roundToPx() }) }
+                    .size(fabSize).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Close quick actions", onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = "Close quick actions",
+                    color = iconColor, modifier = Modifier.size(24.dp))
+            }
+        }
+    }
+}
+
+/** The liquid bridge between two round cells while they are still joined; null once they have pulled apart. */
+private fun metaballNeck(c1: androidx.compose.ui.geometry.Offset, r1: Float, c2: androidx.compose.ui.geometry.Offset, r2: Float,
+                         v: Float = 0.5f, handle: Float = 2.4f): androidx.compose.ui.graphics.Path? {
+    val d = (c1 - c2).getDistance()
+    val maxDist = r1 + r2 * 2.2f
+    if (d == 0f || d > maxDist || d <= kotlin.math.abs(r1 - r2)) return null
+    val u1: Float; val u2: Float
+    if (d < r1 + r2) {
+        u1 = kotlin.math.acos(((r1 * r1 + d * d - r2 * r2) / (2 * r1 * d)).coerceIn(-1f, 1f))
+        u2 = kotlin.math.acos(((r2 * r2 + d * d - r1 * r1) / (2 * r2 * d)).coerceIn(-1f, 1f))
+    } else { u1 = 0f; u2 = 0f }
+    val angle = kotlin.math.atan2(c2.y - c1.y, c2.x - c1.x)
+    val spread = kotlin.math.acos(((r1 - r2) / d).coerceIn(-1f, 1f))
+    val a1 = angle + u1 + (spread - u1) * v
+    val a2 = angle - u1 - (spread - u1) * v
+    val a3 = (angle + Math.PI.toFloat() - u2 - (Math.PI.toFloat() - u2 - spread) * v)
+    val a4 = (angle - Math.PI.toFloat() + u2 + (Math.PI.toFloat() - u2 - spread) * v)
+    fun pt(c: androidx.compose.ui.geometry.Offset, a: Float, r: Float) = androidx.compose.ui.geometry.Offset(c.x + r * kotlin.math.cos(a), c.y + r * kotlin.math.sin(a))
+    val p1 = pt(c1, a1, r1); val p2 = pt(c1, a2, r1); val p3 = pt(c2, a3, r2); val p4 = pt(c2, a4, r2)
+    val total = r1 + r2
+    val d2 = kotlin.math.min(v * handle, (p1 - p3).getDistance() / total) * kotlin.math.min(1f, d * 2 / total)
+    val h1 = r1 * d2; val h2 = r2 * d2
+    val hp = Math.PI.toFloat() / 2
+    val h1a = pt(p1, a1 - hp, h1); val h2a = pt(p2, a2 + hp, h1)
+    val h3a = pt(p3, a3 + hp, h2); val h4a = pt(p4, a4 - hp, h2)
+    return androidx.compose.ui.graphics.Path().apply {
+        moveTo(p1.x, p1.y)
+        cubicTo(h1a.x, h1a.y, h3a.x, h3a.y, p3.x, p3.y)
+        lineTo(p4.x, p4.y)
+        cubicTo(h4a.x, h4a.y, h2a.x, h2a.y, p2.x, p2.y)
+        close()
+    }
 }

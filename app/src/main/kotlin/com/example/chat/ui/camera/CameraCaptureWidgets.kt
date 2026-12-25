@@ -1,5 +1,8 @@
 package com.example.chat.ui.camera
 
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.example.chat.R
 import androidx.compose.ui.res.stringResource
 import androidx.camera.view.PreviewView
@@ -282,6 +285,9 @@ fun CameraCaptureViewfinder(
             // Paper detection/corner review belongs to the real scanner flow,
             // not a decorative viewfinder frame pretending detection.
         }
+        // Top bar redesign (owner, 2026-12-25): Close on the left, settings on the right, and flash, HDR and filters
+        // centred together in one frosted capsule, every icon centred in its own circle.
+        /* Previous top bar retained:
         // Top bar: top = statusBar + 8, horizontal 8.
         FlowRow(
             modifier = Modifier
@@ -355,6 +361,70 @@ fun CameraCaptureViewfinder(
             CameraCaptureRoundAction(label = stringResource(R.string.camera_settings), kind = "settings", onClick = onToggleOptions)
             }
         }
+        */
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
+                    androidx.compose.material3.MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f),
+                    androidx.compose.ui.graphics.Color.Transparent)))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(top = 8.dp, start = 12.dp, end = 12.dp, bottom = 8.dp),
+        ) {
+            Box(Modifier.align(Alignment.CenterStart)) {
+                CameraCaptureRoundAction(label = stringResource(R.string.camera_close_viewfinder), kind = "close", onClick = onClose)
+            }
+            Row(
+                Modifier.align(Alignment.Center).clip(RoundedCornerShape(28.dp)).background(Color.White.copy(alpha = 0.10f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+            if (phase == CameraPhase.ready) {
+                if (flashSupported) {
+                    CameraCaptureRoundAction(
+                        label = when {
+                            // CAM-R4-004 prior: flashAuto -> "Turn flash off"
+                            flashAuto -> stringResource(R.string.camera_flash_turn_off)
+                            // CAM-R4-004 prior: flashOn -> "Switch flash to auto"
+                            flashOn -> stringResource(R.string.camera_flash_auto_action)
+                            // CAM-R4-004 prior: else -> "Turn flash on"
+                            else -> stringResource(R.string.camera_flash_turn_on)
+                        },
+                        kind = when { flashAuto -> "flash_auto"; flashOn -> "flash"; else -> "flash_off" },
+                        // CAM-R4-004 prior: actionState = when { flashAuto -> "Flash auto"; flashOn -> "Flash on"; else -> "Flash off" },
+                        actionState = when { flashAuto -> stringResource(R.string.camera_flash_auto); flashOn -> stringResource(R.string.camera_flash_on); else -> stringResource(R.string.camera_flash_off) },
+                        onClick = onToggleFlash,
+                    )
+                }
+                if (hdrSupported) {
+                    CameraCaptureRoundAction(
+                        // CAM-R4-004 prior: label = if (hdrOn) "Turn HDR off" else "Turn HDR on",
+                        label = if (hdrOn) stringResource(R.string.camera_hdr_turn_off) else stringResource(R.string.camera_hdr_turn_on),
+                        kind = "hdr",
+                        highlighted = hdrOn,
+                        // CAM-R4-004 prior: actionState = if (hdrOn) "HDR on" else "HDR off",
+                        actionState = if (hdrOn) stringResource(R.string.camera_hdr_on) else stringResource(R.string.camera_hdr_off),
+                        onClick = onToggleHdr,
+                    )
+                }
+                if ((captureViewMode == CaptureViewMode.photo || captureViewMode == CaptureViewMode.lenses)) {
+                    CameraCaptureRoundAction(
+                        // CAM-R4-004 prior: label = "Color filters",
+                        label = stringResource(R.string.camera_color_filters),
+                        // CAM-R4-004 prior: actionState = if(effectsOpen) "Expanded" else "Collapsed",
+                        actionState = if(effectsOpen) stringResource(R.string.camera_expanded) else stringResource(R.string.camera_collapsed),
+                        kind = "filters",
+                        highlighted = effectsOpen || effectActive(effect),
+                        onClick = onToggleEffects,
+                    )
+                }
+            }
+            }
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                CameraCaptureRoundAction(label = stringResource(R.string.camera_settings), kind = "settings", onClick = onToggleOptions)
+            }
+        }
         // ShutterOverlay parity: brief white flash on photo capture.
         if (captureFlashAlpha > 0f) {
             // Previous value: Color.White.copy(alpha = captureFlashAlpha)
@@ -390,32 +460,46 @@ internal fun CameraCaptureRoundAction(
     highlighted: Boolean = false,
     actionState: String? = null,
 ) {
+    // Animated active state (owner, 2026-12-25, like the iQOO and Motorola cameras): an active button fills with a
+    // warm yellow and its glyph turns dark; every press gives a springy squash; the flip button spins half a turn.
+    val overlay = rememberCameraOverlayColors()
+    val activeFill = Color(0xFFFFD60A)
+    val fill by androidx.compose.animation.animateColorAsState(if (highlighted) activeFill else overlay.scrim,
+        androidx.compose.animation.core.spring(stiffness = 500f), label = "camActionFill")
+    val glyphColor by androidx.compose.animation.animateColorAsState(if (highlighted) Color(0xFF1C1C1E) else overlay.content,
+        androidx.compose.animation.core.spring(stiffness = 500f), label = "camActionGlyph")
+    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.84f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 700f), label = "camActionPress")
+    var spins by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val spin by androidx.compose.animation.core.animateFloatAsState((spins * 180).toFloat(),
+        androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 260f), label = "camActionSpin")
+    val reduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
     Box(
         modifier = Modifier
             .size(48.dp)
+            .graphicsLayer { scaleX = press; scaleY = press; rotationZ = if (kind == "flip" && !reduceMotion) spin else 0f }
             .clip(CircleShape)
-            // Previous value: Color.White.copy(alpha = 0.28f) / Color(0x99000000)
-            .background(if (highlighted) rememberCameraOverlayColors().content.copy(alpha = 0.28f) else rememberCameraOverlayColors().scrim)
-            // CAM-R4-034 previous: .clickable(onClick = onClick)
-            .cameraActionFocusRing().clickable(onClick = onClick)
+            .background(fill)
+            .cameraActionFocusRing()
+            .clickable(interactionSource = interaction, indication = null) { if (kind == "flip") spins++; onClick() }
             .semantics { contentDescription = label; actionState?.let { stateDescription=it } },
         contentAlignment = Alignment.Center,
     ) {
         if (kind == "hdr") {
             androidx.compose.material3.Text(
                 "HDR",
-                // Previous value: Color.White
-                color = rememberCameraOverlayColors().content,
-                // CAM-R4-028 prior small text: fontSize = 11.sp,
+                color = glyphColor,
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.5.sp,
             )
         } else {
-            // Previous value: Color.White
-            CameraGlyph(kind = kind, color = rememberCameraOverlayColors().content, size = 21.dp)
+            CameraGlyph(kind = kind, color = glyphColor, size = 21.dp)
         }
     }
+    /* Previous: a static circle, white28 when highlighted and scrim otherwise, with a white glyph. */
 }
 
 @Composable
@@ -570,12 +654,14 @@ fun CameraCaptureBottomControls(
             if (ready && effectsOpen && (captureViewMode == CaptureViewMode.photo || captureViewMode == CaptureViewMode.lenses)) {
                 // Effects tray: horizontal, items centered at rest, 66/74 tall.
                 val listState = rememberLazyListState()
+                // Filters snap to the centre as you scroll, like a lens ring (owner, 2026-12-25).
                 LazyRow(
                     state = listState,
+                    flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(listState),
                     contentPadding = PaddingValues(
                         horizontal = max(8.0, (paneWidthDp - 52) / 2.0).dp,
                     ),
-                    modifier = Modifier.height((if (tight) 66 else 74).dp),
+                    modifier = Modifier.height((if (tight) 70 else 80).dp),
                 ) {
                     items(allEffects.size) { index ->
                         val effect = allEffects[index]
@@ -591,9 +677,9 @@ fun CameraCaptureBottomControls(
                             engine.activeEffect.id == effect.id
                         }
                         val scale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.06f else 0.88f,
-                            // Original fixed animationSpec = tween(180, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
-                            animationSpec = tween(if (reduceControlMotion) 0 else 180, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                            targetValue = if (isSelected) 1.08f else 0.9f,
+                            // Original: tween(180, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)); now a spring.
+                            animationSpec = if (reduceControlMotion) tween(0) else androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 520f),
                             label = "effect-scale",
                         )
                         Column(
@@ -607,18 +693,22 @@ fun CameraCaptureBottomControls(
                                 // CAM-R4-034 previous: .clickable(enabled = !unavailable) { onSelectEffect(effect) },
                                 .cameraActionFocusRing().clickable(enabled = !unavailable) { onSelectEffect(effect) },
                         ) {
+                            // A rounded swatch with the filter's own tone fading across it, like a film chip.
                             Box(
                                 modifier = Modifier
-                                    .size((if (tight) 42 else 48).dp)
-                                    .clip(CircleShape)
+                                    .size((if (tight) 44 else 50).dp)
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(
-                                        effect.previewColor.copy(alpha = if (isSelected) 0.95f else 0.4f),
+                                        Brush.linearGradient(listOf(
+                                            effect.previewColor.copy(alpha = if (isSelected) 1f else 0.55f),
+                                            effect.previewColor.copy(alpha = if (isSelected) 0.55f else 0.22f),
+                                        )),
                                     )
                                     .border(
-                                        width = (if (isSelected) 2.5 else 1.2).dp,
+                                        width = (if (isSelected) 2.5 else 1.0).dp,
                                         // Previous value: Color.White / Color(0x4DFFFFFF)
-                                        color = if (isSelected) rememberCameraOverlayColors().content else rememberCameraOverlayColors().contentDisabled,
-                                        shape = CircleShape,
+                                        color = if (isSelected) rememberCameraOverlayColors().accent else rememberCameraOverlayColors().contentDisabled,
+                                        shape = RoundedCornerShape(16.dp),
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -863,10 +953,12 @@ fun CameraCaptureBottomControls(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .padding(start = (if (tight) 12 else 16).dp)
-                                .size(48.dp)
+                                .size(52.dp)
                                 .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f))
                                 // Previous value: Color.White
                                 .border(3.dp, rememberCameraOverlayColors().content, CircleShape)
+                                .padding(10.dp).clip(CircleShape).background(rememberCameraOverlayColors().content)
                                 // CAM-R4-034 previous: .clickable(onClick = onSnapshot)
                                 .cameraActionFocusRing().clickable(onClick = onSnapshot)
                                 // CAM-R4-004 prior: .semantics { contentDescription = "Take snapshot while recording" },
@@ -877,8 +969,10 @@ fun CameraCaptureBottomControls(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = (if (tight) 12 else 16).dp)
-                            .size(48.dp)
+                            .size(52.dp)
                             .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                             // CAM-R4-034 previous: .clickable(onClick = onTogglePause)
                             .cameraActionFocusRing().clickable(onClick = onTogglePause)
                             // CAM-R4-004 prior: .semantics { contentDescription = if (videoPaused) "Resume recording" else "Pause recording" },
@@ -889,7 +983,7 @@ fun CameraCaptureBottomControls(
                             if (videoPaused) com.example.chat.ui.icons.ChatyIconId.playArrow
                             else com.example.chat.ui.icons.ChatyIconId.pause,
                             // Previous value: Color.White
-                            color = rememberCameraOverlayColors().content, size = 18.dp,
+                            color = rememberCameraOverlayColors().content, size = 22.dp,
                         )
                     }
                 }
@@ -900,10 +994,23 @@ fun CameraCaptureBottomControls(
             // centered (selected) lens renders inside the hollow shutter ring -
             // clean, no white fill over the lens.
             val lensesRow = captureViewMode == CaptureViewMode.lenses && !effectsOpen
+            // Redesign (owner, 2026-12-25): the gallery, shutter and flip sit on one frosted deck that floats above
+            // the bottom edge, instead of loose on the gradient. Lenses keep the full-width carousel.
+            val deckRise = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (reduceControlMotion) 1f else 0f) }
+            androidx.compose.runtime.LaunchedEffect(Unit) { deckRise.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 300f)) }
+            val flipTurns = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+            val flipScope = androidx.compose.runtime.rememberCoroutineScope()
+            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = (if (tight) 12 else 16).dp),
+                    .padding(horizontal = (if (tight) 12 else 16).dp)
+                    .graphicsLayer { translationY = (1f - deckRise.value) * 40.dp.toPx(); alpha = 0.4f + 0.6f * deckRise.value }
+                    .then(if (!lensesRow) Modifier
+                        .clip(RoundedCornerShape(44.dp))
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(44.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 if (lensesRow) {
@@ -939,7 +1046,8 @@ fun CameraCaptureBottomControls(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .size((if (tight) 48 else 52).dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
                         // CAM-R4-034 previous: .clickable(onClick = onPickFromGallery)
                         .cameraActionFocusRing().clickable(onClick = onPickFromGallery)
                         // CAM-R4-004 prior: .semantics { contentDescription = "Pick image from gallery" },
@@ -956,9 +1064,15 @@ fun CameraCaptureBottomControls(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .size((if (tight) 48 else 52).dp)
+                        .graphicsLayer { rotationZ = flipTurns.value * 180f }
                         .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
                         // CAM-R4-034 previous: .clickable(enabled = ready, onClick = onFlip)
-                        .cameraActionFocusRing().clickable(enabled = ready, onClick = onFlip)
+                        .cameraActionFocusRing().clickable(enabled = ready, onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            if (!reduceControlMotion) flipScope.launch { flipTurns.animateTo(flipTurns.targetValue + 1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 260f)) }
+                            onFlip()
+                        })
                         // CAM-R1-037 original: .semantics { contentDescription = "Switch camera" },
                         .semantics { contentDescription = cameraFlipActionLabel(frontCamera) },
                     contentAlignment = Alignment.Center,
@@ -1008,8 +1122,14 @@ internal fun CameraCaptureModeButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // Selected mode sits in a soft frosted capsule that springs in (owner, 2026-12-25).
+        val capsule by androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0f,
+            androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f), label = "modeCapsule")
         Text(
             label,
+            modifier = Modifier.graphicsLayer { scaleX = 0.94f + 0.06f * capsule; scaleY = 0.94f + 0.06f * capsule }
+                .background(Color.White.copy(alpha = 0.16f * capsule), RoundedCornerShape(50))
+                .padding(horizontal = 10.dp * capsule.coerceAtLeast(0f), vertical = 4.dp), // crash fix: the spring dips below 0
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1053,15 +1173,28 @@ internal fun CameraCaptureShutter(enabled: Boolean, capturing: Boolean, videoAct
     // Reference (user video 2026-10-30): white ring in every state; photo fill is
     // white, video idle is a red filled circle, recording is a red rounded square.
     // Size stays 76dp so the row geometry is stable.
+    // Shutter motion: the inner disc squeezes while pressed and springs back; the ring breathes while a photo is
+    // being taken.
+    val shutterSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val shutterPressed by shutterSource.collectIsPressedAsState()
+    val shutterReduce = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val innerScale by androidx.compose.animation.core.animateFloatAsState(
+        if (shutterPressed && !shutterReduce) 0.80f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 700f), label = "shutterInner")
+    val ringPulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "shutterPulse")
+    val ring by ringPulse.animateFloat(1f, if (capturing && !shutterReduce) 1.06f else 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(420), androidx.compose.animation.core.RepeatMode.Reverse), label = "ring")
     Box(
         modifier = Modifier
+            .graphicsLayer { scaleX = ring; scaleY = ring }
             .size(76.dp)
             .clip(CircleShape)
             // Previous value: Color.White
             .border(4.dp, rememberCameraOverlayColors().content, CircleShape)
             // CAM-R4-034 previous: .clickable(enabled = enabled && !capturing, onClick = { if (!capturing) onClick() })
-            .cameraActionFocusRing().clickable(enabled = enabled && !capturing, onClick = { if (!capturing) onClick() })
+            .cameraActionFocusRing().clickable(shutterSource, androidx.compose.foundation.LocalIndication.current, enabled = enabled && !capturing, onClick = { if (!capturing) onClick() })
             .padding(5.dp)
+            .graphicsLayer { scaleX = innerScale; scaleY = innerScale }
             // CAM-R4-004 prior shutter semantic labels/state:
             // .semantics { contentDescription = if (videoActive) { if (recording) "Stop recording" else "Record video" } else "Take photo"; stateDescription = when { recording && paused -> "Recording paused, $elapsedSeconds seconds"; recording -> "Recording, $elapsedSeconds seconds"; capturing -> "Capturing photo"; else -> "Ready" } },
             .semantics { contentDescription = shutterLabel; stateDescription = shutterState },
@@ -1074,24 +1207,17 @@ internal fun CameraCaptureShutter(enabled: Boolean, capturing: Boolean, videoAct
                 strokeWidth = 3.dp,
                 modifier = Modifier.padding(16.dp),
             )
-        } else if (recording) {
-            // Reference-grounded stop affordance: rounded square inside the ring.
+        } else if (recording || videoActive) {
+            // One red shape that morphs (owner, 2026-12-25): a full disc when ready to record, shrinking into a
+            // rounded stop square while recording, on a spring, instead of swapping between two shapes.
+            val morph by androidx.compose.animation.core.animateFloatAsState(if (recording) 1f else 0f,
+                androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f), label = "shutterMorph")
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(18.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(CameraRecordingRed),
-            )
-        } else if (videoActive) {
-            // Reference (user video 2026-10-30): video idle shows a red filled
-            // shutter inside the white ring.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    // Previous value: Color(0x61FF0000)
-                    .background(if (enabled) CameraRecordingRed else rememberCameraOverlayColors().danger.copy(alpha = 0.38f)),
+                    .padding((18f * morph).dp)
+                    .clip(RoundedCornerShape(percent = (50 - 34 * morph).toInt().coerceIn(16, 50)))
+                    .background(if (enabled || recording) CameraRecordingRed else rememberCameraOverlayColors().danger.copy(alpha = 0.38f)),
             )
         } else if (!hollow) {
             Box(

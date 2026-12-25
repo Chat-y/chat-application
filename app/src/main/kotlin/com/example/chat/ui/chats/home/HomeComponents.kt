@@ -1,5 +1,8 @@
 package com.example.chat.ui.chats.home
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -78,40 +81,80 @@ fun HomeAvatar(
     val fill = tone?.container ?: color
     val ink = tone?.content ?: Color(com.example.chat.ui.auth.AuthPresentationPolicy.readableText(android.graphics.Color.WHITE, color.toArgb()))
     // "circle" is the stored default, so it follows the theme's form. Other choices are kept.
-    val outline = if (shape == "circle") com.example.chat.ui.theme.LocalChatyForm.current.avatarShape(size.dp) else avatarShapeFor(shape, size)
+    // The owner wants Home portraits round in every style; other stored shapes are kept.
+    val outline = if (shape == "circle") androidx.compose.foundation.shape.CircleShape else avatarShapeFor(shape, size)
     if (!url.isNullOrBlank()) {
         val initialsTile: @Composable () -> Unit = {
-            Box(
-                modifier = Modifier
-                    .size(size.dp)
-                    .background(fill, outline),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    initials,
-                    maxLines = 1,
-                    color = ink,
-                    fontWeight = FontWeight.W600,
-                    fontSize = (size * 0.38f).sp,
-                )
-            }
+            ChatyDefaultAvatarTile(initials, fill, ink, size, outline, generative = tone != null)
         }
-        ChatyAsyncImage(
-            url = url,
-            contentDescription = null,
-            modifier = modifier
-                .size(size.dp)
-                .clip(outline),
-            contentScale = ContentScale.Crop,
-            placeholder = initialsTile,
-            error = initialsTile,
-        )
+        // Root cause (owner, 2026-12-25: tapping a photo avatar on Home opened the chat). While the photo loads, or
+        // when it fails, the letters tile was drawn without this modifier, so the avatar's own tap, its bounds and
+        // its flight source were missing and the tap fell through to the row. The modifier now sits on a box that
+        // holds whichever of the two is showing.
+        Box(modifier.size(size.dp).clip(outline)) {
+            ChatyAsyncImage(
+                url = url,
+                contentDescription = null,
+                modifier = Modifier.size(size.dp).clip(outline),
+                contentScale = ContentScale.Crop,
+                placeholder = initialsTile,
+                error = initialsTile,
+            )
+        }
         return
     }
+    ChatyDefaultAvatarTile(initials, fill, ink, size, outline, generative = tone != null, modifier = modifier)
+}
+
+/**
+ * Default avatar (owner, 2026-12-25: "unique default avatars"). When the person has no photo and no colour of their
+ * own, the tile gets a soft two-tone gradient and a small pattern, both picked from their letters, so two people
+ * rarely share a look. A colour they chose stays a plain tile in that colour.
+ */
+@Composable
+fun ChatyDefaultAvatarTile(
+    initials: String,
+    fill: Color,
+    ink: Color,
+    size: Float,
+    outline: androidx.compose.ui.graphics.Shape,
+    generative: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val seed = remember(initials) { initials.trim().uppercase().fold(17) { h, c -> h * 31 + c.code } }
     Box(
         modifier = modifier
             .size(size.dp)
-            .background(fill, outline),
+            .clip(outline)
+            .background(fill)
+            .then(if (!generative) Modifier else Modifier.drawBehind {
+                val r = java.util.Random(seed.toLong())
+                val deep = androidx.compose.ui.graphics.lerp(fill, ink, 0.28f)
+                drawRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(fill, deep),
+                    androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(this.size.width, this.size.height)))
+                val w = this.size.width
+                when (Math.floorMod(seed, 4)) {
+                    0 -> { // two soft circles
+                        drawCircle(ink.copy(alpha = 0.14f), w * (0.35f + r.nextFloat() * 0.2f), androidx.compose.ui.geometry.Offset(w * r.nextFloat(), 0f))
+                        drawCircle(Color.White.copy(alpha = 0.16f), w * 0.3f, androidx.compose.ui.geometry.Offset(w * (0.6f + r.nextFloat() * 0.4f), w))
+                    }
+                    1 -> { // diagonal band
+                        rotate(30f + r.nextFloat() * 60f) {
+                            drawRect(ink.copy(alpha = 0.12f), androidx.compose.ui.geometry.Offset(-w, w * 0.55f), androidx.compose.ui.geometry.Size(w * 3, w * 0.22f))
+                        }
+                    }
+                    2 -> { // rings
+                        val c = androidx.compose.ui.geometry.Offset(w * r.nextFloat(), w * (0.7f + r.nextFloat() * 0.3f))
+                        for (k in 1..3) drawCircle(ink.copy(alpha = 0.10f), w * 0.2f * k, c, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.04f))
+                    }
+                    else -> { // dot grid corner
+                        for (i in 0..3) for (j in 0..3) if ((i + j + seed) % 2 == 0)
+                            drawCircle(ink.copy(alpha = 0.16f), w * 0.035f, androidx.compose.ui.geometry.Offset(w * (0.58f + i * 0.13f), w * (0.08f + j * 0.13f)))
+                    }
+                }
+                // A light along the top.
+                drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent), 0f, this.size.height * 0.5f))
+            }),
         contentAlignment = Alignment.Center,
     ) {
         Text(

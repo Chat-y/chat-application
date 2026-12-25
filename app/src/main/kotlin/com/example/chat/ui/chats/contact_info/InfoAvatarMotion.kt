@@ -49,6 +49,10 @@ internal fun InfoAvatarHero(
     collapsedSize: androidx.compose.ui.unit.Dp,
     fraction: State<Float>,
     badge: (@Composable () -> Unit)? = null,
+    /** How far the person has pulled down at the top, in pixels; a long pull opens the photo. */
+    pull: State<Float>? = null,
+    /** When set, a tap or a long pull opens the photo in the full-screen viewer instead of growing in place. */
+    onOpen: (() -> Unit)? = null,
 ) {
     val reduced = com.example.chat.ui.kit.rememberChatyReduceMotion() ||
         com.example.chat.ui.theme.LocalThemeConfig.current.animationLevel <= 0.0
@@ -56,14 +60,15 @@ internal fun InfoAvatarHero(
     var dragDistance by remember(identity) { mutableFloatStateOf(0f) }
     androidx.activity.compose.BackHandler(expanded) { expanded = false }
     val density = LocalDensity.current
+    val openAt = with(density) { 96.dp.toPx() }
+    if (pull != null) androidx.compose.runtime.LaunchedEffect(pull) {
+        androidx.compose.runtime.snapshotFlow { pull.value }.collect { if (it >= openAt && !expanded) { if (onOpen != null) onOpen() else expanded = true } }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val wide = maxWidth.coerceAtMost(Metrics.identityExpandedMaxWidthDp.dp)
         // The same outline this person has everywhere else in the app.
-        val restingCorner = with(density) {
-            val shape = com.example.chat.ui.theme.LocalChatyForm.current.avatarShape(collapsedSize)
-            (shape as? androidx.compose.foundation.shape.CornerBasedShape)?.topStart
-                ?.toPx(androidx.compose.ui.geometry.Size(collapsedSize.toPx(), collapsedSize.toPx()), density)?.toDp() ?: (collapsedSize / 2)
-        }
+        // Always a true circle here (owner, 2026-12-25): the squircle looked uneven on contact info.
+        val restingCorner = collapsedSize / 2
         val width by animateDpAsState(if (expanded) wide else collapsedSize,
             tween(if (reduced) 0 else ChatyMotionTokens.BASE_MS, easing = ChatyMotionTokens.enter), label = "infoAvatarWidth")
         val height by animateDpAsState(if (expanded) wide.coerceAtMost(Metrics.identityExpandedMaxHeightDp.dp) else collapsedSize,
@@ -76,7 +81,11 @@ internal fun InfoAvatarHero(
         val dismissThreshold = with(density) { height.toPx().coerceAtLeast(1f) * Metrics.identityDismissFraction }
         val latestDismissThreshold by rememberUpdatedState(dismissThreshold)
         val fallback: @Composable () -> Unit = {
-            Box(Modifier.fillMaxSize().background(avatarColor), contentAlignment = Alignment.Center) {
+            // Owner, 2026-12-25: the space around the letters showed raw purple when the photo opened. It now takes the
+            // avatar's own circle colour, so the open view is one colour. Previous: .background(avatarColor)
+            val dark = com.example.chat.ui.theme.LocalThemeConfig.current.isDark
+            val tone = com.example.chat.ui.theme.chatyAvatarToneOrNull(avatarColor, initials.ifBlank { "?" }, dark)
+            Box(Modifier.fillMaxSize().background(tone?.container ?: avatarColor), contentAlignment = Alignment.Center) {
                 com.example.chat.ui.chats.home.HomeAvatar(initials.ifBlank { "?" }, avatarColor,
                     minOf(width, height).value, "circle")
             }
@@ -94,9 +103,10 @@ internal fun InfoAvatarHero(
                         scaleY = scaleX
                     }
                     if (!reduced && !expanded) {
-                        scaleX = 1f - progress * 0.2f
+                        val stretch = ((pull?.value ?: 0f) / openAt).coerceIn(0f, 1f)
+                        scaleX = 1f - progress * 0.2f + stretch * 0.28f
                         scaleY = scaleX
-                        translationY = -progress * Metrics.identityScrollLiftDp.dp.toPx()
+                        translationY = -progress * Metrics.identityScrollLiftDp.dp.toPx() + stretch * 14.dp.toPx()
                     }
                 }
                 .then(if (expanded) Modifier.pointerInput(identity) {
@@ -113,7 +123,7 @@ internal fun InfoAvatarHero(
                     )
                 } else Modifier)
                 .semantics { stateDescription = if (expanded) "Expanded photo" else "Profile photo" }
-                .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse photo" else "Expand photo") { expanded = !expanded },
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse photo" else "Expand photo") { if (onOpen != null && !expanded) onOpen() else expanded = !expanded },
         ) {
             // Clip only the photograph; the status badge must remain outside the circular mask.
             Box(Modifier.matchParentSize().clip(RoundedCornerShape(corner))) {
@@ -122,7 +132,8 @@ internal fun InfoAvatarHero(
                     requestSize = coil.size.Size(target, target),
                 )
             }
-            if (badge != null) Box(Modifier.align(Alignment.TopEnd)) { badge() }
+            // The online dot sits on the circle's lower right edge, not in the empty corner of the square.
+            if (badge != null && !expanded) Box(Modifier.align(Alignment.BottomEnd).padding(end = collapsedSize * 0.06f, bottom = collapsedSize * 0.06f)) { badge() }
         }
     }
 }
@@ -135,11 +146,12 @@ internal fun InfoToolbarIdentity(name: String, subtitle: String?, url: String?, 
     val reduced = com.example.chat.ui.kit.rememberChatyReduceMotion() ||
         com.example.chat.ui.theme.LocalThemeConfig.current.animationLevel <= 0.0
     // A threshold keeps invisible duplicate text out of TalkBack traversal.
-    val visible by remember(fraction) { derivedStateOf { fraction.value >= 1f } }
+    // The name glides up into the bar as the big one scrolls away (owner, 2026-12-25), starting half way.
+    val visible by remember(fraction) { derivedStateOf { fraction.value >= 0.55f } }
     if (!visible) { Spacer(modifier); return }
     // The original name owns accessibility identity. This repeated compact caption is decorative.
     Row(modifier.clearAndSetSemantics { }.graphicsLayer {
-        val progress = fraction.value.coerceIn(0f, 1f)
+        val progress = ((fraction.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
         alpha = if (reduced) 1f else progress
         translationY = if (reduced) 0f else (1f - progress) * Metrics.identityToolbarLiftDp.dp.toPx()
     },

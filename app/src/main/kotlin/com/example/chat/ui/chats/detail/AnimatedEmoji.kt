@@ -189,6 +189,15 @@ private val bounceSpec = keyframes<Float> {
  *  animations are off / style non-animated / registry miss - the exact Dart
  *  chain. MediaQuery.disableAnimations maps to the animator-duration-scale
  *  check in [animationsDisabled]. */
+/** At most this many emoji animations play at once on a screen; the rest show their first frame. */
+internal object AnimatedEmojiBudget {
+    private const val MAX = 8
+    private val playing = java.util.concurrent.atomic.AtomicInteger(0)
+    fun take(@Suppress("UNUSED_PARAMETER") key: String): Boolean = playing.get() < MAX
+    fun started() { playing.incrementAndGet() }
+    fun stopped() { playing.updateAndGet { (it - 1).coerceAtLeast(0) } }
+}
+
 @Composable
 fun AnimatedEmojiView(
     unicode: String,
@@ -286,9 +295,17 @@ fun AnimatedEmojiView(
             FileAnimatedEmoji(downloadedPath, size, animate = animationsOn) { packUnavailable = true }
         } else if (downloadedPath != null && !packUnavailable && !packAnimated) {
             FileStaticEmoji(downloadedPath, size) { packUnavailable = true }
+        } else if (packPath != null && !packUnavailable && packAnimated && (mode == EmojiDisplayMode.inline || mode == EmojiDisplayMode.reaction) && !AnimatedEmojiBudget.take(packPath)) {
+            // Owner, 2026-12-25 (build 28): emoji inside text and reactions animate again, sharper. At most 8 play at
+            // once across the screen; any beyond that show their first frame, which kept the freeze fixed.
+            // Owner, 2026-12-25: opening a chat froze and closed after the animated set became the default. Each emoji
+            // inside a message's text decoded its own animation and played it forever, so a chat full of emoji ran
+            // dozens of animations at once. Emoji inside text and reactions now show the first frame from a shared
+            // cache; emoji-only messages, the picker and taps still animate.
+            StaticAssetEmoji(packPath, size) { packUnavailable = true }
         } else if (packPath != null && !packUnavailable && packAnimated) {
             // Chosen animated pack keeps its identity under reduced motion: static first frame, not the system glyph.
-            IosAnimatedEmoji(packPath, size, animate = animationsOn) { packUnavailable = true }
+            IosAnimatedEmoji(packPath, size, animate = animationsOn && AnimatedEmojiBudget.take(packPath)) { packUnavailable = true }
         } else if (packPath != null && !packUnavailable && !packAnimated) {
             // Static pack (OpenMoji): shown in every mode; never animated.
             StaticAssetEmoji(packPath, size) { packUnavailable = true }

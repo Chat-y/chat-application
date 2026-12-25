@@ -14,8 +14,10 @@ internal object ChatyIslandFeed {
     private var last: String? = null
     private val listener: () -> Unit = { deliver() }
     private var running = false
+    private var context: android.content.Context? = null
 
-    fun start() {
+    fun start(host: android.content.Context) {
+        context = host.applicationContext
         if (running) return
         running = true
         last = ServiceLocator.notifications.latest?.id
@@ -26,6 +28,15 @@ internal object ChatyIslandFeed {
         if (!running) return
         running = false
         ServiceLocator.notifications.removeListener(listener)
+    }
+
+    /** Falls back to opening Chaty when the chat can't be opened, so a tap is never lost. */
+    private fun openChat(app: android.content.Context, roomId: String) {
+        if (!com.example.chat.notifications.ChatyNotifications.openRoom(app, roomId)) {
+            app.packageManager.getLaunchIntentForPackage(app.packageName)
+                ?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                ?.let { runCatching { app.startActivity(it) } }
+        }
     }
 
     private fun deliver() {
@@ -47,6 +58,8 @@ internal object ChatyIslandFeed {
             title = if (preferences.notification.showSenderName) event.title else "Chaty",
             message = if (masked) "\u2022\u2022\u2022\u2022\u2022\u2022" else event.body,
             iconData = IslandIconMapper.map(event.icon),
+            // A tap opens the chat the message came from. Without a chat, the island opens Chaty as before.
+            onTap = event.roomId?.let { room -> context?.let { app -> { openChat(app, room) } } },
         ))
     }
 }

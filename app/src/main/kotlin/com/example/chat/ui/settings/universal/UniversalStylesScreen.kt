@@ -1,6 +1,9 @@
 package com.example.chat.ui.settings.universal
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +99,7 @@ internal fun FontStyleEntry.composeFamily(): FontFamily? = when (name) {
         Font(com.example.chat.R.font.comfortaa_regular, FontWeight.Normal),
         Font(com.example.chat.R.font.comfortaa_bold, FontWeight.Bold),
     )
-    else -> composeGenericFamily()
+    else -> com.example.chat.ui.core.theme.ChatyBundledFonts.family(name) ?: composeGenericFamily()
 }
 
 private fun FontStyleEntry.composeGenericFamily(): FontFamily? = when (fontFamilyKey) {
@@ -167,14 +170,19 @@ fun UniversalStylesScreen(
         }
     }
 
+    val notifContext = androidx.compose.ui.platform.LocalContext.current
+    val notifPrefs = remember { notifContext.getSharedPreferences("chaty_notification_style", android.content.Context.MODE_PRIVATE) }
+    var notifMark by remember { mutableStateOf(notifPrefs.getString(com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARK_KEY, "app") ?: "app") }
   androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     SettingsPage(title = "App icon, fonts and emoji", onBack = onBack) {
+        // Notification icon picker section removed: the existing Notification icon row below now sets the status bar icon (owner, 2026-12-25).
         // SECTION 1: LAUNCHER ICONS
         SettingsSection(title = "App icon") {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 val widthDp = LocalConfiguration.current.screenWidthDp
                 val columns = UniversalStylesCatalog.launcherGridColumns(widthDp)
-                val displayed = UniversalStylesCatalog.displayedLauncherIcons(showAllLauncherIcons)
+                // Previous: val displayed = UniversalStylesCatalog.displayedLauncherIcons(showAllLauncherIcons)
+                val displayed = UniversalStylesCatalog.pickerLauncherIcons
                 displayed.chunked(columns).forEach { rowItems ->
                     Row(Modifier.fillMaxWidth()) {
                         rowItems.forEach { item ->
@@ -207,21 +215,17 @@ fun UniversalStylesScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box {
-                                    LauncherIconPreview(
-                                        variant = item.variant,
-                                        size = 44.dp,
-                                        borderRadius = 14.dp,
-                                    )
+                                    RootLauncherPreview(item.variant, 52.dp)
                                     if (isSelected) {
                                         Box(
                                             Modifier.matchParentSize()
-                                                .border(2.5.dp, accent, RoundedCornerShape(14.dp))
+                                                .border(2.5.dp, accent, RoundedCornerShape(16.dp))
                                         )
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    item.name,
+                                    UniversalStylesCatalog.launcherDisplayLabel(item.variant),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
@@ -239,7 +243,8 @@ fun UniversalStylesScreen(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Box(
+                // All offered icons fit in one row now, so there is nothing more to show.
+                if (false) Box(
                     Modifier.align(Alignment.CenterHorizontally)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { showAllLauncherIcons = !showAllLauncherIcons }
@@ -266,7 +271,7 @@ fun UniversalStylesScreen(
             StylesNavRow(
                 icon = Icons.Rounded.NotificationsActive,
                 title = "Notification icon",
-                subtitle = "${prefs.notificationIcon}, shown in your status bar",
+                subtitle = "${com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARKS.firstOrNull { it.first == notifMark }?.second ?: "Match app icon"}, shown in your status bar",
                 onClick = { sheet = 1 },
             )
             StylesNavRow(
@@ -343,25 +348,58 @@ fun UniversalStylesScreen(
     }
     // All settings selections draft locally; only Apply writes preferences.
     if (sheet == 1) {
+        // The status bar icon (owner, 2026-12-25). The older in-app preset value (prefs.notificationIcon) is kept as saved.
+        val marks = com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARKS
+        // The coloured notification icons are back (owner, 2026-12-25: "who told you to remove them"), listed after the
+        // status bar shapes; picking one saves it exactly as before.
+        val presetIds = ChatyNotificationIconPresets.values.map { "preset:" + it.name }
+        val currentValue = if (notifMark == "app" && prefs.notificationIcon.isNotBlank() && notifPrefs.getBoolean("preset_chosen", false)) "preset:" + prefs.notificationIcon else notifMark
         com.example.chat.ui.kit.ChatySingleChoiceModal(
-            title = "Select notification icon", value = prefs.notificationIcon,
-            options = ChatyNotificationIconPresets.values.map { it.name }, labelBuilder = { it },
+            title = "Select notification icon", value = currentValue,
+            options = marks.map { it.first } + presetIds,
+            labelBuilder = { id -> if (id.startsWith("preset:")) id.removePrefix("preset:") else marks.firstOrNull { it.first == id }?.second ?: id },
             onDismiss = { sheet = 0 },
-            onApply = { chosen -> preferences.updateUniversal(preferences.universal.copy(notificationIcon = chosen)); sheet = 0 },
-            previewBuilder = { name ->
-                val preset = ChatyNotificationIconPresets.values.first { it.name == name }
-                Icon(notificationGlyphIcon(preset.iconKey), contentDescription = name, tint = Color(preset.colorArgb), modifier = Modifier.size(24.dp))
+            onApply = { chosen ->
+                if (chosen.startsWith("preset:")) {
+                    preferences.updateUniversal(preferences.universal.copy(notificationIcon = chosen.removePrefix("preset:")))
+                    notifPrefs.edit().putBoolean("preset_chosen", true).putString(com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARK_KEY, "app").apply()
+                    notifMark = "app"
+                    onMessage("Notification icon updated.")
+                    sheet = 0
+                    return@ChatySingleChoiceModal
+                }
+                notifPrefs.edit().putBoolean("preset_chosen", false).apply()
+                notifMark = chosen
+                notifPrefs.edit().putString(com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARK_KEY, chosen).apply()
+                com.example.chat.notifications.ChatyNotificationPoster.refreshAppIconMark(notifContext)
+                onMessage("Notification icon updated. New notifications use it.")
+                sheet = 0
+            },
+            previewBuilder = { id ->
+                if (id.startsWith("preset:")) {
+                    val preset = ChatyNotificationIconPresets.values.first { it.name == id.removePrefix("preset:") }
+                    Icon(notificationGlyphIcon(preset.iconKey), contentDescription = preset.name, tint = Color(preset.colorArgb), modifier = Modifier.size(24.dp))
+                    return@ChatySingleChoiceModal
+                }
+                // Outline marks on a quiet glass tile (owner, 2026-12-25: no filled colour; the outline carries the colour).
+                val res = marks.firstOrNull { it.first == id }?.third
+                if (res != null) Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(colors.foreground.copy(alpha = 0.05f))
+                    .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(accent.copy(alpha = 0.55f), accent.copy(alpha = 0.12f))), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null, modifier = Modifier.size(22.dp),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(accent))
+                }
             },
         )
     }
     if (sheet == 2) {
         com.example.chat.ui.kit.ChatySingleChoiceModal(
             title = "Select font style", value = prefs.fontStyle,
-            options = UniversalStylesCatalog.fontStyles.map { it.name }, labelBuilder = { it },
+            options = UniversalStylesCatalog.pickerFontStyles.map { it.name }, labelBuilder = { it },
             onDismiss = { sheet = 0 },
             onApply = { chosen -> preferences.updateUniversal(preferences.universal.copy(fontStyle = chosen)); sheet = 0 },
             previewBuilder = { name ->
-                val entry = UniversalStylesCatalog.fontStyles.first { it.name == name }
+                val entry = UniversalStylesCatalog.pickerFontStyles.first { it.name == name }
                 Text("Impossible can be achieved", color = colors.foreground, fontFamily = entry.composeFamily(), fontWeight = FontWeight(entry.weight),
                     fontStyle = if (entry.italic) FontStyle.Italic else FontStyle.Normal, letterSpacing = entry.letterSpacing.sp)
             },
@@ -392,3 +430,25 @@ fun UniversalStylesScreen(
 @Composable
 private fun StylesNavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) =
     com.example.chat.ui.kit.GbSettingRow(title = title, icon = icon, subtitle = subtitle, hasSubScreen = true, onTap = onClick)
+
+
+/** The picker tile shows the real app icon art: the same vector layers the launcher uses. */
+@androidx.compose.runtime.Composable
+internal fun RootLauncherPreview(variant: com.example.chat.ui.core.controllers.LauncherIconVariant, size: androidx.compose.ui.unit.Dp) {
+    val layers: List<Int> = when (variant) {
+        com.example.chat.ui.core.controllers.LauncherIconVariant.bird -> listOf(com.example.chat.R.drawable.ic_launcher_bg, com.example.chat.R.drawable.ic_launcher_fg) // ic_launcher is an adaptive icon on Android 8+, which painterResource cannot draw (owner crash 2026-12-25)
+        com.example.chat.ui.core.controllers.LauncherIconVariant.santa -> listOf(com.example.chat.R.drawable.ic_launcher_santa_bg, com.example.chat.R.drawable.ic_launcher_santa_fg)
+        com.example.chat.ui.core.controllers.LauncherIconVariant.dots -> listOf(com.example.chat.R.drawable.ic_launcher_dots_bg, com.example.chat.R.drawable.ic_launcher_dots_fg)
+        com.example.chat.ui.core.controllers.LauncherIconVariant.ring -> listOf(com.example.chat.R.drawable.ic_launcher_ring_bg, com.example.chat.R.drawable.ic_launcher_ring_fg)
+        com.example.chat.ui.core.controllers.LauncherIconVariant.diya -> listOf(com.example.chat.R.drawable.ic_launcher_diya_bg, com.example.chat.R.drawable.ic_launcher_diya_fg)
+        else -> emptyList()
+    }
+    if (layers.isEmpty()) { LauncherIconPreview(variant = variant, size = size, borderRadius = 16.dp); return }
+    Box(Modifier.size(size).clip(RoundedCornerShape(16.dp))) {
+        // The art is drawn on a 108 dp canvas with the icon in the middle 72 dp, as Android masks it.
+        layers.forEach { res ->
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null,
+                modifier = Modifier.requiredSize(size * 1.5f).align(Alignment.Center))
+        }
+    }
+}

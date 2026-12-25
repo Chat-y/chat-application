@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import com.example.chat.R
 import com.example.chat.core.i18n.rememberAuthCopy
 import com.example.chat.core.theme.ThemeConfig
@@ -82,13 +84,19 @@ internal fun authFieldShape(): Shape =
 @Composable
 fun AuthBrandMark(size: Dp, modifier: Modifier = Modifier) {
     val colors = LocalAppColors.current
+    // The app icon itself, in a glass bezel: the accent fading deeper, light along the top edge, the white root mark.
+    val shape = RoundedCornerShape(size * 0.3f)
     Box(
-        modifier.size(size).clip(LocalChatyForm.current.wellShape(size)).background(colors.primary),
+        modifier.size(size)
+            .shadow(18.dp, shape, ambientColor = colors.primary.copy(alpha = 0.5f), spotColor = colors.primary.copy(alpha = 0.5f))
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(colors.primary, androidx.compose.ui.graphics.lerp(colors.primary, androidx.compose.ui.graphics.Color.Black, 0.45f))))
+            .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.04f))), shape),
         contentAlignment = Alignment.Center,
     ) {
-        // The drawing carries the empty margin a launch icon needs, so it is drawn larger than the tile.
-        Icon(painterResource(R.drawable.chaty_launch_mark), contentDescription = null, tint = colors.onPrimary,
-            modifier = Modifier.requiredSize(size * 1.65f))
+        Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f), androidx.compose.ui.graphics.Color.Transparent), endY = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.5f).toPx() })))
+        com.example.chat.ui.settings.appicon.ChatyBrandMark(size = size * 0.62f, color = androidx.compose.ui.graphics.Color.White)
+        // Previous: Icon(painterResource(R.drawable.chaty_launch_mark), tint = colors.onPrimary, modifier = Modifier.requiredSize(size * 1.65f))
     }
 }
 
@@ -143,7 +151,7 @@ fun AuthScreenFrame(
                         Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(40.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        AuthBrandMark(72.dp)
+                        AuthCellHero(Modifier.fillMaxWidth().height(220.dp), markSize = 72.dp)
                         Spacer(Modifier.height(24.dp))
                         header(Modifier)
                     }
@@ -152,6 +160,9 @@ fun AuthScreenFrame(
                             .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 32.dp),
                     ) {
                         if (!wide) {
+                            // The same living cells as the welcome page, smaller, so every sign-in step belongs together.
+                            AuthCellHero(Modifier.fillMaxWidth().height(132.dp), markSize = 56.dp, showChatter = false)
+                            Spacer(Modifier.height(8.dp))
                             header(Modifier)
                             Spacer(Modifier.height(24.dp))
                         }

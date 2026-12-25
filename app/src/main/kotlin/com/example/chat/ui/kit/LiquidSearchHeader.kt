@@ -1,5 +1,7 @@
 package com.example.chat.ui.kit
 
+import androidx.compose.ui.graphics.luminance
+import com.example.chat.ui.kit.liquidglass.drawLiquidGlassInline
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
@@ -93,6 +95,10 @@ fun LiquidSearchHeader(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reduceMotion = rememberChatyReduceMotion()
     val fill = chatyTileColor()
+    val headerGlass = CHATY_APP_WIDE_GLASS && form.id == com.example.chat.ui.theme.ChatyFormId.Glass
+    val glassTokens = com.example.chat.ui.kit.liquidglass.LocalLiquidGlassTokens.current
+    val glassReduced = com.example.chat.ui.kit.liquidglass.LocalLiquidGlassAccessibility.current.reducedTransparency
+    val glassDark = colors.background.luminance() < 0.5f
     val focus = LocalFocusManager.current
     val progress = remember { Animatable(if (open) 1f else 0f) }
     LaunchedEffect(open, reduceMotion) {
@@ -141,7 +147,10 @@ fun LiquidSearchHeader(
                     if (cellCount > 0) path.addRoundRect(RoundRect(Rect(cellsLeft, top, width - edge, top + cell), CornerRadius(corner)),
                         Path.Direction.CounterClockwise)
                     if (showSearch) path.addDrop(f, cellsLeft, top, cell, corner, cellCount > 0)
-                    drawPath(path, fill)
+                    // With Liquid Glass chosen, the header's cells are glass too, like the rest of the app.
+                    if (headerGlass) drawLiquidGlassInline(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Pill,
+                        androidx.compose.ui.graphics.Outline.Generic(path), glassTokens, glassDark, null, glassReduced)
+                    else drawPath(path, fill)
                 }
             },
         )

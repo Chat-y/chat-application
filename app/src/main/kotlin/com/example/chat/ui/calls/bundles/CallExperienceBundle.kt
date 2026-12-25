@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 /**
  * The ten call designs a person can choose. IDs are saved, so they never change; constant names
  * date from the first version of each design and may differ from the name shown. The default is
- * [CallBundleId.APPLE_IOS]. An unknown ID falls back to it.
+ * [CallBundleId.LIQUID_GLASS], shown as Chaty default. An unknown ID falls back to it.
  */
 enum class CallBundleId(
     val id: String,
@@ -18,14 +18,13 @@ enum class CallBundleId(
     CHATY_DEFAULT(
         id = "chaty_default",
         displayName = "Immersive",
-        subtitle = "The caller fills the screen. End sits inside the button grid.",
+        subtitle = "The caller fills the screen. Press and hold a ring to answer.",
         followsTheme = false,
     ),
     APPLE_IOS(
         id = "apple_ios",
-        displayName = "Chaty default",
-        subtitle = "Name first, a large portrait, and End on its own below.",
-        badge = "Default",
+        displayName = "iOS",
+        subtitle = "Name first, a large portrait. Drag the drop to answer.",
     ),
     SAMSUNG_ONE_UI(
         id = "samsung_one_ui",
@@ -45,7 +44,7 @@ enum class CallBundleId(
     VIVO_IQOO(
         id = "vivo_iqoo",
         displayName = "Gradient",
-        subtitle = "Their colour fades into yours. Two joined answer tiles, large widgets.",
+        subtitle = "Their colour fades into yours. Flick a tile up to answer or decline.",
         followsTheme = false,
     ),
     AZURE_RING_VERTICAL(
@@ -63,24 +62,25 @@ enum class CallBundleId(
     NEXTCLOUD_TALK(
         id = "nextcloud_talk",
         displayName = "Compact",
-        subtitle = "Name, state and every control in one strip at the bottom.",
+        subtitle = "Everything in one strip. Swipe the card right to answer.",
     ),
     LIQUID_GLASS(
         id = "liquid_glass",
-        displayName = "Liquid glass",
-        subtitle = "Clear controls that bend the picture behind them.",
+        displayName = "Chaty default",
+        subtitle = "Liquid glass over the caller's picture. Slide to answer, swipe left to decline.",
+        badge = "Default",
         followsTheme = false,
     );
 
     companion object {
         /** Order in the picker. */
         val all: List<CallBundleId> = listOf(
-            APPLE_IOS, GOOGLE_PHONE_CLASSIC, MONO_CHEVRON_DARK, GOOGLE_PHONE_LATEST, SAMSUNG_ONE_UI,
-            CHATY_DEFAULT, NEXTCLOUD_TALK, VIVO_IQOO, AZURE_RING_VERTICAL, LIQUID_GLASS,
+            LIQUID_GLASS, APPLE_IOS, GOOGLE_PHONE_CLASSIC, MONO_CHEVRON_DARK, GOOGLE_PHONE_LATEST,
+            SAMSUNG_ONE_UI, CHATY_DEFAULT, NEXTCLOUD_TALK, VIVO_IQOO, AZURE_RING_VERTICAL,
         )
 
         fun fromId(rawId: String?): CallBundleId =
-            entries.firstOrNull { it.id == rawId } ?: APPLE_IOS
+            entries.firstOrNull { it.id == rawId } ?: LIQUID_GLASS
     }
 }
 

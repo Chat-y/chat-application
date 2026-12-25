@@ -127,7 +127,7 @@ data class CallPresentationPreferences(
     /** Persisted CallScreenTemplate name for the ongoing call screen. */
     val ongoingCallTemplate: String = "chatyClassic",
     /** Persisted Call Experience Bundle identifier (atomic complete bundle). */
-    val callExperienceBundleId: String = "apple_ios",
+    val callExperienceBundleId: String = "liquid_glass",
     /** Empty means preserve existing message design until explicitly selected. */
     val messageExperienceBundleId: String = "",
 ) {
@@ -212,7 +212,7 @@ class CallPresentationPreferencesStore(
                 lowDataUsageEnabled = storage.getBool(LOW_DATA_USAGE_KEY) ?: false,
                 incomingCallTemplate = storage.getString(INCOMING_TEMPLATE_KEY) ?: "chatyClassic",
                 ongoingCallTemplate = storage.getString(ONGOING_TEMPLATE_KEY) ?: "chatyClassic",
-                callExperienceBundleId = pair?.get(0) ?: storage.getString(CALL_EXPERIENCE_BUNDLE_KEY) ?: "apple_ios",
+                callExperienceBundleId = pair?.get(0) ?: storage.getString(CALL_EXPERIENCE_BUNDLE_KEY) ?: "liquid_glass",
                 messageExperienceBundleId = pair?.get(1) ?: "",
             )
             isInitialized = true

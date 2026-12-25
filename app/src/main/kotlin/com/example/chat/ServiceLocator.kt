@@ -70,8 +70,9 @@ object ServiceLocator {
      *  Called once from ChatyApplication.onCreate. */
     fun init(context: Context) {
         appContext = context.applicationContext
-        com.example.chat.ui.settings.developer.OfflineModeSwitch.restore(context)
-        com.example.chat.ui.settings.developer.DeveloperMode.load(context)
+        // Developer options work only while Developer mode is on, so airplane mode in Chaty is restored only then.
+        com.example.chat.ui.settings.developer.DeveloperFeatureGuard.restoreOffline(context)
+        com.example.chat.ui.kit.LiquidGlassQuality.load(context)
         // Finish crash recovery before UI/staging can be admitted. Never race live files.
         try { sweepSecureAttachmentPartials() }
         catch (_: Exception) {
@@ -630,9 +631,14 @@ object ServiceLocator {
         com.example.chat.data.media.MediaDownloadManager(
             scope = appScope,
             resolver = attachmentResolver,
-            downloader = com.example.chat.data.media.ResumableMediaDownloader(
+            // Large files come down in 10 parts at once on this phone, then are joined; small ones keep one stream.
+            downloader = com.example.chat.data.media.SegmentedMediaDownloader(
                 client = com.example.chat.data.api.ChatyOkHttp.shared,
                 maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
+                fallback = com.example.chat.data.media.ResumableMediaDownloader(
+                    client = com.example.chat.data.api.ChatyOkHttp.shared,
+                    maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
+                ),
             ),
             partsRoot = java.io.File(requireContext().noBackupFilesDir, "chaty_dl_parts"),
             online = online,
@@ -790,7 +796,7 @@ object ServiceLocator {
             lockStore = localLockService,
             auth = SessionAndApiAuthSource(GoTrueAuthPlane(sessionManager), ApiBackendAuthPlane(apiBackend)),
             scope = appScope,
-        )
+        ).also { com.example.chat.ui.settings.developer.DeveloperFeatureGuard.attach(it) }
     }
 
     private val snapshotCache: LocalSnapshotCacheService by lazy { LocalSnapshotCacheService(requireContext()) }

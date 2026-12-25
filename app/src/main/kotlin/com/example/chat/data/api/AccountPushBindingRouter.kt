@@ -41,6 +41,7 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
         prefs.all.keys.filter { binding -> prefs.getString(binding, null) !in retained.map { it.accountKey } }.forEach { prefs.edit().remove(it).commit() }
         retained.filter { !it.sessionExpired }.forEach { meta ->
             if (!mayContinue()) { complete = false; return@forEach }
+            api.refreshRetainedAccountIfNeeded(meta.accountKey)
             val credentials = api.multiAccount.credentialsFor(meta.accountKey) ?: run { complete = false; return@forEach }
             val bearer = credentials.accessToken
             val base = safeBase(meta.baseUrl) ?: run { complete = false; return@forEach }
@@ -80,10 +81,25 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
     // true = handled or permanently invalid; false = bounded recovery may retry.
     suspend fun handle(bindingId: String, callId: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (DemoMode.active || !uuid(bindingId)) return@withContext true
-        val key = prefs.getString(bindingId, null)
-            ?: api.currentAccountKey()
-            ?: api.multiAccount.accounts().firstOrNull { !it.sessionExpired }?.accountKey
-            ?: return@withContext false
+        // Second account missed its notifications (owner, 2026-12-25). Root cause: a push whose binding this phone had
+        // not seen yet was checked against the open account only. When it belonged to the other signed-in account,
+        // the server's answer named a different user and the push was dropped. Now a new binding is checked against
+        // each signed-in account in turn, the open one first; each check still goes through the server as before.
+        val known = prefs.getString(bindingId, null)
+        if (known != null) return@withContext handleFor(bindingId, callId, known)
+        val candidates = (listOfNotNull(api.currentAccountKey()) +
+            api.multiAccount.accounts().filter { !it.sessionExpired }.map { it.accountKey }).distinct()
+        if (candidates.isEmpty()) return@withContext false
+        var result = true
+        for (candidate in candidates) {
+            result = handleFor(bindingId, callId, candidate)
+            if (prefs.getString(bindingId, null) != null) return@withContext result
+        }
+        result
+    }
+
+    private suspend fun handleFor(bindingId: String, callId: String?, key: String): Boolean = withContext(Dispatchers.IO) {
+        api.refreshRetainedAccountIfNeeded(key)
         val meta = api.multiAccount.accountByKey(key) ?: return@withContext true
         val credentials = api.multiAccount.credentialsFor(key) ?: return@withContext true
         if (meta.sessionExpired) return@withContext true

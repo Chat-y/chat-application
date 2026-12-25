@@ -103,6 +103,9 @@ fun CallsScreen(
     // Call history plane (research 5.4): per-viewer delete + clear all.
     onDeleteEntry: (CallRecord) -> Unit = {},
     onClearAll: (() -> Unit)? = null,
+    /** Bumped by the header's search button: opens the search that buds out of it. */
+    searchTick: Int = 0,
+    onSearchTickConsumed: () -> Unit = {},
 ) {
     // Account changes dispose pending Undo jobs and owner-specific confirmation state.
     androidx.compose.runtime.key(currentUserId) {
@@ -166,7 +169,7 @@ fun CallsScreen(
         onDispose { cooldownHint?.cancel() }
     }
 // Previous implementation retained:     fun tryRedial(id: String, name: String, initials: String?, colorHex: String?, isVideo: Boolean) {
-    fun tryRedial(call: CallRecord) {
+    fun tryRedial(call: CallRecord, forceVideo: Boolean? = null) {
         if (redialPermissionPending || !callHasValidatedNetwork(context)) return
         val id = call.participantIds.singleOrNull { it.isNotBlank() && it != currentUserId } ?: return
         // Resolve presentation at tap time, not from the composed row's captured contact.
@@ -174,7 +177,7 @@ fun CallsScreen(
         val name = callLogDisplayName(currentContact, call, context.getString(com.example.chat.R.string.calls_ui_15))
         val initials = currentContact?.avatarInitials?.takeIf { it.isNotBlank() } ?: callInitials(name)
         val colorHex = currentContact?.avatarColorHex
-        val isVideo = call.type == CallType.video
+        val isVideo = forceVideo ?: (call.type == CallType.video)
         val now = android.os.SystemClock.elapsedRealtime()
 // Previous implementation retained:         if (now - lastRedialAtMs < 1000) return
 // Previous implementation retained:         if (lastRedialTarget == id && now - lastRedialAtMs < 5000) return
@@ -205,7 +208,19 @@ fun CallsScreen(
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val pendingDeletes = remember { mutableStateMapOf<String, CallRecord>() }
-    val visibleRecords = records.filter { it.id !in pendingDeletes }
+    var callDetailsFor by remember { mutableStateOf<CallRecord?>(null) }
+    var callSearchOpen by remember { mutableStateOf(false) }
+    var callSearchQuery by remember { mutableStateOf("") }
+    val callSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(searchTick) { if (searchTick > 0) { callSearchOpen = true; onSearchTickConsumed() } }
+    val unknownCallerLabel = "Unknown"
+    val visibleRecords = records.filter { it.id !in pendingDeletes }.let { list ->
+        val q = com.example.chat.ui.navigation.RootHeaderSearch.query("calls").ifBlank { callSearchQuery }.trim()
+        if (q.isEmpty()) list else list.filter { call ->
+            val other = call.participantIds.firstOrNull { it != currentUserId } ?: call.callerId
+            callLogDisplayName(contactFor(other), call, unknownCallerLabel).contains(q, ignoreCase = true)
+        }
+    }
     // Row 9 (iOS-style content motion): flattened row ordinal across day groups for the stagger.
     val callRowOrdinals = remember(visibleRecords, zone) {
         val map = HashMap<String, Int>()
@@ -247,10 +262,12 @@ fun CallsScreen(
     Scaffold(
 // Previous implementation retained:         modifier = Modifier.semantics { paneTitle = "Calls" },
         modifier = Modifier.semantics { paneTitle = context.getString(com.example.chat.R.string.calls_ui_5) },
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
+        snackbarHost = { androidx.compose.foundation.layout.Box(Modifier.padding(bottom = com.example.chat.ui.theme.LocalDockClearance.current)) { com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState) } },
         containerColor = com.example.chat.ui.navigation.LocalReferenceContentSurface.current ?: Color(theme.backgroundColor),
         floatingActionButton = {
-            if (showCallActions) {
+            // Inside the app shell the shared button beside the dock is the call button. Drawing a second one here
+            // put it behind the dock.
+            if (showCallActions && !titlePresentedByShell) {
 // Previous implementation retained:                 if (com.example.chat.ui.navigation.LocalReferenceDefaultPresentation.current) {
 // Previous implementation retained:                     FloatingActionButton(
 // Previous implementation retained: // Previous implementation retained:                         modifier = Modifier.size(56.dp).semantics { contentDescription = "Add call" },
@@ -274,7 +291,7 @@ fun CallsScreen(
                 FloatingActionButton(
                     modifier = Modifier.size(56.dp).semantics { contentDescription = context.getString(com.example.chat.R.string.calls_ui_6) },
                     onClick = onOpenAddCall,
-                    shape = com.example.chat.ui.theme.LocalChatyForm.current.actionShape,
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     containerColor = Color(theme.accentColor),
                     contentColor = Color(theme.onAccentColor),
                 ) {
@@ -286,6 +303,9 @@ fun CallsScreen(
         // R2/R3: rows full width on compact, capped at 720dp centered on
         // medium/expanded (approved responsive plan 8 Nov 2026).
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        com.example.chat.ui.kit.ChatyHeaderSearchBud(callSearchOpen, callSearchQuery, { callSearchQuery = it }, "Search calls", callSearchFocus,
+            onClose = { callSearchQuery = ""; callSearchOpen = false }, modifier = Modifier.widthIn(max = 720.dp))
         LazyColumn(
             // Prior fillMaxWidth before widthIn forced the parent width.
             modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
@@ -450,18 +470,23 @@ fun CallsScreen(
                     }
 
                     val form = com.example.chat.ui.theme.LocalChatyForm.current
+                    // The swipe happens inside the rounded tile, so the row keeps its place and its avatar, and Delete
+                    // shows inside the tile's own corners instead of a square block at the screen edge.
+                    val tileColor = if (form.tiles) Color(com.example.chat.ui.theme.chatyTileArgb(theme))
+                        else com.example.chat.ui.navigation.LocalReferenceContentSurface.current ?: Color(theme.backgroundColor)
                     com.example.chat.ui.chats.home.HomeSwipeActions(
                         actions = swipeDelete,
-                        backgroundColor = com.example.chat.ui.navigation.LocalReferenceContentSurface.current ?: Color(theme.backgroundColor),
+                        modifier = Modifier
+                            .iosItemEntrance(callRowOrdinals[callLogRenderKey(call, rowIndex)] ?: rowIndex, call.id)
+                            .padding(start = form.listInset, end = form.listInset, bottom = if (rowIndex == dayRecords.lastIndex) 0.dp else form.groupGap)
+                            .clip(form.tileShape(rowIndex == 0, rowIndex == dayRecords.lastIndex)),
+                        backgroundColor = tileColor,
                     ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
 // Previous implementation retained:                         modifier = Modifier
                         modifier = Modifier
-                            .iosItemEntrance(callRowOrdinals[callLogRenderKey(call, rowIndex)] ?: rowIndex, call.id)
-                            .padding(start = form.listInset, end = form.listInset, bottom = if (rowIndex == dayRecords.lastIndex) 0.dp else form.groupGap)
-                            .clip(form.tileShape(rowIndex == 0, rowIndex == dayRecords.lastIndex))
-                            .background(if (form.tiles) Color(com.example.chat.ui.theme.chatyTileArgb(theme)) else Color.Transparent)
+                            .background(tileColor)
                             .semantics(mergeDescendants = true) {
                                 contentDescription = when (call.direction) {
 // Previous implementation retained:                                     CallDirection.incoming -> "Incoming call with $name, ${dayLabel(call.timestamp)} at $timeText, $subtitle"
@@ -481,10 +506,8 @@ fun CallsScreen(
                                     CustomAccessibilityAction(label = context.getString(com.example.chat.R.string.calls_ui_18), action = { softDelete(call); true }),
                                 )
                             }
-                            .clickable(enabled = canCall) {
-// Previous implementation retained:                                 tryRedial(remoteUserId, name, initials, colorHex, isVideo)
-                                tryRedial(call)
-                            }
+                            // A tap on the row or portrait opens the person first; only the side buttons call (owner, 2026-12-25).
+                            .clickable { callDetailsFor = call }
                             .padding(horizontal = 12.dp, vertical = 11.dp),
                     ) {
                         CallAvatar(initials = initials, colorHex = colorHex, size = 48.dp)
@@ -563,6 +586,22 @@ fun CallsScreen(
         }
         }
     }
+    callDetailsFor?.let { picked ->
+        val pid = picked.participantIds.singleOrNull { it.isNotBlank() && it != currentUserId }
+        val person = pid?.let(contactFor)
+        val pname = callLogDisplayName(person, picked, context.getString(com.example.chat.R.string.calls_ui_15))
+        val history = remember(picked.id, records) {
+            records.filter { r -> pid != null && r.participantIds.contains(pid) }.sortedByDescending { it.timestamp }.take(6)
+        }
+        CallPersonSheet(
+            name = pname, initials = person?.avatarInitials ?: callInitials(pname), colorHex = person?.avatarColorHex,
+            username = person?.username, history = history, canCall = pid != null && callNetworkOnline,
+            describe = { r -> (callLogDateForDisplay(r.timestamp)?.let(localeTimeFormat::format) ?: "") + " · " + dayLabel(r.timestamp) + " · " + callLogOutcomeText(r) { context.getString(it) } },
+            onDismiss = { callDetailsFor = null },
+            onVoice = { callDetailsFor = null; tryRedial(picked, forceVideo = false) },
+            onVideo = { callDetailsFor = null; tryRedial(picked, forceVideo = true) },
+        )
+    }
     if (showClearConfirm) {
         com.example.chat.ui.kit.ChatyConfirmationDialog(
             shape = com.example.chat.ui.kit.ChatyModalShape,
@@ -586,6 +625,7 @@ fun CallsScreen(
     }
 } // Account identity boundary.
 }
+        }
 
 @Composable
 private fun CallEmptyState(

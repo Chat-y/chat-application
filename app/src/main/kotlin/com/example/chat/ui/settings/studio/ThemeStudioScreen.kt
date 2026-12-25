@@ -125,7 +125,7 @@ fun ThemeStudioScreen(
     var activeParticleEffect by remember {
         mutableStateOf(
             preferencesController.effects.fallingParticleObject.takeIf {
-                it in ThemeStudioLogic.PARTICLE_TYPES
+                it in ThemeStudioLogic.PARTICLE_TYPES || com.example.chat.ui.core.effects.FallingSim.isCustomSymbol(it)
             } ?: "Stars",
         )
     }
@@ -178,7 +178,7 @@ fun ThemeStudioScreen(
                 logTitle = "3D Page Transition",
             )
         }
-        scope.launch { snackbar.showSnackbar("Theme Studio configuration applied & saved!") }
+        scope.launch { snackbar.showSnackbar("Theme applied") }
     }
 
     fun exportTheme() {
@@ -186,9 +186,9 @@ fun ThemeStudioScreen(
         scope.launch {
             try {
                 val name = saveThemeJson(exportThemeJson(current))
-                snackbar.showSnackbar("Theme exported to: $name")
+                snackbar.showSnackbar("Theme saved as $name")
             } catch (e: Throwable) {
-                snackbar.showSnackbar("Export failed: ${e.message ?: e}")
+                snackbar.showSnackbar("Couldn't save the theme file")
             }
         }
     }
@@ -202,47 +202,30 @@ fun ThemeStudioScreen(
                 current = imported
                 gradientStart = imported.outgoingBubbleColor
                 gradientEnd = imported.accentColor
-                snackbar.showSnackbar("Successfully loaded theme: ${imported.name}")
+                snackbar.showSnackbar("Loaded ${imported.name}. Tap Apply theme to use it.")
             } catch (e: Throwable) {
-                snackbar.showSnackbar("Theme import rejected: ${e.message ?: e}")
+                snackbar.showSnackbar("That file isn't a Chaty theme")
             }
         }
     }
 
     Scaffold(
         containerColor = Color(theme.backgroundColor),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbar) },
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back,
-                            semanticLabel = "Back",
-                            color = Color(theme.primaryTextColor),
-                        )
-                    }
-                },
-                title = {
-                    Text(
-                        "Theme Studio",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = Color(theme.primaryTextColor),
-                    )
-                },
+            // Same bar as every other Settings page.
+            com.example.chat.ui.kit.ChatyAppBar(
+                title = "Theme Studio",
+                subtitle = "Bubbles, motion, particles and ticks",
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { exportTheme() }) {
-
-//Icon(Icons.Rounded.FileUpload, contentDescription = "Export Theme JSON", tint = Color(theme.primaryTextColor))
-                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.upload, Icons.Rounded.FileUpload, contentDescription = "Export Theme JSON", tint = Color(theme.primaryTextColor))
+                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.upload, Icons.Rounded.FileUpload, contentDescription = "Save theme file", tint = Color(theme.primaryTextColor))
                     }
                     IconButton(onClick = { importTheme() }) {
-
-//Icon(Icons.Rounded.FileDownload, contentDescription = "Import Theme JSON", tint = Color(theme.primaryTextColor))
-                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.download, Icons.Rounded.FileDownload, contentDescription = "Import Theme JSON", tint = Color(theme.primaryTextColor))
+                        com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.download, Icons.Rounded.FileDownload, contentDescription = "Open theme file", tint = Color(theme.primaryTextColor))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
         bottomBar = {
@@ -262,7 +245,7 @@ fun ThemeStudioScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "Apply & Save Theme",
+                        "Apply theme",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
@@ -391,7 +374,7 @@ private fun BubblesTab(
 ) {
     val theme = LocalThemeConfig.current
     val appColors = LocalAppColors.current
-    Text("Gradient Colorways", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(theme.primaryTextColor))
+    Text("Bubble colours", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(theme.primaryTextColor))
     Spacer(Modifier.height(10.dp))
     // Wrap-like preset grid: 3 per row (Dart Wrap spacing 10, tile 105dp).
     val presets = ThemeStudioLogic.GRADIENT_PRESETS
@@ -426,21 +409,21 @@ private fun BubblesTab(
     }
     Spacer(Modifier.height(20.dp))
     BentoCard(
-        title = "Bubble Geometry & Font Scale",
-        subtitle = "Adjust radius curvature and message typography scale",
+        title = "Corners and text size",
+        subtitle = "How round bubbles are and how large message text is",
         headerLeading = {
 //Icon(Icons.Rounded.RoundedCorner, contentDescription = null)
         com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.corner, Icons.Rounded.RoundedCorner, contentDescription = null) },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Corner Radius", fontSize = 13.sp, color = Color(theme.primaryTextColor))
+            Text("Corner radius", fontSize = 13.sp, color = Color(theme.primaryTextColor))
             Text(
                 "${current.cornerRadius.toInt()}px",
                 fontWeight = FontWeight.Bold,
                 color = Color(theme.primaryTextColor),
             )
         }
-        Slider(
+        com.example.chat.ui.kit.ChatyFluidSlider(
             value = current.cornerRadius.coerceIn(ThemeStudioLogic.CORNER_RADIUS_MIN, ThemeStudioLogic.CORNER_RADIUS_MAX).toFloat(),
             onValueChange = { onCurrentChange(current.copyWith(cornerRadius = it.toDouble())) },
             valueRange = ThemeStudioLogic.CORNER_RADIUS_MIN.toFloat()..ThemeStudioLogic.CORNER_RADIUS_MAX.toFloat(),
@@ -453,14 +436,14 @@ private fun BubblesTab(
         )
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Font Scale Factor", fontSize = 13.sp, color = Color(theme.primaryTextColor))
+            Text("Text size", fontSize = 13.sp, color = Color(theme.primaryTextColor))
             Text(
                 "${(current.fontScale * 100).toInt()}%",
                 fontWeight = FontWeight.Bold,
                 color = Color(theme.primaryTextColor),
             )
         }
-        Slider(
+        com.example.chat.ui.kit.ChatyFluidSlider(
             value = current.fontScale.coerceIn(ThemeStudioLogic.FONT_SCALE_MIN, ThemeStudioLogic.FONT_SCALE_MAX).toFloat(),
             onValueChange = { onCurrentChange(current.copyWith(fontScale = it.toDouble())) },
             valueRange = ThemeStudioLogic.FONT_SCALE_MIN.toFloat()..ThemeStudioLogic.FONT_SCALE_MAX.toFloat(),
@@ -487,7 +470,7 @@ private fun ParticlesTab(
 ) {
     val theme = LocalThemeConfig.current
     val appColors = LocalAppColors.current
-    Text("Falling Particle Effects", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(theme.primaryTextColor))
+    Text("Falling particles", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(theme.primaryTextColor))
     Spacer(Modifier.height(10.dp))
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -496,7 +479,7 @@ private fun ParticlesTab(
     ) {
         Column(Modifier.weight(1f)) {
             Text("Enable falling particles", fontWeight = FontWeight.SemiBold, color = Color(theme.primaryTextColor))
-            Text("Apply the selected effect to the configured Home/Chat scope.", fontSize = 12.sp, color = Color(theme.secondaryTextColor))
+            Text("Show the chosen effect on Home and in chats.", fontSize = 12.sp, color = Color(theme.secondaryTextColor))
         }
         Switch(checked = enabled, onCheckedChange = onEnabledChange)
     }
@@ -534,15 +517,15 @@ private fun ParticlesTab(
     }
     Spacer(Modifier.height(12.dp))
     BentoCard(
-        title = "Particle Motion & Density",
-        subtitle = "These values control the actual falling overlay, not a preview-only animation.",
+        title = "Speed and amount",
+        subtitle = "These change the real effect, not only the preview.",
         headerLeading = { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.autoAwesome, semanticLabel = null) },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Fall speed", color = Color(theme.primaryTextColor), fontSize = 13.sp)
             Text("${"%.2f".format(speed)}x", color = Color(theme.primaryTextColor), fontWeight = FontWeight.Bold)
         }
-        Slider(
+        com.example.chat.ui.kit.ChatyFluidSlider(
             value = speed.coerceIn(0.25f, 3f),
             onValueChange = onSpeedChange,
             valueRange = 0.25f..3f,
@@ -553,7 +536,7 @@ private fun ParticlesTab(
             Text("Particle density", color = Color(theme.primaryTextColor), fontSize = 13.sp)
             Text("${density.toInt()} particles", color = Color(theme.primaryTextColor), fontWeight = FontWeight.Bold)
         }
-        Slider(
+        com.example.chat.ui.kit.ChatyFluidSlider(
             value = density.coerceIn(1f, 60f),
             onValueChange = onDensityChange,
             valueRange = 1f..60f,
@@ -562,7 +545,7 @@ private fun ParticlesTab(
         )
     }
     Text(
-        "Changes are saved and applied to the app's falling-particle overlay when you tap Apply & Save Theme.",
+        "Changes apply when you tap Apply theme.",
         fontSize = 12.sp,
         color = appColors.foregroundSecondary,
     )
@@ -628,7 +611,7 @@ private fun TicksTab(current: ThemeConfig, onSelect: (DeliveryIconStyle) -> Unit
         DeliveryIconStyle.doubleSword,
         DeliveryIconStyle.glowingDots,
     )
-    Text("Message Tick Style Catalog", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(theme.primaryTextColor))
+    Text("Message ticks", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(theme.primaryTextColor))
     Spacer(Modifier.height(10.dp))
     // GridView 2 columns, aspect ratio 2.2, spacing 10.
     val screenWidth = LocalConfiguration.current.screenWidthDp

@@ -15,8 +15,9 @@ class HomeNavigationPresentationRegressionTest {
     @Test fun actualAppPresentationRetainsAuthorizedSwap() {
         for (style in listOf("Chaty Default", "chaty", "default"))
             assertEquals(AppNavigationMode.oneUi, HomePresetNormalizer.presentationNavigationMode(style))
+        // One UI now shows Chaty default (owner, 2026-12-25).
         for (style in listOf("ONE UI", "Cards", "one ui"))
-            assertEquals(AppNavigationMode.bottomNav, HomePresetNormalizer.presentationNavigationMode(style))
+            assertEquals(AppNavigationMode.oneUi, HomePresetNormalizer.presentationNavigationMode(style))
         assertEquals(AppNavigationMode.bottomNav, HomePresetNormalizer.presentationNavigationMode("WhatsApp UI Stock"))
     }
     @Test fun allOtherLegacyCasesAndUnknownRemainTheSame() {

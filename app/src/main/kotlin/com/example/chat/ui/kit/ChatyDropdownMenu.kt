@@ -1,5 +1,7 @@
 package com.example.chat.ui.kit
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -79,6 +82,8 @@ fun ChatyDropdownMenu(
     preferBelow: Boolean = true,
     // Previous shared fallback: Color.Black. Use the current theme shadow token.
     shadowColor: Color = LocalAppColors.current.shadow,
+    // A dimmed layer behind the menu that blocks the screen and closes the menu on tap, like a modal.
+    blocker: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalAppColors.current
@@ -107,6 +112,19 @@ fun ChatyDropdownMenu(
     if (rememberKey != null) {
         LaunchedEffect(menuScrollState.value) { chatyMenuScrollMemory[rememberKey] = menuScrollState.value }
     }
+    if (blocker) {
+        val scrim by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0f,
+            androidx.compose.animation.core.tween(if (presentation.menuEnterMs == 0) 0 else 220), label = "menuBlocker")
+        // Placed at the window's own corner, not the button's, so the dim layer covers the whole screen.
+        Popup(popupPositionProvider = ChatyWindowOriginPosition, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = scrim }
+                    .background(Color.Black.copy(alpha = 0.32f))
+                    .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onDismissRequest() },
+            )
+        }
+    }
     Popup(
         popupPositionProvider = position,
         onDismissRequest = onDismissRequest,
@@ -119,20 +137,35 @@ fun ChatyDropdownMenu(
                     // Grows out of the control that opened it. Disabled motion still arrives at once.
                     ChatySprings.arrive.specOrSnap(reduceMotion = presentation.menuEnterMs == 0),
                     initialScale = 0.88f, transformOrigin = menuTransformOrigin),
-            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(presentation.menuExitMs)) +
-                androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(presentation.menuExitMs), targetScale = 0.98f, transformOrigin = menuTransformOrigin),
+            exit = if (presentation.menuEnterMs == 0) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(presentation.menuExitMs))
+                // Stays on screen while the cell shrinks back into the control, then fades at the very end.
+                else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(240, easing = { ((it - 0.7f) / 0.3f).coerceIn(0f, 1f) })),
         ) {
+        // Cell division: the menu buds off the control that opened it as a small round cell and swells into the
+        // menu; on close it shrinks back into the control, as if fusing.
+        val budStill = presentation.menuEnterMs == 0
+        val budState = transition.animateFloat(
+            transitionSpec = {
+                if (targetState == androidx.compose.animation.EnterExitState.Visible) androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 380f)
+                else androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+            }, label = "menuBud",
+        ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+        val bud by budState
+        val reveal = remember(budState) { ChatyMenuReveal(budState, budStill) }
+        val budShape = remember(menuTransformOrigin, effectiveShape, bud, budStill) {
+            if (budStill || bud >= 0.999f) effectiveShape else ChatyBudRevealShape(effectiveShape, menuTransformOrigin, bud)
+        }
         Column(
-            modifier.shadow(8.dp, effectiveShape, ambientColor = shadowColor, spotColor = shadowColor).clip(effectiveShape)
+            modifier.shadow(8.dp, budShape, ambientColor = shadowColor, spotColor = shadowColor).clip(budShape)
                 .background(containerColor)
-                .border(border ?: BorderStroke(1.dp, colors.border), effectiveShape)
+                .border(border ?: BorderStroke(1.dp, colors.border), budShape)
                 .widthIn(max = maxMenuWidth)
                 .width(IntrinsicSize.Max)
                 .heightIn(max = maxMenuHeight)
                 .verticalScroll(menuScrollState)
                 .padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) { content() }
+        ) { CompositionLocalProvider(LocalChatyMenuReveal provides reveal) { content() } }
         }
     }
 }
@@ -151,9 +184,16 @@ fun ChatyDropdownMenuItem(
     val colors = LocalAppColors.current
     val rowShape = androidx.compose.foundation.shape.RoundedCornerShape(
         LocalReferenceLayoutPresentation.current.menuCornerDp.coerceAtMost(12).dp)
+    // Each row buds in after the one above it as the menu cell swells, and fuses back first on close.
+    val reveal = LocalChatyMenuReveal.current
+    val revealIndex = remember(reveal) { reveal?.let { it.next++ } ?: 0 }
+    val revealModifier = if (reveal == null || reveal.still) Modifier else Modifier.graphicsLayer {
+        val p = ((reveal.progress.value - revealIndex * 0.07f) / 0.55f).coerceIn(0f, 1f)
+        alpha = p; scaleX = 0.86f + 0.14f * p; scaleY = scaleX; translationY = (1f - p) * -10.dp.toPx()
+    }
     CompositionLocalProvider(LocalContentColor provides if (enabled) colors.foreground else colors.disabledForeground) {
         Row(
-            modifier.defaultMinSize(minHeight = 48.dp)
+            modifier.then(revealModifier).defaultMinSize(minHeight = 48.dp)
                 .clip(rowShape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(contentPadding),
@@ -199,4 +239,58 @@ internal class ChatyMenuPositionProvider(
         }
         return placed
     }
+}
+
+
+/** The menu's own shape, cut to a circle that grows from the control's point until it covers the whole menu. */
+internal class ChatyBudRevealShape(
+    private val base: Shape,
+    private val origin: TransformOrigin,
+    private val progress: Float,
+) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                               density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val ox = size.width * origin.pivotFractionX
+        val oy = size.height * origin.pivotFractionY
+        val far = listOf(androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f),
+            androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height))
+            .maxOf { (it - androidx.compose.ui.geometry.Offset(ox, oy)).getDistance() }
+        val start = with(density) { 14.dp.toPx() }
+        val r = start + (far - start) * progress.coerceIn(0f, 1f)
+        val circle = androidx.compose.ui.graphics.Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset(ox, oy), r))
+        }
+        val shapePath = androidx.compose.ui.graphics.Path().apply {
+            when (val o = base.createOutline(size, layoutDirection, density)) {
+                is androidx.compose.ui.graphics.Outline.Rectangle -> addRect(o.rect)
+                is androidx.compose.ui.graphics.Outline.Rounded -> addRoundRect(o.roundRect)
+                is androidx.compose.ui.graphics.Outline.Generic -> addPath(o.path)
+            }
+        }
+        val out = androidx.compose.ui.graphics.Path()
+        out.op(shapePath, circle, androidx.compose.ui.graphics.PathOperation.Intersect)
+        return androidx.compose.ui.graphics.Outline.Generic(out)
+    }
+}
+
+
+/**
+ * The same budding reveal for any surface: [progress] 0 is a small round cell at [origin] (fractions of the
+ * surface), 1 is the whole shape. Used where a control grows out of a header button.
+ */
+fun Modifier.chatyBudReveal(progress: () -> Float, origin: TransformOrigin, base: Shape = androidx.compose.ui.graphics.RectangleShape): Modifier =
+    this.graphicsLayer {
+        val p = progress()
+        if (p < 0.999f) {
+            shape = ChatyBudRevealShape(base, origin, p)
+            clip = true
+        }
+    }
+
+internal class ChatyMenuReveal(val progress: androidx.compose.runtime.State<Float>, val still: Boolean) { var next = 0 }
+internal val LocalChatyMenuReveal = androidx.compose.runtime.staticCompositionLocalOf<ChatyMenuReveal?> { null }
+
+/** Puts a popup at the window's top left corner, whatever its anchor. */
+internal object ChatyWindowOriginPosition : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset = IntOffset.Zero
 }

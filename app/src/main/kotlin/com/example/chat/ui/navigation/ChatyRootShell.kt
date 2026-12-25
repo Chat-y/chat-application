@@ -1,5 +1,6 @@
 package com.example.chat.ui.navigation
 
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,6 +41,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -78,6 +82,13 @@ internal fun chatyFramesDestination(id: String): Boolean = id == "calls" || id =
 @Composable
 internal fun ChatyPageFrame(id: String, colors: ChatyColors, actions: @Composable (String) -> Unit, content: @Composable () -> Unit) {
     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+        // Calls and Tasks use Home's own liquid search header in this layout too (owner, 2026-12-25: the search there
+        // opened a different box, and on Tasks the field did not show at all).
+        if (id in RootSearchDestinations) {
+            Box(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp)) {
+                RootDestinationHeader(colors, NavigationCatalog.labelFor(id), id, height = PageBarHeight, actions = actions)
+            }
+        } else
         Row(Modifier.fillMaxWidth().height(PageBarHeight).padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(NavigationCatalog.labelFor(id), Modifier.weight(1f).semantics { heading() }, color = colors.foreground,
                 fontSize = 26.sp, fontWeight = FontWeight.W800, letterSpacing = (-0.5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -112,9 +123,12 @@ internal fun ChatyRootShell(
     val glass = form.id == ChatyFormId.Glass
     // In the glass form the page runs under the bar, and the bar bends what is really behind it.
     com.example.chat.ui.kit.LiquidGlassScene(Modifier.fillMaxSize().background(colors.background), sampled = glass, backdrop = {
-        Box(Modifier.fillMaxSize().background(colors.background).padding(bottom = if (glass) 0.dp else form.dockReserve)) {
+        // A floating dock floats over the page with nothing behind it (owner, 2026-12-25): the page runs under it and
+        // keeps its last rows clear with LocalDockClearance, instead of stopping above a plain band.
+        val underDock = glass || form.dockFloating
+        Box(Modifier.fillMaxSize().background(colors.background).padding(bottom = if (underDock) 0.dp else form.dockReserve)) {
             androidx.compose.runtime.CompositionLocalProvider(
-                com.example.chat.ui.theme.LocalDockClearance provides if (glass) form.dockReserve else 0.dp) { content() }
+                com.example.chat.ui.theme.LocalDockClearance provides if (underDock) form.dockReserve else 0.dp) { content() }
         }
     }) {
         val bar = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth()
@@ -162,13 +176,24 @@ private fun ChatyDock(
     val form = LocalChatyForm.current
     val still = animationsDisabled || rememberChatyReduceMotion()
     val shape = RoundedCornerShape(if (form.id == ChatyFormId.Soft) 26.dp else 32.dp)
-    val surface = if (form.id == ChatyFormId.Glass) Modifier.liquidGlass(shape, chatyTileColor().copy(alpha = if (colors.isDark) 0.46f else 0.52f))
+    // The dock looks as it did in the review build the owner liked: the earlier glass tint and the bubble pill.
+    val surface = if (form.id == ChatyFormId.Glass) Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Dock, shape)
         else if (form.dockFloating) Modifier.chatyDepth(8.dp, shape).clip(shape).background(chatyTileColor())
         .border(1.dp, colors.foreground.copy(alpha = if (colors.isDark) 0.08f else 0.05f), shape) else Modifier
     val measurer = rememberTextMeasurer()
     val labelStyle = LocalTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.W700)
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().then(surface).padding(horizontal = 6.dp)) {
+        // On a festival day the dock wears it: light particles drift across it and the festival's mark sits at its edge.
+        val festivalContext = androidx.compose.ui.platform.LocalContext.current
+        val festival = androidx.compose.runtime.remember { if (com.example.chat.ui.kit.festivalDecorationsOn(festivalContext)) com.example.chat.ui.kit.ChatyFestivals.on() else null }
+        // Festival decorations moved to the island (owner, 2026-12-25); the dock stays plain.
+        if (false && festival != null) {
+            com.example.chat.ui.kit.ChatyFestivalParticles(festival!!, Modifier.matchParentSize().clip(shape))
+            androidx.compose.material3.Text(festival.emoji, fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 10.dp)
+                    .semantics { contentDescription = festival.greeting })
+        }
         val slots = ids.size + if (centerAction != null) 1 else 0
         val grow = 0.9f
         val unit = maxWidth / (slots + grow)
@@ -192,9 +217,10 @@ private fun ChatyDock(
                         ChatyFormId.Soft -> 20.dp.toPx()
                         else -> tall / 2f
                     })
-                    drawPath(Path().apply {
+                    val pill = Path().apply {
                         addRoundRect(RoundRect(Rect(bounds.left, top, bounds.right, top + tall), round, round, round, round))
-                    }, accent.copy(alpha = tint))
+                    }
+                    drawPath(pill, accent.copy(alpha = tint))
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {

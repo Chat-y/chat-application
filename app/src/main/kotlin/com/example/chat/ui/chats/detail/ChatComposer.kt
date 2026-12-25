@@ -1,5 +1,13 @@
 package com.example.chat.ui.chats.detail
 
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawBehind
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
+import com.example.chat.ui.kit.liquidGlass
 import com.example.chat.ui.kit.specOrSnap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.EaseInCubic
@@ -259,6 +267,20 @@ fun ChatEntryBar(
             // landing timestamps this discriminates "recomposition ran late"
             // from "recomposed promptly, frame/a11y publish ran late".
             if (com.example.chat.BuildConfig.DEBUG) android.util.Log.i("MicGestureDiag", "mic compose videoMode=" + videoMode + " t=" + System.currentTimeMillis())
+            // Holding the mic swells it and sends soft rings out from it, so it is clear the recording has started.
+            var micHeld by remember { mutableStateOf(false) }
+            val micScale by androidx.compose.animation.core.animateFloatAsState(if (micHeld) 1.32f else 1f,
+                androidx.compose.animation.core.spring(0.5f, 500f), label = "micHold")
+            val micRings = androidx.compose.animation.core.rememberInfiniteTransition(label = "micRings")
+            val micRing by micRings.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "micRing")
+            val micRingColor = colors.micCircleFill
+            Box(Modifier.graphicsLayer { scaleX = micScale; scaleY = micScale }.drawBehind {
+                if (micHeld) for (k in 0..1) {
+                    val p = (micRing + k * 0.5f) % 1f
+                    drawCircle(micRingColor.copy(alpha = 0.35f * (1f - p)), radius = size.minDimension / 2f * (1f + 0.9f * p))
+                }
+            }) {
             ComposerActionButton(
                 semanticsLabel = if (videoMode) "Video mode. Tap for microphone, hold to record video." else "Microphone mode. Tap for video, hold to record audio.",
                 icon = if (videoMode) Icons.Rounded.Videocam else Icons.Rounded.Mic,
@@ -279,7 +301,7 @@ fun ChatEntryBar(
                             val id = videoHoldIds.incrementAndGet()
                             if (activeVideoHold.compareAndSet(null, id)) onVideoHoldStart(id)
                         }
-                    } else { activeAudioHold.set(true); onVoiceHoldStart() }
+                    } else { activeAudioHold.set(true); micHeld = true; onVoiceHoldStart() }
                 },
                 onLongPressMove = { offset ->
                     if (videoMode) activeVideoHold.get()?.let { id ->
@@ -288,14 +310,17 @@ fun ChatEntryBar(
                     } else onVoiceMove(offset)
                 },
                 onLongPressEnd = {
+                    micHeld = false
                     if (videoMode) activeVideoHold.getAndSet(null)?.let(onVideoHoldEnd)
                     else if (activeAudioHold.getAndSet(false)) onVoiceHoldEnd()
                 },
                 onLongPressCancel = {
+                    micHeld = false
                     if (videoMode) cancelCurrentVideo()
                     else if (activeAudioHold.getAndSet(false)) onVoiceMove(Offset(-Float.MAX_VALUE, 0f))
                 },
             )
+            }
         }
     }
 
@@ -726,6 +751,7 @@ private fun ComposerActionButton(
     onLongPressEnd: (() -> Unit)? = null,
     onLongPressCancel: (() -> Unit)? = null,
 ) {
+    val enabledNow by rememberUpdatedState(enabled)
     val holdStartNow by rememberUpdatedState(onLongPressStart)
     val holdMoveNow by rememberUpdatedState(onLongPressMove)
     val holdEndNow by rememberUpdatedState(onLongPressEnd)
@@ -783,16 +809,62 @@ private fun ComposerActionButton(
                     }
                 }
             }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
+            // Root cause of "release or Send did not send" (owner, 2026-12-25): this detector restarted whenever
+            // `enabled` changed, and the recorder turns the button busy while it starts. The restart cancelled the
+            // held touch, which counted as a cancel and threw the recording away. The detector now stays put and
+            // reads `enabled` only when a new touch begins.
+            .pointerInput(onLongPressStart != null) {
+                // Previous: .pointerInput(enabled, onLongPressStart != null) { if (!enabled) return@pointerInput
+                // Hold-to-record owns every touch on the mic in one detector (owner, 2026-12-25: the recording screen
+                // sometimes did not show). Root cause: a tap detector and a long-press detector both watched the same
+                // touch. The tap detector also fired on releasing a long hold, flipping microphone and video modes,
+                // and its touch handling could stop the long press from starting at all.
+                if (onLongPressStart != null && longClickNow == null) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!enabledNow) return@awaitEachGesture
+                        pressedState.value = true
+                        val longPress = try {
+                            withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                                val up = waitForUpOrCancellation()
+                                if (up != null) { up.consume(); tapNow?.invoke() }
+                                false
+                            }
+                        } catch (_: PointerEventTimeoutCancellationException) { true }
+                        if (!longPress) { pressedState.value = false; return@awaitEachGesture }
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        holdStartNow?.invoke()
+                        val origin = down.position
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
+                                if (!change.pressed) {
+                                    pressedState.value = false
+                                    holdEndNow?.invoke()
+                                    break
+                                }
+                                change.consume()
+                                holdMoveNow?.invoke(change.position - origin)
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            // A system gesture or the screen going away is never release-to-send.
+                            pressedState.value = false
+                            if (holdCancelNow != null) holdCancelNow?.invoke() else holdMoveNow?.invoke(Offset(-Float.MAX_VALUE, 0f))
+                            throw cancelled
+                        }
+                    }
+                    return@pointerInput
+                }
                 detectTapGestures(
                     onPress = {
                         pressedState.value = true
                         tryAwaitRelease()
                         pressedState.value = false
                     },
-                    onLongPress = if (onLongClick != null) ({ _ -> longClickNow?.invoke() }) else null,
+                    onLongPress = if (onLongClick != null) ({ _ -> if (enabledNow) longClickNow?.invoke() }) else null,
                     onTap = {
+                        if (!enabledNow) return@detectTapGestures
                         if (emphasizedNow) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (com.example.chat.BuildConfig.DEBUG && (semanticsLabel.startsWith("Microphone mode") || semanticsLabel.startsWith("Video mode"))) android.util.Log.i("MicGestureDiag", "mic pointerTap dispatch t=" + System.currentTimeMillis())
                         tapNow?.invoke()
@@ -800,7 +872,8 @@ private fun ComposerActionButton(
                 )
             }
             .pointerInput(enabled) {
-                if (!enabled || longClickNow != null) return@pointerInput
+                // Hold callbacks are handled by the single detector above; this one stays for buttons without them.
+                if (!enabled || longClickNow != null || holdStartNow != null) return@pointerInput
                 var dragOffset = Offset.Zero
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
@@ -833,7 +906,8 @@ private fun ComposerActionButton(
         val themedId = when (icon) {
             Icons.AutoMirrored.Rounded.Send -> com.example.chat.ui.icons.ChatyIconId.send
             Icons.Rounded.Mic -> com.example.chat.ui.icons.ChatyIconId.microphone
-            Icons.Rounded.Videocam -> com.example.chat.ui.icons.ChatyIconId.videoCam
+            // The same camera as the video call button in the chat header.
+            Icons.Rounded.Videocam -> com.example.chat.ui.icons.ChatyIconId.callVideo
             Icons.Rounded.EmojiEmotions -> com.example.chat.ui.icons.ChatyIconId.emoji
             Icons.Rounded.Add -> com.example.chat.ui.icons.ChatyIconId.attachmentPlus
             Icons.Rounded.AttachFile -> com.example.chat.ui.icons.ChatyIconId.attachment
@@ -921,6 +995,7 @@ private fun ComposerTextField(
     onTextInputFocused: () -> Unit,
 ) {
     val shape = RoundedCornerShape(radius.coerceAtLeast(24.dp))
+    val glass = com.example.chat.ui.kit.chatyGlassOn()
     // Previous text/placeholder size: val fontSize = (14 * theme.fontScale).sp
     val fontSize = (16 * theme.fontScale).sp
     Row(
@@ -928,7 +1003,10 @@ private fun ComposerTextField(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (transparent) Modifier else Modifier.background(colors.inputBg, shape),
+                if (transparent) Modifier
+                // Liquid Glass: the field bends the wallpaper behind it.
+                else if (glass) Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Input, shape)
+                else Modifier.background(colors.inputBg, shape),
             )
             .then(
                 if (borderColor != null) {
@@ -955,7 +1033,7 @@ private fun ComposerTextField(
                 onValueChange = onTextChange,
                 textStyle = TextStyle(color = colors.inputText, fontSize = fontSize),
                 cursorBrush = SolidColor(Color(theme.accentColor)),
-                maxLines = 5,
+                maxLines = 8, // owner, 2026-12-25: the box grows taller before it scrolls (previous: 5)
                 modifier = Modifier.fillMaxWidth()
                     .then(textFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .onFocusChanged { if (it.isFocused) onTextInputFocused() }
@@ -1231,6 +1309,20 @@ fun ChatEntryBar(
             // landing timestamps this discriminates "recomposition ran late"
             // from "recomposed promptly, frame/a11y publish ran late".
             if (com.example.chat.BuildConfig.DEBUG) android.util.Log.i("MicGestureDiag", "mic compose videoMode=" + videoMode + " t=" + System.currentTimeMillis())
+            // Holding the mic swells it and sends soft rings out from it, so it is clear the recording has started.
+            var micHeld by remember { mutableStateOf(false) }
+            val micScale by androidx.compose.animation.core.animateFloatAsState(if (micHeld) 1.32f else 1f,
+                androidx.compose.animation.core.spring(0.5f, 500f), label = "micHold")
+            val micRings = androidx.compose.animation.core.rememberInfiniteTransition(label = "micRings")
+            val micRing by micRings.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "micRing")
+            val micRingColor = colors.micCircleFill
+            Box(Modifier.graphicsLayer { scaleX = micScale; scaleY = micScale }.drawBehind {
+                if (micHeld) for (k in 0..1) {
+                    val p = (micRing + k * 0.5f) % 1f
+                    drawCircle(micRingColor.copy(alpha = 0.35f * (1f - p)), radius = size.minDimension / 2f * (1f + 0.9f * p))
+                }
+            }) {
             ComposerActionButton(
                 semanticsLabel = if (videoMode) "Video mode. Tap for microphone, hold to record video." else "Microphone mode. Tap for video, hold to record audio.",
                 icon = if (videoMode) Icons.Rounded.Videocam else Icons.Rounded.Mic,
@@ -1251,7 +1343,7 @@ fun ChatEntryBar(
                             val id = videoHoldIds.incrementAndGet()
                             if (activeVideoHold.compareAndSet(null, id)) onVideoHoldStart(id)
                         }
-                    } else { activeAudioHold.set(true); onVoiceHoldStart() }
+                    } else { activeAudioHold.set(true); micHeld = true; onVoiceHoldStart() }
                 },
                 onLongPressMove = { offset ->
                     if (videoMode) activeVideoHold.get()?.let { id ->
@@ -1260,14 +1352,17 @@ fun ChatEntryBar(
                     } else onVoiceMove(offset)
                 },
                 onLongPressEnd = {
+                    micHeld = false
                     if (videoMode) activeVideoHold.getAndSet(null)?.let(onVideoHoldEnd)
                     else if (activeAudioHold.getAndSet(false)) onVoiceHoldEnd()
                 },
                 onLongPressCancel = {
+                    micHeld = false
                     if (videoMode) cancelCurrentVideo()
                     else if (activeAudioHold.getAndSet(false)) onVoiceMove(Offset(-Float.MAX_VALUE, 0f))
                 },
             )
+            }
         }
     }
 

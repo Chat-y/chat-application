@@ -21,6 +21,8 @@ data class ChatyEventNotification(
     val userId: String? = null,
     val avatarInitials: String? = null,
     val avatarColorHex: String? = null,
+    /** The chat this event is about, when it is about one. Lets the island open that chat. */
+    val roomId: String? = null,
 )
 
 class ChatyNotificationService(
@@ -50,6 +52,7 @@ class ChatyNotificationService(
         userId: String? = null,
         avatarInitials: String? = null,
         avatarColorHex: String? = null,
+        roomId: String? = null,
     ) {
         val notification = ChatyEventNotification(
             id = "notif_${java.util.UUID.randomUUID()}",
@@ -62,6 +65,7 @@ class ChatyNotificationService(
             userId = userId,
             avatarInitials = avatarInitials,
             avatarColorHex = avatarColorHex,
+            roomId = roomId,
         )
         synchronized(notificationsLock) {
             _notifications.add(0, notification)

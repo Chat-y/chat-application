@@ -1,5 +1,8 @@
 package com.example.chat.ui.chats.detail
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -78,13 +81,14 @@ internal fun MediaReviewImage(source: String, description: String, modifier: Mod
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             itemActions?.let { content -> Box(Modifier.padding(horizontal = 12.dp)) { content() } }
             // Previous zoom footer: Row(Modifier.align(Alignment.BottomCenter), verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // MR-R4-043 prior: FilledTonalButton(onClick = { zoomTo(scale - 0.5f) }, enabled = scale > 1f, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Zoom out") }
-                FilledTonalButton(onClick = { zoomTo(scale - 0.5f) }, enabled = scale > 1f, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(com.example.chat.R.string.media_released_review_zoom_out)) }
-                // MR-R4-043 prior: TextButton(onClick = { scale = 1f; offset = Offset.Zero }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Reset zoom") }
-                TextButton(onClick = { scale = 1f; offset = Offset.Zero }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(com.example.chat.R.string.media_released_review_zoom_reset)) }
-                // MR-R4-043 prior: FilledTonalButton(onClick = { zoomTo(scale + 0.5f) }, enabled = scale < 5f, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Zoom in") }
-                FilledTonalButton(onClick = { zoomTo(scale + 0.5f) }, enabled = scale < 5f, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(com.example.chat.R.string.media_released_review_zoom_in)) }
+            // Zoom by pinch or double tap. A small pill shows the zoom only while zoomed; tapping it resets.
+            androidx.compose.animation.AnimatedVisibility(scale > 1.01f, enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.8f),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.8f)) {
+                Text("%.1f×".format(scale), color = androidx.compose.ui.graphics.Color.White, fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    modifier = Modifier.padding(bottom = 10.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                        .clickable(onClickLabel = stringResource(com.example.chat.R.string.media_released_review_zoom_reset)) { scale = 1f; offset = Offset.Zero }
+                        .padding(horizontal = 12.dp, vertical = 6.dp))
             }
             } // Measured preview footer.
         }

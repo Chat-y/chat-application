@@ -494,11 +494,20 @@ private fun ChatyHomeBar(
         open = searchOpen && search != null, onToggle = onToggleSearch,
         query = search?.query.orEmpty(), onQueryChange = { search?.onQueryChange?.invoke(it) }, hint = search?.hint.orEmpty(),
         focusRequester = search?.focusRequester ?: previewFocus,
-        cellCount = 1 + (if (ghost) 1 else 0) + (if (offline) 1 else 0), height = if (compact) 56.dp else 72.dp,
+        cellCount = 2 + (if (ghost) 1 else 0) + (if (offline) 1 else 0), height = if (compact) 56.dp else 72.dp,
         showSearch = showSearch, onSearchIconPosition = onSearchIconPosition,
         cells = {
             HomeStateCell(offline, com.example.chat.ui.icons.ChatyIconId.airplane, "Airplane mode is on in Chaty", Color(theme.accentColor)) { explain = 2 }
             HomeStateCell(ghost, com.example.chat.ui.icons.ChatyIconId.ghost, "Ghost mode is on", Color(theme.accentColor)) { explain = 1 }
+            // Your avatar beside search, as on Tasks, Calls and Updates (owner, 2026-12-25). Opens the account switcher.
+            HomeActionTooltip(label = "Account switcher") {
+                Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .clickable(onClickLabel = "Open account switcher", role = Role.Button, onClick = nav.onOpenAccountSwitcher)
+                    .semantics { contentDescription = "Account switcher" }, contentAlignment = Alignment.Center) {
+                    HomeAvatar(initials = identity.avatarInitials, color = parseAvatarColorHex(identity.avatarColorHex, Color(theme.accentColor)),
+                        size = 30f, shape = "circle", url = identity.avatarUrl)
+                }
+            }
             HomeActionTooltip(label = "More options") {
                 IconButton(onClick = onOpenMenu, modifier = Modifier.size(48.dp)) {
                     com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.moreOptions, semanticLabel = "More options", color = ink)
@@ -506,7 +515,8 @@ private fun ChatyHomeBar(
             }
         },
     ) {
-        if (showAccount) {
+        // The avatar now sits on the right beside search, so it is not repeated before the title.
+        if (false && showAccount) {
             HomeActionTooltip(label = "Account switcher") {
                 Box(Modifier.size(48.dp).semantics { contentDescription = "Account switcher" }
                     .clip(form.avatarShape(48.dp))

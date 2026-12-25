@@ -143,6 +143,7 @@ fun UniversalAppearanceScreen(
                 options = AppearanceVariantController.exitAnimations,
                 onOpenModal = { openSection = PreviewKind.exitMotion },
             )
+            LiquidGlassQualitySection()
         }
     }
 
@@ -301,5 +302,42 @@ private fun VariantPreview(kind: PreviewKind, icon: ImageVector, option: String)
             color = colors.foreground,
             fontWeight = FontWeight.W700,
         )
+    }
+}
+
+/** Liquid Glass themes and templates only. Applies at once; nothing else changes. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LiquidGlassQualitySection() {
+    val colors = LocalAppColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val current = com.example.chat.ui.kit.LiquidGlassQuality.current
+    Column(
+        Modifier
+            .padding(top = 14.dp)
+            .fillMaxWidth()
+            .background(colors.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text("Liquid Glass quality", fontSize = 16.sp, fontWeight = FontWeight.W600, color = colors.foreground)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "Used by the Liquid Glass themes and Home template. ${current.detail}",
+            fontSize = 13.sp, lineHeight = 17.sp, color = colors.foregroundSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            com.example.chat.ui.kit.LiquidGlassQuality.entries.forEach { level ->
+                com.example.chat.ui.kit.ChatyChoiceTile(
+                    label = level.label, selected = level == current,
+                    role = androidx.compose.ui.semantics.Role.RadioButton,
+                    onClick = { com.example.chat.ui.kit.LiquidGlassQuality.set(context, level) },
+                )
+            }
+        }
     }
 }

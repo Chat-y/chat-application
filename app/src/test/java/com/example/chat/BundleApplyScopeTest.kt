@@ -12,11 +12,11 @@ private class ScopeStorage:CallPresentationPrefsStorage {
  override suspend fun putString(key:String,value:String):Boolean { writes++;if(fail)return false;data[key]=value;return true }
 }
 class BundleApplyScopeTest {
- @Test fun missingDefaultUsesIosButExplicitLegacyIdIsNeverRewritten()=runBlocking {
+ @Test fun missingDefaultUsesLiquidGlassButExplicitLegacyIdIsNeverRewritten()=runBlocking {
   for(saved in listOf(null,"chaty_default","apple_ios")) {
    val storage=ScopeStorage();if(saved!=null)storage.data[CallPresentationPreferencesStore.CALL_EXPERIENCE_BUNDLE_KEY]=saved
    val job=SupervisorJob();val store=CallPresentationPreferencesStore(storage,CoroutineScope(coroutineContext+job))
-   store.initialize();yield();assertEquals(saved?:"apple_ios",store.value.callExperienceBundleId);assertEquals(0,storage.writes);job.cancel()
+   store.initialize();yield();assertEquals(saved?:"liquid_glass",store.value.callExperienceBundleId);assertEquals(0,storage.writes);job.cancel()
   }
  }
 

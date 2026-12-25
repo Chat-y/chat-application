@@ -109,7 +109,9 @@ fun chatyFormIdForHomeStyle(style: String): ChatyFormId? = when (style.trim().lo
 fun chatyFormOf(config: ThemeConfig, homeStyle: String = ""): ChatyForm {
     // The corner slider in the theme editor still scales every group.
     val k = (config.cornerRadius / 16.0).coerceIn(0.0, 1.6).toFloat()
-    return when (val id = chatyFormIdForHomeStyle(homeStyle) ?: chatyFormIdFor(config.id)) {
+    // Owner, 2026-12-25: a theme changes colours only. Shapes now come from the layout template (Home style) and
+    // otherwise stay the default, whatever theme is picked. Previous: ?: chatyFormIdFor(config.id)
+    return when (val id = chatyFormIdForHomeStyle(homeStyle) ?: ChatyFormId.Speech) {
         ChatyFormId.Speech -> ChatyForm(id, 26.dp * k, 7.dp * k, 3.dp, 12.dp, true, 20.dp, 7.dp, 4.dp, true)
         ChatyFormId.Glass -> ChatyForm(id, 28.dp * k, 6.dp * k, 2.dp, 12.dp, true, 22.dp, 8.dp, 6.dp, true)
         ChatyFormId.Soft -> ChatyForm(id, 28.dp * k, 28.dp * k, 7.dp, 14.dp, true, 24.dp, 12.dp, 12.dp, true)

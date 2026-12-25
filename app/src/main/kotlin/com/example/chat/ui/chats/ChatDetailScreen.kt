@@ -1,5 +1,11 @@
 package com.example.chat.ui.chats
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.example.chat.ui.kit.chatyBudReveal
+import androidx.compose.foundation.layout.ime
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import com.example.chat.ui.kit.chatyPredictiveBack
 
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -55,6 +61,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.outlined.Block
@@ -112,6 +119,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.chat.ui.chats.detail.messageArrival
 import com.example.chat.ui.kit.specOrSnap
+import com.example.chat.ui.kit.liquidGlass
 import com.example.chat.ui.chats.detail.avatarFlightTarget
 import com.example.chat.ui.chats.detail.replyFocusDim
 import androidx.compose.ui.draw.alpha
@@ -320,7 +328,7 @@ fun ChatDetailScreen(
     viewerAnchorRequest: Int = 0,
     onAttachmentAction: (AttachmentAction) -> Unit = {},
     attachmentReviewImages: ((List<android.net.Uri>) -> Unit)? = null,
-    attachmentDirectSendImages: ((List<android.net.Uri>) -> Unit)? = null,
+    attachmentDirectSendImages: ((List<android.net.Uri>, String, Boolean) -> Unit)? = null,
     onStickerSend: ((com.example.chat.core.stickers.StickerAsset) -> Unit)? = null,
     onCameraTap: () -> Unit = {},
     onVoiceTap: () -> Unit = {},
@@ -373,6 +381,11 @@ fun ChatDetailScreen(
     dateChip: com.example.chat.ui.chats.detail.ConversationDateChip = com.example.chat.ui.chats.detail.ConversationDateChip.Default,
     unreadChatCount: Int = 0,
 ) {
+    // Opened from the avatar preview's name or portrait: go straight to contact info (owner, 2026-12-25).
+    androidx.compose.runtime.LaunchedEffect(conversation.id) {
+        // Previous: a 260 ms pause showed the chat before contact info. Info now opens on the first frame.
+        if (com.example.chat.ui.chats.detail.AvatarFlight.takeInfoRequest(conversation.id)) onOpenInfo()
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         com.example.chat.ui.chats.detail.LocalEmojiPack provides
             com.example.chat.ui.chats.detail.ChatyEmojiPack.normalize(universalEmojiStyle),
@@ -443,6 +456,10 @@ fun ChatDetailScreen(
     var quoteContextId by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<String?>(null) }
     var replyContextExpanded by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf(false) }
     var replyContextReturn by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Pair<String, Int>?>(null) }
+    // A message and every reply to it, read together. Opened from a reply's quote when there is more than one.
+    var replyThreadRoot by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<String?>(null) }
+    var replyThreadFocus by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<String?>(null) }
+    var reactionDetails by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Pair<String, String>?>(null) }
     var editingMessage by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<ChatMessage?>(null) }
     var selectedIds by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Set<String>>(emptySet()) }
     val contextMenuMessageState = remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<ChatMessage?>(null) }
@@ -865,14 +882,31 @@ fun ChatDetailScreen(
         if (!openedAtLatest && messages.isNotEmpty()) {
             val incoming = messages.filter { it.senderId != currentUserId && !it.isDeletedForMe }
             firstUnreadMessageId = if (unreadAtOpen > 0) incoming.takeLast(unreadAtOpen).firstOrNull()?.id else null
-            val targetId = initialMessageId ?: firstUnreadMessageId
+            // The chat opens at the latest message (owner, 2026-12-25); the unread divider still marks where new
+            // messages start. Only an explicit jump (search result, reply, notification) opens elsewhere.
+            val targetId = initialMessageId
             val requested = targetId?.let { com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.rowIndex(timelineRows, it) } ?: -1
-            val anchor = if (requested >= 0) requested else com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.latestRowIndex(timelineRows)
-            anchor?.let { listState.scrollToItem(it) }
+            if (requested >= 0) listState.scrollToItem(requested)
+            else com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.latestRowIndex(timelineRows)?.let {
+                // A large offset is clamped by the list, so the bottom of the last message is what shows.
+                listState.scrollToItem(it, Int.MAX_VALUE / 4)
+            }
             previousCount = messages.size // Initial history is not a new-message arrival.
             openedAtLatest = true
             initialPositionSettled = true
         }
+    }
+
+    // While a freshly opened chat settles (pictures sizing, older pages arriving), keep it on the latest message
+    // until the person scrolls themselves.
+    LaunchedEffect(conversation.id, messageSessionIdentity, openedAtLatest) {
+        if (!openedAtLatest || initialMessageId != null) return@LaunchedEffect
+        val until = System.currentTimeMillis() + 1500
+        androidx.compose.runtime.snapshotFlow { listState.layoutInfo.totalItemsCount to listState.isScrollInProgress }
+            .collect { (count, moving) ->
+                if (System.currentTimeMillis() > until || moving) return@collect
+                if (count > 0) listState.scrollToItem(count - 1, Int.MAX_VALUE / 4)
+            }
     }
 
     // Dart _isNearBottom: the list counts as pinned while the last item is
@@ -883,6 +917,14 @@ fun ChatDetailScreen(
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             lastVisible >= info.totalItemsCount - 2
         }
+    }
+
+    // Opening the keyboard keeps the latest message right above the message box, as long as it was in view.
+    val imeBottom = androidx.compose.foundation.layout.WindowInsets.Companion.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    var imeWasNearBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(imeBottom) {
+        if (imeBottom == 0) { imeWasNearBottom = isNearBottom; return@LaunchedEffect }
+        if (imeWasNearBottom && timelineRows.isNotEmpty()) listState.scrollToItem(timelineRows.lastIndex, Int.MAX_VALUE / 4)
     }
 
     // Reading to the existing near-bottom threshold acknowledges pending arrivals too.
@@ -1379,10 +1421,12 @@ fun ChatDetailScreen(
     Scaffold(
         modifier = Modifier.testTag("chat-screen-root"),
         containerColor = Color(theme.backgroundColor),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState) },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
-        val translucentHeaderWallpaper = headerAppearance.effective().alphaPercent < 100
+        // Liquid Glass: one wallpaper runs behind everything, and the header and composer bend it.
+        val glassChat = com.example.chat.ui.kit.chatyGlassOn()
+        val translucentHeaderWallpaper = headerAppearance.effective().alphaPercent < 100 || glassChat
+        com.example.chat.ui.kit.LiquidGlassScene(Modifier.fillMaxSize().padding(padding).imePadding(), sampled = glassChat, backdrop = {
         // Opt-in only: one continuous wallpaper behind header and message region.
         if (translucentHeaderWallpaper) {
                 ChatWallpaper(
@@ -1395,10 +1439,15 @@ fun ChatDetailScreen(
                     avatarUrl = wallpaperAvatarUrl,
                 )
         }
+        }) {
         Column(Modifier.fillMaxSize()) {
             if (isSelectionMode && contextMenuMessage == null) {
                 SelectionHeader(theme, selectedMessages.size) { selectedIds = emptySet() }
             } else if (searchOpen) {
+                // The search bar buds off the header's search button as a round cell and swells to full width.
+                val searchBud = remember { androidx.compose.animation.core.Animatable(if (viewerAnchorReduceMotion) 1f else 0f) }
+                LaunchedEffect(Unit) { searchBud.animateTo(1f, com.example.chat.ui.kit.ChatySprings.liquidDrop.specOrSnap(viewerAnchorReduceMotion)) }
+                Box(Modifier.chatyBudRevealCompat({ searchBud.value })) {
                 SearchHeader(
                     theme = theme,
                     query = searchQuery,
@@ -1417,6 +1466,7 @@ fun ChatDetailScreen(
                     onBack = ::toggleSearch,
                     focusRequester = searchFocusRequester,
                 )
+                }
             } else {
                 ConversationHeader(
                     theme = theme,
@@ -1528,6 +1578,7 @@ fun ChatDetailScreen(
                 // screen's prefs arrive via ChatDetailHost parameters.
                 val conversationListAnimation =
                     com.example.chat.ServiceLocator.preferencesController.effects.conversationListAnimation
+                val directReplyCounts = remember(messages) { messages.mapNotNull { it.replyToMessageId?.takeIf { id -> id.isNotBlank() } }.groupingBy { it }.eachCount() }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("chat-message-list")
@@ -1563,8 +1614,7 @@ fun ChatDetailScreen(
                         }
                         if (com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.startsDay(timelineRows, rowIndex, timelineZone)) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                Text(com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.dayAt(timelineRows, rowIndex, timelineZone)
-                                    .format(dayHeaderFormatter),
+                                Text(chatDayLabel(com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.dayAt(timelineRows, rowIndex, timelineZone), timelineZone),
                                     color = Color(theme.secondaryTextColor), fontSize = 11.sp,
                                     // Previous/default date shape12dp,padding10x4dp; no timeline key/order changes.
                                     modifier = Modifier.background(Color(theme.cardColor), RoundedCornerShape(dateChip.radius.dp))
@@ -1605,6 +1655,7 @@ fun ChatDetailScreen(
                                 null
                             },
                             showGroupAvatar = showGroupAvatar,
+                            senderAvatarUrl = if (conversation.isGroup && !isMine && showGroupAvatar) remember(message.senderId) { resolveQuoteSender(message.senderId)?.avatarUrl } else null,
                             onAvatarTap = if (conversation.isGroup && !isMine) {
                                 { avatarQuickViewSenderId = message.senderId }
                             } else {
@@ -1654,7 +1705,9 @@ fun ChatDetailScreen(
                             onSwipeReply = if (isSelectionMode || row.messages.size > 1) null else ({ replyTarget = message }),
                             onQuoteTap = message.replyToMessageId?.takeIf { it.isNotBlank() && !isSelectionMode }?.let { quotedId ->
                                 {
-                                    if (quotable[quotedId] == null) quoteContextId = quotedId
+                                    // The whole conversation around the quoted message gathers in one place over the blurred chat.
+                                    if (messages.any { it.id == quotedId }) { replyThreadFocus = message.id; replyThreadRoot = quotedId }
+                                    else if (quotable[quotedId] == null) quoteContextId = quotedId
                                     else {
                                         if (replyContextReturn == null) replyContextReturn = message.id to 0
                                         quoteContextId = quotedId
@@ -1668,6 +1721,7 @@ fun ChatDetailScreen(
                                 { toggleCurrentReaction(message.id, doubleTapReactionEmoji) }
                             },
                             onReactionTap = { emoji -> toggleCurrentReaction(message.id, emoji) },
+                            onReactionBadgeTap = { reaction -> reactionDetails = message.id to reaction.emoji },
                             onMediaTapWithBounds = { rect -> onMediaTapWithBounds?.invoke(message, rect) ?: onMediaTap(message) },
                             onMediaTap = if (message.attachment == null) {
                                 null
@@ -1721,13 +1775,44 @@ fun ChatDetailScreen(
                                 })
                             }
                         } else if (contextMenuMessage?.id == message.id) {
+                            // The long-pressed bubble lifts a little towards you while its menu is open, and settles back after.
+                            val lift = remember(message.id) { androidx.compose.animation.core.Animatable(1f) }
+                            LaunchedEffect(message.id) { lift.animateTo(1.03f, androidx.compose.animation.core.spring(0.55f, 500f)) }
                             Box(Modifier.fillMaxWidth().background(highlightColor)) {
-                                bubble()
+                                Box(Modifier.graphicsLayer { scaleX = lift.value; scaleY = lift.value; shadowElevation = (lift.value - 1f) * 400f }) { bubble() }
                             }
                         } else {
                             bubble()
                         }
+                        // Replies gathered (owner, 2026-12-25): a message that others answered shows how many replies it
+                        // has; a tap opens them all together in one place.
+                        val replyCount = directReplyCounts[message.id] ?: 0
+                        if (replyCount > 0 && !isSelectionMode) {
+                            Row(Modifier.fillMaxWidth().padding(start = if (!isMine && conversation.isGroup && showGroupAvatar) 52.dp else 16.dp, end = 16.dp, bottom = 4.dp),
+                                horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start) {
+                                Row(Modifier.clip(RoundedCornerShape(50)).background(Color(theme.accentColor).copy(alpha = 0.12f))
+                                    .clickable { replyThreadFocus = null; replyThreadRoot = message.id }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Reply, contentDescription = null, tint = Color(theme.accentColor), modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (replyCount == 1) "1 reply" else "$replyCount replies", color = Color(theme.accentColor), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
+                        }
+                    }
+                    // Typing (owner, 2026-12-25): a small bubble with three moving dots at the end of the messages, like
+                    // other chat apps, instead of a bar above the message box that covered the chat.
+                    if (peerTyping && !isSelectionMode) item(key = "peer-typing", contentType = "peer-typing") {
+                        com.example.chat.ui.chats.detail.PeerTypingIndicator(
+                            initials = typingAvatarInitials,
+                            avatarUrl = typingAvatarUrl,
+                            avatarColorHex = typingAvatarColorHex,
+                            theme = theme,
+                            // Leaves at once (no fade) so it never sits behind the message that replaces it.
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp)
+                                .animateItem(fadeInSpec = androidx.compose.animation.core.tween(180), placementSpec = null, fadeOutSpec = null),
+                        )
                     }
                 }
 
@@ -1877,15 +1962,7 @@ fun ChatDetailScreen(
                 }
             }
 
-            if (peerTyping && !isSelectionMode) {
-                com.example.chat.ui.chats.detail.PeerTypingIndicator(
-                    initials = typingAvatarInitials,
-                    avatarUrl = typingAvatarUrl,
-                    avatarColorHex = typingAvatarColorHex,
-                    theme = theme,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                )
-            }
+            // Previous: the typing indicator sat here, above the message box. It is now the last row of the messages.
 
             // Quick replies overlay (Dart _showQuickReplyOverlay section).
             if (!isSelectionMode && composerText.contains("#") && quickReplies.isNotEmpty()) {
@@ -2058,13 +2135,17 @@ fun ChatDetailScreen(
             // conv.uiEntryBackgroundColor ?: surfaceColor, top border cardColor.
             val composerBarBg = if (useScopedChatTheme) Color(theme.surfaceColor) else
                 convPrefs.uiEntryBackgroundColor?.let(::Color) ?: Color(theme.surfaceColor)
+            com.example.chat.ui.chats.detail.ComposerLinkPreview(composerText, theme)
             Box(Modifier.fillMaxWidth()) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(composerBarBg)
+                    // Liquid Glass: no bar behind the composer; its field is glass over the wallpaper.
+                    // Owner, 2026-12-25: the message box floats over the chat like the Home dock, with no bar behind it.
+                    // A colour picked for the bar in settings still draws it. Previous: the bar always drew (except glass).
+                    .background(if (glassChat || convPrefs.uiEntryBackgroundColor == null) Color.Transparent else composerBarBg)
                     .drawBehind {
-                        drawLine(
+                        if (!glassChat && convPrefs.uiEntryBackgroundColor != null) drawLine(
                             color = Color(theme.cardColor),
                             start = androidx.compose.ui.geometry.Offset(0f, 0f),
                             end = androidx.compose.ui.geometry.Offset(size.width, 0f),
@@ -2215,10 +2296,10 @@ fun ChatDetailScreen(
                 com.example.chat.ui.chats.detail.MessageMoreOption("Copy Selection", textAllowed) {
                     currentPermittedMessage(tapped.id, com.example.chat.ui.chats.detail.SelectionAction.copy)?.let { copySelectionMessage = it }
                 },
-                com.example.chat.ui.chats.detail.MessageMoreOption("Translate", textAllowed) { runAction(tapped, MessageActionType.translate) },
-                com.example.chat.ui.chats.detail.MessageMoreOption("Change Translator Language", true) { choosingTranslatorLanguage = true },
+                com.example.chat.ui.chats.detail.MessageMoreOption("Translate", textAllowed && com.example.chat.data.api.RemoteFeatures.translation) { runAction(tapped, MessageActionType.translate) },
                 com.example.chat.ui.chats.detail.MessageMoreOption("interaction", ReleaseFeatures.MESSAGE_REACTIONS && standard) { emojiReactionTarget = tapped },
-                com.example.chat.ui.chats.detail.MessageMoreOption("Double Tap Reaction", ReleaseFeatures.MESSAGE_REACTIONS && onDoubleTapReactionEmojiChanged != null) { choosingDoubleTapEmoji = true },
+                // Moved into Settings > Chat screen > Double tap to react, one place for on/off and the emoji (owner, 2026-12-25).
+                com.example.chat.ui.chats.detail.MessageMoreOption("Double Tap Reaction", false) { choosingDoubleTapEmoji = true },
                 com.example.chat.ui.chats.detail.MessageMoreOption("Image quote", textAllowed) {
                     currentPermittedMessage(tapped.id, com.example.chat.ui.chats.detail.SelectionAction.copy)?.let { quoteMessageId = it.id }
                 },
@@ -2371,6 +2452,42 @@ fun ChatDetailScreen(
                         com.example.chat.ui.chats.detail.ConversationSearchPolicy.matchingIds(listOf(current), current.text).isNotEmpty()
                 },
                 onDismiss = { translateMessage = null },
+                onTargetChanged = { picked ->
+                    translatorTarget = picked.code
+                    translatorStore.setTarget(picked.code)
+                },
+            )
+        }
+    }
+    // Sending and downloading progress, measured from the bytes moved.
+    com.example.chat.ui.chats.detail.ChatTransferStrip()
+    reactionDetails?.let { (messageId, emoji) ->
+        val target = messages.firstOrNull { it.id == messageId }
+        if (target == null || target.reactions.isEmpty()) reactionDetails = null
+        else com.example.chat.ui.chats.detail.ReactionDetailsSheet(
+            reactions = target.reactions, currentUserId = currentUserId, nameFor = { resolveSenderName(it) }, initialEmoji = emoji,
+            onRemoveMine = { e -> toggleCurrentReaction(target.id, e) }, onDismiss = { reactionDetails = null })
+    }
+    replyThreadRoot?.let { rootId ->
+        val root = messages.firstOrNull { it.id == rootId }
+        if (root == null) { replyThreadRoot = null } else {
+            com.example.chat.ui.chats.detail.ReplyThreadView(
+                root = root,
+                replies = com.example.chat.ui.chats.detail.replyChain(messages, rootId).filter { it.id != root.id },
+                focusId = replyThreadFocus,
+                onJump = { id -> replyThreadRoot = null; highlightAndJump(id) },
+                currentUserId = currentUserId,
+                senderName = { resolveSenderName(it) },
+                onReply = { target -> replyThreadRoot = null; replyTarget = target },
+                onClose = { replyThreadRoot = null },
+                // Reply inside the gathered conversation; the new message joins it at once.
+                onSendReply = onSendReply?.let { send -> { text: String, target: ChatMessage ->
+                    scope.launch {
+                        runCatching { send(text, target) }
+                            .onFailure { snackbarHostState.showSnackbar("Couldn't send the reply. Try again.") }
+                    }
+                    Unit
+                } },
             )
         }
     }
@@ -2517,9 +2634,9 @@ fun ChatDetailScreen(
                             }
                         },
                         onDirectSendImages = attachmentDirectSendImages?.let { send ->
-                            { uris ->
+                            { uris, caption, viewOnce ->
                                 attachmentSheetOpen = false
-                                send(uris)
+                                send(uris, caption, viewOnce)
                             }
                         },
                     )
@@ -2584,6 +2701,10 @@ fun ChatDetailScreen(
 
     // Connection diagnostics dialog (Dart ConnectionDetailSheet.show).
     if (connectionSheetOpen) {
+        // Check the server as the sheet opens, so the first look is real (owner, 2026-12-25).
+        LaunchedEffect(Unit) {
+            if (!connectionTesting) { connectionTesting = true; try { onProbeConnection() } finally { connectionTesting = false } }
+        }
         connectionState?.let { state ->
             Dialog(onDismissRequest = { connectionSheetOpen = false }) {
                 ConnectionDetailSheetContent(
@@ -2797,6 +2918,8 @@ internal fun ConversationHeader(
     val headerPrimaryColor = if (translucent) transparencyPlan.foreground else if (appearance.autoContrast) com.example.chat.ui.chats.detail.conversationHeaderContrastForeground(headerCanvas) else theme.primaryTextColor
     val headerIconColor = if (translucent) transparencyPlan.foreground else appearance.iconsColor ?: headerPrimaryColor
     val dividerColor = if (translucent) transparencyPlan.foreground else com.example.chat.ui.chats.detail.conversationHeaderContrastForeground(headerCanvas)
+    // Liquid Glass: the header floats as a capsule of glass over the wallpaper.
+    val glassHeader = com.example.chat.ui.kit.chatyGlassOn()
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
     val compactHeader = maxWidth < 400.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
@@ -2808,8 +2931,10 @@ internal fun ConversationHeader(
             .testTag("conversation-header")
             .fillMaxWidth()
             // Default remains opaque. Effective alpha can rise for worst-case wallpaper contrast.
-            .background(Color(headerCanvas).copy(alpha = if (translucent) transparencyPlan.percent / 100f else 1f))
-            .then(if (appearance.divider) Modifier.drawBehind {
+            .then(if (glassHeader) Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                .liquidGlassHeader(Color(theme.surfaceColor), theme.isDark)
+                else Modifier.background(Color(headerCanvas).copy(alpha = if (translucent) transparencyPlan.percent / 100f else 1f)))
+            .then(if (appearance.divider && !glassHeader) Modifier.drawBehind {
                 val stroke = 1.dp.toPx()
                 drawLine(Color(dividerColor), androidx.compose.ui.geometry.Offset(0f, size.height - stroke / 2),
                     androidx.compose.ui.geometry.Offset(size.width, size.height - stroke / 2), strokeWidth = stroke)
@@ -2867,7 +2992,8 @@ internal fun ConversationHeader(
                 if (showHeaderName) {
                     Text(
                         conversation.title,
-                        modifier = Modifier.testTag("conversation-header-name").then(if (appearance.centeredTitle) Modifier.fillMaxWidth() else Modifier),
+                        // The name travels with the portrait, except when centred, where its start no longer lines up with the row's.
+                        modifier = Modifier.testTag("conversation-header-name").then(if (appearance.centeredTitle) Modifier.fillMaxWidth() else Modifier.avatarFlightTarget(com.example.chat.ui.chats.detail.AvatarFlight.nameKey(conversation.id), alignStart = true)),
                         textAlign = if (appearance.centeredTitle) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                         color = Color(headerPrimaryColor), // Previous/default:theme.primaryTextColor
                         // R4: fixed header - system font scales up to 1.3x, then clamps.
@@ -2919,7 +3045,9 @@ internal fun ConversationHeader(
             } else {
                 Color(if (translucent) transparencyPlan.foreground else theme.secondaryTextColor)
             }
-            if (appearance.audioCallVisible) IconButton(onClick = { onStartCall(false) }, modifier = Modifier.testTag("conversation-header-audio")) {
+            // Server switches (owner, 2026-12-25): a paused call type hides its button.
+            val remoteRev = com.example.chat.data.api.RemoteFeatures.revision.collectAsState().value
+            if (appearance.audioCallVisible && remoteRev >= 0 && com.example.chat.data.api.RemoteFeatures.voiceCalls) IconButton(onClick = { onStartCall(false) }, modifier = Modifier.testTag("conversation-header-audio")) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callAudio,
                     semanticLabel = if (callsAllowed) {
                         "Voice call"
@@ -2929,7 +3057,7 @@ internal fun ConversationHeader(
                     color = callTint,
                 )
             }
-            if (appearance.videoCallVisible) IconButton(onClick = { onStartCall(true) }, modifier = Modifier.testTag("conversation-header-video")) {
+            if (appearance.videoCallVisible && com.example.chat.data.api.RemoteFeatures.videoCalls) IconButton(onClick = { onStartCall(true) }, modifier = Modifier.testTag("conversation-header-video")) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callVideo,
                     semanticLabel = if (callsAllowed) {
                         "Video call"
@@ -3118,15 +3246,19 @@ private fun AnchoredMessageContextMenu(
         val available = MessageActionRegistry.getAvailableActions(
             message = menuMessage, isMe = menuMessage.senderId == currentUserId,
         )
-        // Reference primary order; availability still comes from the existing registry.
-        val order = listOf(
-            MessageActionType.reply, MessageActionType.forward, MessageActionType.deleteForMe,
-            MessageActionType.info, MessageActionType.pin, MessageActionType.star,
-            MessageActionType.copy, MessageActionType.edit, MessageActionType.select,
+        // Most used first. The first page holds the first half, More holds the rest, so both pages are about
+        // the same length and the everyday actions never hide behind More.
+        val priority = listOf(
+            MessageActionType.reply, MessageActionType.copy, MessageActionType.forward, MessageActionType.star,
+            MessageActionType.edit, MessageActionType.pin, MessageActionType.translate, MessageActionType.select,
+            MessageActionType.info, MessageActionType.task, MessageActionType.deleteForMe, MessageActionType.deleteForEveryone,
             MessageActionType.report, MessageActionType.blockUser,
         )
-        val primary = order.mapNotNull { type -> available.firstOrNull { it.type == type } }
-        val secondary = available.filter { it.type !in order }
+        val ranked = available.filter { it.type != MessageActionType.more && it.type != MessageActionType.react }
+            .sortedBy { priority.indexOf(it.type).let { i -> if (i < 0) priority.size else i } }
+        val firstPage = (ranked.size + 1) / 2
+        val primary = ranked.take(firstPage)
+        val secondary = ranked.drop(firstPage)
         val actions = if (extraActions) secondary else primary
         // Previous registration retained inactive: androidx.activity.compose.BackHandler { messageState.value = null }
         com.example.chat.ui.kit.ChatyPredictiveBackHandler { messageState.value = null }
@@ -3134,6 +3266,7 @@ private fun AnchoredMessageContextMenu(
             val colors = com.example.chat.ui.theme.LocalAppColors.current
             val density = androidx.compose.ui.platform.LocalDensity.current.density
             val surface = androidx.compose.ui.graphics.lerp(colors.surface, colors.primary, 0.035f)
+            val viewerAnchorReduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
             Box(
                 Modifier.fillMaxSize()
                     .background(colors.foreground.copy(alpha = com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageMenuScrimAlpha))
@@ -3170,13 +3303,30 @@ private fun AnchoredMessageContextMenu(
                         .background(surface, CircleShape)
                         .padding(horizontal = com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionRailHorizontalPaddingDp.dp, vertical = com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionRailVerticalPaddingDp.dp)
                         .shadow(elevation = com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionRailShadowDp.dp, shape = CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                        // Swiping up on the reactions opens the full emoji tray, as the + does.
+                        .pointerInput(menuMessage.id) {
+                            var pulled = 0f
+                            detectVerticalDragGestures(onDragStart = { pulled = 0f }) { change, dy ->
+                                pulled += dy
+                                if (pulled < -36.dp.toPx()) { change.consume(); pulled = 0f; reactionTargetState.value = menuMessage; messageState.value = null }
+                            }
+                        }
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionRailGapDp.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                    listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEachIndexed { i, emoji ->
+                        // Each reaction pops in a beat after the one before, with a little overshoot.
+                        val pop = remember { androidx.compose.animation.core.Animatable(if (viewerAnchorReduceMotion) 1f else 0f) }
+                        LaunchedEffect(Unit) {
+                            if (!viewerAnchorReduceMotion) {
+                                kotlinx.coroutines.delay(40L * i)
+                                pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 520f))
+                            }
+                        }
                         Box(
-                            Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionTargetSizeDp.dp).clickable {
+                            Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value.coerceIn(0f, 1f); translationY = (1f - pop.value) * 14.dp.toPx() }
+                                .size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionTargetSizeDp.dp).clickable {
                                 onToggleReaction(menuMessage.id, emoji)
                                 messageState.value = null
                             },
@@ -3185,7 +3335,7 @@ private fun AnchoredMessageContextMenu(
                             com.example.chat.ui.chats.detail.AnimatedEmojiView(
                                 unicode = emoji,
                                 size = com.example.chat.ui.navigation.ReferenceLayoutMetrics.messageReactionEmojiSizeDp.toFloat(),
-                                animate = false,
+                                animate = !viewerAnchorReduceMotion,
                                 mode = com.example.chat.ui.chats.detail.EmojiDisplayMode.reaction,
                             )
                         }
@@ -3210,6 +3360,7 @@ private fun AnchoredMessageContextMenu(
             com.example.chat.ui.kit.GbCardContainer(
                 Modifier
                     .offset(x = placement.menuLeftDp, y = placement.menuTopDp)
+                    // Only as wide as its content, as before (owner, 2026-12-25).
                     .widthIn(max = placement.menuMaxWidthDp)
                     .heightIn(max = placement.menuMaxHeightDp)
                     .verticalScroll(rememberScrollState()),
@@ -3594,53 +3745,63 @@ private fun WallpaperPickerSheet(
     currentId: String,
     onSelect: (String) -> Unit,
 ) {
+    // Owner, 2026-12-25: redesigned like Telegram. Each wallpaper is a live preview tile with two sample bubbles,
+    // three to a row, with a ring and a check on the one in use. Previous: a plain text list.
     val options = listOf(
         "none" to "Plain",
-        "subtle_dots" to "Subtle Dots",
-        "geometric" to "Geometric",
-        "gradient_mesh" to "Gradient Mesh",
-        "constellation" to "Constellation",
+        "subtle_dots" to "Doodles",
+        "geometric" to "Waves",
+        "gradient_mesh" to "Aurora",
+        "constellation" to "Night sky",
     )
     Column(
         Modifier
             .fillMaxWidth()
-            .background(
-                Color(theme.surfaceColor),
-                com.example.chat.ui.kit.ChatyModalShape,
-            )
-            .padding(vertical = 14.dp),
+            .background(Color(theme.surfaceColor), com.example.chat.ui.kit.ChatyModalShape)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
-        Text(
-            "Chat wallpaper",
-            color = Color(theme.primaryTextColor),
-            fontWeight = FontWeight.W800,
-            fontSize = 15.sp,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(bottom = 4.dp),
-        )
-        options.forEach { (id, label) ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .pointerInput(id) { detectTapGestures(onTap = { onSelect(id) }) }
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    label,
-                    color = Color(theme.primaryTextColor),
-                    modifier = Modifier.weight(1f),
-                )
-                if (currentId == id) {
-                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check,
-                        semanticLabel = null,
-                        color = Color(theme.accentColor),
-                    )
+        Text("Chat wallpaper", color = Color(theme.primaryTextColor), fontWeight = FontWeight.W800, fontSize = 17.sp)
+        Text("Pick a background for this chat", color = Color(theme.secondaryTextColor), fontSize = 13.sp,
+            modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+        options.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (id, label) ->
+                    val selected = currentId == id
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val tileShape = RoundedCornerShape(16.dp)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(Modifier.aspectRatio(0.62f))
+                                .clip(tileShape)
+                                .background(Color(theme.backgroundColor))
+                                .border(if (selected) 2.5.dp else 1.dp,
+                                    if (selected) Color(theme.accentColor) else Color(theme.primaryTextColor).copy(alpha = 0.08f), tileShape)
+                                .pointerInput(id) { detectTapGestures(onTap = { onSelect(id) }) },
+                        ) {
+                            com.example.chat.ui.chats.detail.ChatWallpaper(theme = theme, wallpaperType = "Pattern", patternId = id,
+                                modifier = Modifier.matchParentSize())
+                            Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.Center) {
+                                Box(Modifier.fillMaxWidth(0.7f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(theme.incomingBubbleColor)))
+                                Spacer(Modifier.height(6.dp))
+                                Box(Modifier.align(Alignment.End).fillMaxWidth(0.6f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(theme.outgoingBubbleColor)))
+                            }
+                            if (selected) Box(
+                                Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape).background(Color(theme.accentColor)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = "In use",
+                                    color = Color.White, size = 13.dp)
+                            }
+                        }
+                        Text(label, color = if (selected) Color(theme.accentColor) else Color(theme.primaryTextColor),
+                            fontSize = 12.sp, fontWeight = if (selected) FontWeight.W700 else FontWeight.W500,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
                 }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Box(Modifier.padding(bottom = 8.dp))
     }
 }
 
@@ -3885,6 +4046,12 @@ private fun parseHexColor(hex: String): Color? {
 //  *    by other slices; presence renders when presenceText is supplied. */
 // @OptIn(ExperimentalMaterial3Api::class)
 // @Composable
+
+/** The chat header's glass: a capsule that bends the wallpaper behind it. */
+@Composable
+private fun Modifier.liquidGlassHeader(surface: Color, dark: Boolean): Modifier =
+    this.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.HeaderBar, androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
+
 // fun ChatDetailScreen(
 //     conversation: Conversation,
 //     messages: List<ChatMessage>,
@@ -6957,3 +7124,18 @@ private fun parseHexColor(hex: String): Color? {
 //                     Text("Close")
 //                 }
 //             }
+
+
+/** Today, Yesterday, the weekday within the last week, then the date (with the year once it is not this year). */
+internal fun chatDayLabel(day: java.time.LocalDate, zone: java.time.ZoneId, today: java.time.LocalDate = java.time.LocalDate.now(zone)): String = when {
+    day == today -> "Today"
+    day == today.minusDays(1) -> "Yesterday"
+    day == today.plusDays(1) -> "Tomorrow"
+    day.isBefore(today) && day.isAfter(today.minusDays(7)) -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE"))
+    day.year == today.year -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM"))
+    else -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+}
+
+
+private fun Modifier.chatyBudRevealCompat(progress: () -> Float): Modifier =
+    this.chatyBudReveal(progress, androidx.compose.ui.graphics.TransformOrigin(0.82f, 0.5f))

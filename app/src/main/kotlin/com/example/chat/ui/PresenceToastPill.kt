@@ -8,6 +8,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,7 +26,7 @@ import com.example.chat.ui.theme.LocalAppColors
 
 /** One geometry definition for the compact presence presentation, independent of event policy. */
 internal object PresenceToastMetrics {
-    const val MAX_WIDTH_DP = 360
+    const val MAX_WIDTH_DP = 300 // Previous: 360. A compact pill, like the settings preview (owner, 2026-12-25).
     const val HORIZONTAL_PADDING_DP = 10
     const val VERTICAL_PADDING_DP = 6
     const val AVATAR_TEXT_GAP_DP = 8
@@ -84,7 +87,33 @@ internal fun PresenceToastPill(
             showPreview -> event.body
             else -> "Chaty"
         }
-        Text(label, modifier = Modifier.weight(1f, fill = false), color = foreground,
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Owner, 2026-12-25: one line, exactly like the settings preview: "Aarav Online" or "Aarav Typing…".
+        // Previous: the name only (and briefly a two-line name and status).
+        val typing = event.icon == com.example.chat.data.realtime.EventNotificationIcon.keyboardAlt
+        val online = event.icon == com.example.chat.data.realtime.EventNotificationIcon.onlinePrediction
+        val line = if (showName && (typing || online)) {
+            val name = event.title.removeSuffix(" is typing").removeSuffix(" is online")
+            if (typing) "$name Typing…" else "$name Online"
+        } else label
+        Text(line, modifier = Modifier.weight(1f, fill = false), color = foreground, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.W600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+
+/** Three dots that rise in turn, for "typing". Still when animations are off. */
+@Composable
+internal fun ToastTypingDots(color: Color) {
+    val still = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "toastTyping")
+    val phase by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(if (still) 600_000 else 1100,
+        easing = androidx.compose.animation.core.LinearEasing)), label = "toastTypingT")
+    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.5.dp), verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.height(10.dp)) {
+        repeat(3) { i ->
+            val local = ((phase - i * 0.18f) % 1f + 1f) % 1f
+            val lift = if (still) 0f else kotlin.math.sin((local * 2f * Math.PI).toFloat()).coerceAtLeast(0f)
+            Box(Modifier.size(4.dp).graphicsLayer { translationY = -lift * 3.dp.toPx(); alpha = 0.45f + 0.55f * lift }.clip(CircleShape).background(color))
+        }
     }
 }

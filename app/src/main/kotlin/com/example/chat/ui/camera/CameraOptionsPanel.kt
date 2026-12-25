@@ -24,6 +24,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.chat.ui.theme.LocalAppColors
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,7 +41,7 @@ import kotlin.math.atan2
 import kotlin.math.abs
 
 @Composable
-fun CameraOptionsPanel(
+private fun CameraOptionsPanelPrevious(
     options: CameraCaptureOptions,
     stabilizationSupported: Boolean,
     nightSupported: Boolean,
@@ -195,3 +197,160 @@ fun CameraGridAndLevel(grid: Boolean, level: Boolean, modifier: Modifier = Modif
 
 // CAM-R4-034 prior UI modifier lines retained inactive:
 //             androidx.compose.material3.TextButton(shape = com.example.chat.ui.kit.ChatyActionShape, onClick=onClose){Text("Close",color=androidx.compose.material3.MaterialTheme.colorScheme.onSurface)}
+
+
+/**
+ * Camera options, redesigned (owner, 2026-12-25: "settings in the camera look ugly, make them simple").
+ * A dark frosted card: a sliding segmented control for ratio and timer, then one row per switch with a
+ * small icon, and the long explanations folded into one quiet line under the switch they explain.
+ */
+@Composable
+fun CameraOptionsPanel(
+    options: CameraCaptureOptions,
+    stabilizationSupported: Boolean,
+    nightSupported: Boolean,
+    onChange: (CameraCaptureOptions) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    showPhotoTimer: Boolean = true,
+    frontCamera: Boolean = false,
+) {
+    val panelLabel = stringResource(R.string.camera_options_panel)
+    val accent = rememberCameraOverlayColors().accent
+    val shape = RoundedCornerShape(28.dp)
+    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f)) }
+    Column(
+        modifier
+            .graphicsLayer {
+                alpha = appear.value.coerceIn(0f, 1f)
+                scaleX = 0.94f + 0.06f * appear.value; scaleY = 0.94f + 0.06f * appear.value
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.92f, 0f)
+            }
+            .clip(shape)
+            .background(Color(0xE6121418))
+            .border(0.8.dp, Color.White.copy(alpha = 0.12f), shape)
+            .heightIn(max = 460.dp)
+            .verticalScroll(rememberScrollState())
+            .semantics { contentDescription = panelLabel }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.camera_options_title), color = Color.White, fontSize = 17.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.10f))
+                    .cameraActionFocusRing().clickable(onClick = onClose)
+                    .semantics { contentDescription = "Close camera options" },
+                contentAlignment = Alignment.Center,
+            ) { CameraGlyph("close", Color.White, 18.dp) }
+        }
+        GlassLabel(stringResource(R.string.camera_ratio))
+        GlassSegments(CaptureAspect.entries.map { it.label }, CaptureAspect.entries.indexOf(options.aspect), accent) {
+            onChange(options.copy(aspect = CaptureAspect.entries[it]))
+        }
+        if (showPhotoTimer) {
+            GlassLabel(stringResource(R.string.camera_timer))
+            val timers = listOf(0, 3, 5, 10)
+            GlassSegments(timers.map { if (it == 0) stringResource(R.string.camera_timer_off) else stringResource(R.string.camera_timer_seconds, it) },
+                timers.indexOf(options.timerSeconds).coerceAtLeast(0), accent) { onChange(options.copy(timerSeconds = timers[it])) }
+        }
+        Spacer(Modifier.height(2.dp))
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.06f))) {
+            if (showPhotoTimer) GlassSwitchRow("mirror", stringResource(R.string.camera_mirror), if (frontCamera) null else "Front camera only",
+                options.mirrorSelfies, frontCamera, accent) { onChange(options.copy(mirrorSelfies = !options.mirrorSelfies)) }
+            GlassSwitchRow("grid", stringResource(R.string.camera_grid), null, options.grid, true, accent) { onChange(options.copy(grid = !options.grid)) }
+            GlassSwitchRow("level", stringResource(R.string.camera_level), null, options.level, true, accent) { onChange(options.copy(level = !options.level)) }
+            GlassSwitchRow("stabilize", if (stabilizationSupported) stringResource(R.string.camera_stabilization) else "Stabilization",
+                if (stabilizationSupported) "Steadies the preview" else "Not available on this camera",
+                options.stabilization && stabilizationSupported, stabilizationSupported, accent) { onChange(options.copy(stabilization = !options.stabilization)) }
+            GlassSwitchRow("clarity", stringResource(R.string.camera_clarity), "Adds photo contrast", options.clarity, true, accent) { onChange(options.copy(clarity = !options.clarity)) }
+            GlassSwitchRow("night", "Night mode", if (nightSupported) "Hold still; replaces HDR while on" else "Not available on this camera",
+                options.night && nightSupported, nightSupported, accent) { onChange(options.copy(night = !options.night)) }
+            GlassSwitchRow("watermark", stringResource(R.string.camera_watermark), null, options.watermark, true, accent, last = true) { onChange(options.copy(watermark = !options.watermark)) }
+        }
+    }
+}
+
+@Composable
+private fun GlassLabel(text: String) {
+    Text(text.uppercase(), color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, letterSpacing = 1.sp,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+}
+
+/** A segmented control whose highlight slides between choices with a spring. */
+@Composable
+private fun GlassSegments(labels: List<String>, selected: Int, accent: Color, onSelect: (Int) -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.08f)).padding(3.dp)) {
+        val cell = maxWidth / labels.size
+        val x by androidx.compose.animation.core.animateDpAsState(cell * selected,
+            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 520f), label = "segment")
+        Box(Modifier.offset(x = x).width(cell).fillMaxHeight().clip(RoundedCornerShape(17.dp)).background(accent))
+        Row(Modifier.fillMaxSize()) {
+            labels.forEachIndexed { i, label ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(17.dp))
+                        .clickable { if (i != selected) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); onSelect(i) } }
+                        .semantics { this.selected = i == selected; role = Role.Tab },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = if (i == selected) Color.Black else Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
+                        fontWeight = if (i == selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassSwitchRow(icon: String, title: String, note: String?, checked: Boolean, enabled: Boolean, accent: Color,
+                           last: Boolean = false, onToggle: () -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, onClick = onToggle)
+                .semantics(mergeDescendants = true) { role = Role.Switch; this.selected = checked; if (!enabled) disabled() }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                OptionGlyph(icon, Color.White.copy(alpha = if (enabled) 0.95f else 0.4f))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White.copy(alpha = if (enabled) 1f else 0.45f), fontSize = 15.sp)
+                if (note != null) Text(note, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+            }
+            GlassSwitch(checked && enabled, accent)
+        }
+        if (!last) Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(0.6.dp).background(Color.White.copy(alpha = 0.08f)))
+    }
+}
+
+/** Small custom switch: the knob glides with a spring and the track fills with the accent. */
+@Composable
+private fun GlassSwitch(on: Boolean, accent: Color) {
+    val t by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 600f), label = "switch")
+    Box(Modifier.size(width = 44.dp, height = 26.dp).clip(RoundedCornerShape(13.dp))
+        .background(androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.18f), accent, t)).padding(3.dp)) {
+        Box(Modifier.offset(x = 18.dp * t).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
+    }
+}
+
+@Composable
+private fun OptionGlyph(kind: String, color: Color) {
+    Canvas(Modifier.size(16.dp)) {
+        val w = size.width; val st = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.09f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        when (kind) {
+            "grid" -> { for (n in 1..2) { drawLine(color, Offset(w * n / 3, 0f), Offset(w * n / 3, w), st.width); drawLine(color, Offset(0f, w * n / 3), Offset(w, w * n / 3), st.width) } }
+            "level" -> { drawLine(color, Offset(0f, w / 2), Offset(w, w / 2), st.width); drawCircle(color, w * 0.16f, Offset(w / 2, w / 2), style = st) }
+            "mirror" -> { drawLine(color, Offset(w / 2, 0f), Offset(w / 2, w), st.width); drawCircle(color, w * 0.18f, Offset(w * 0.25f, w / 2), style = st); drawCircle(color, w * 0.18f, Offset(w * 0.75f, w / 2), style = st) }
+            "stabilize" -> { drawRoundRect(color, Offset(w * 0.18f, w * 0.18f), androidx.compose.ui.geometry.Size(w * 0.64f, w * 0.64f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st); drawCircle(color, w * 0.08f, Offset(w / 2, w / 2)) }
+            "clarity" -> { drawCircle(color, w * 0.4f, Offset(w / 2, w / 2), style = st); drawArc(color, -90f, 180f, true, Offset(w * 0.1f, w * 0.1f), androidx.compose.ui.geometry.Size(w * 0.8f, w * 0.8f)) }
+            "night" -> { drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.5f)); drawCircle(Color(0xFF2A2D33), w * 0.32f, Offset(w * 0.68f, w * 0.36f)) }
+            else -> { drawRoundRect(color, Offset(w * 0.1f, w * 0.25f), androidx.compose.ui.geometry.Size(w * 0.8f, w * 0.5f), androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = st) }
+        }
+    }
+}

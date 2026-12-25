@@ -64,6 +64,8 @@ data class ChatyCallSession(
     val isRemotelyHeld: Boolean = false,
     val healthIssue: CallHealthIssue? = null,
     val failureStage: CallFailureStage? = null,
+    /** Display only: why the call ended locally (for example "no_answer"). Never sent to the server. */
+    val endReason: String? = null,
 ) {
     /** Whether the session is currently active or establishing media. */
     val isActive: Boolean
@@ -1330,7 +1332,7 @@ guardCall(expectedAccount, session.callId) {
                 val live = currentSession
                 if (live?.callId == session.callId && !live.state.isTerminal) {
                     ringTimeoutJob?.cancel(); connectionTimeoutJob?.cancel(); stopDurationTimer()
-                    currentSession = live.copy(state = CallSessionState.ended, endedAt = now())
+                    currentSession = live.copy(state = CallSessionState.ended, endedAt = now(), endReason = reason)
                     detached = detachMediaTransport()
                     val direction = if (live.isOutgoing) CallDirection.outgoing else if (live.connectedAt != null || callDurationSeconds > 0) CallDirection.incoming else CallDirection.missed
                     val outcome = when {
@@ -1531,6 +1533,11 @@ guardCall(expectedAccount, session.callId) {
         }) return
     }
 
+    /** Hands Android's screen capture consent (from the system prompt the call screen shows) to the call media. */
+    fun setScreenCapturePermission(data: android.content.Intent) {
+        (media as? WebRtcCallMediaController)?.setScreenCapturePermission(data)
+    }
+
     suspend fun toggleScreenShare() {
         if (isSharingScreen) stopScreenShare() else startScreenShare()
     }
@@ -1689,6 +1696,10 @@ val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
         }
         atCallStage(CallFailureStage.INITIAL_ROUTE) { peer.setSpeakerphoneOn(isVideo) }
         requireCallIdentity(expectedAccount, callId, peer)
+        // Show where the sound really goes when a headset took it (owner, 2026-12-25).
+        (peer as? WebRtcCallMediaController)?.headsetRoute()?.let { headset ->
+            guardCall(expectedAccount, callId, peer) { currentSession = currentSession?.copy(audioRoute = headset); notifyChanged() }
+        }
         return peer
     }
 

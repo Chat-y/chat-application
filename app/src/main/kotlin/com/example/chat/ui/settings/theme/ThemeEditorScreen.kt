@@ -212,7 +212,8 @@ fun ThemeEditorScreen(
         scope.launch {
             try {
                 val content = pickJsonText() ?: return@launch
-                val theme = ChatyThemeManager.validateAndImportTheme(content)
+                // Colours only (owner, 2026-12-25): styles stay as they are.
+                val theme = themeColorsOnto(ChatyThemeManager.validateAndImportTheme(content), current)
                 if (!writeAllowed()) return@launch
                 current = theme
                 if (!scoped && writeAllowed()) themeController.updateThemeConfig(theme)
@@ -236,8 +237,8 @@ fun ThemeEditorScreen(
                     ImageThemeGenerator.generateFromImageFile(file, isDark = current.isDark)
                 }
                 if (!writeAllowed()) return@launch
-                current = generated
-                if (!scoped && writeAllowed()) themeController.updateThemeConfig(generated)
+                current = themeColorsOnto(generated, current)
+                if (!scoped && writeAllowed()) themeController.updateThemeConfig(current)
                 show(
                     if (scoped) "Palette extracted. Tap \"Apply to this chat\" to use it here."
                     else "Palette extracted and applied from photo!",
@@ -425,48 +426,45 @@ fun ThemeEditorScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         if (scoped) "Choose a theme, then apply it to this chat only. Other chats stay unchanged."
-                        else "Each theme has its own shapes and typeface as well as its colours.",
+                        else "A theme changes the colours only. Shapes and layout come from Layout templates.",
                         color = colors.foregroundSecondary,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Spacer(Modifier.height(8.dp))
 
-                    val light = ThemePresets.all.filter { !it.isDark }
-                    val dark = ThemePresets.all.filter { it.isDark }
-                    @Composable
-                    fun grid(presets: List<ThemeConfig>) {
-                        Box(Modifier.padding(12.dp)) {
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val w = maxWidth
-                                val isWide = w >= 600.dp
-                                val cols = if (isWide) (if (w >= 900.dp) 3 else 2) else 1
-                                // mainAxisExtent = 284 * textScaler.scale(1).clamp(1.0, 1.6)
-                                val fontScale = LocalDensity.current.fontScale.coerceIn(1.0f, 1.6f)
-                                val layout = remember(layoutTick, current) { currentSetupLayout(templateController, preferences, appearance) }
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    presets.chunked(cols).forEach { rowItems ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            rowItems.forEach { preset ->
-                                                Box(Modifier.weight(1f).height((284 * fontScale).dp)) {
-                                                    ThemePreviewCard(
-                                                        themeConfig = preset,
-                                                        layout = layout,
-                                                        isSelected = preset.id == current.id,
-                                                        onTap = { current = preset; stageGlobal(preset) },
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-                                            }
-                                            repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                                        }
-                                    }
-                                }
+                    // A compact gallery: every theme as a small chat in its own colours, filtered by light or dark.
+                    var filter by remember { mutableStateOf(com.example.chat.ui.core.theme.ThemeGalleryFilter.All) }
+                    val counts = mapOf(
+                        com.example.chat.ui.core.theme.ThemeGalleryFilter.All to ThemePresets.all.size,
+                        com.example.chat.ui.core.theme.ThemeGalleryFilter.Light to ThemePresets.all.count { !it.isDark },
+                        com.example.chat.ui.core.theme.ThemeGalleryFilter.Dark to ThemePresets.all.count { it.isDark },
+                    )
+                    val shown = when (filter) {
+                        com.example.chat.ui.core.theme.ThemeGalleryFilter.All -> ThemePresets.all.sortedBy { it.isDark }
+                        com.example.chat.ui.core.theme.ThemeGalleryFilter.Light -> ThemePresets.all.filter { !it.isDark }
+                        com.example.chat.ui.core.theme.ThemeGalleryFilter.Dark -> ThemePresets.all.filter { it.isDark }
+                    }
+                    ChatySettingsSection(title = "Themes") {
+                        ChatySettingsCard(padding = PaddingValues(12.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                com.example.chat.ui.core.theme.ThemeGalleryFilterRow(filter, counts) { filter = it }
+                                com.example.chat.ui.core.theme.ThemeGallery(
+                                    themes = shown, selectedId = current.id,
+                                    onPick = { picked ->
+                                        // Owner, 2026-12-25: picking a theme changes only its colours. Your text size, corners,
+                                        // density, bubble and tick styles, layout, wallpaper and motion stay as you set them.
+                                        // Previous: current = preset (the whole preset, styles included).
+                                        val preset = picked.copy(
+                                            cornerRadius = current.cornerRadius, density = current.density, fontScale = current.fontScale,
+                                            navigationMode = current.navigationMode, layoutMode = current.layoutMode,
+                                            bubbleStyle = current.bubbleStyle, deliveryTickStyle = current.deliveryTickStyle, tickStyle = current.tickStyle,
+                                            wallpaperId = current.wallpaperId, animationLevel = current.animationLevel, highContrast = current.highContrast,
+                                        )
+                                        current = preset; stageGlobal(preset) },
+                                )
                             }
                         }
                     }
-                    if (light.isNotEmpty()) ChatySettingsSection(title = "Light themes (${light.size})") { ChatySettingsCard { grid(light) } }
-                    if (light.isNotEmpty() && dark.isNotEmpty()) Spacer(Modifier.height(12.dp))
-                    if (dark.isNotEmpty()) ChatySettingsSection(title = "Dark themes (${dark.size})") { ChatySettingsCard { grid(dark) } }
                     Spacer(Modifier.height(12.dp))
                     if (!scoped) OutlinedButton(
                         onClick = { confirmReset() },
@@ -548,15 +546,13 @@ fun ThemeEditorScreen(
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        SnackbarHost(snackbar) { data ->
-            Snackbar(data, containerColor = snackColor ?: androidx.compose.material3.SnackbarDefaults.color)
-        }
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
     }
 }
 
 
-/** Flutter Slider(label:) shows a value bubble above the thumb while it is dragged. */
+/** Flutter com.example.chat.ui.kit.ChatyFluidSlider(label:) shows a value bubble above the thumb while it is dragged. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LabeledSlider(
@@ -570,22 +566,21 @@ private fun LabeledSlider(
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
-    Slider(
+    // Chaty's own slider shows its value bubble while dragging, so the custom thumb label is no longer needed.
+    if (dragged || pressed) Unit
+    com.example.chat.ui.kit.ChatyFluidSlider(
         value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps,
-        interactionSource = interaction,
-        thumb = {
-            Box(contentAlignment = Alignment.Center) {
-                androidx.compose.material3.SliderDefaults.Thumb(interactionSource = interaction)
-                if (dragged || pressed) {
-                    Box(
-                        Modifier.offset(y = (-34).dp)
-                            .background(colors.primary, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) { Text(label, color = colors.onPrimary, fontSize = 12.sp) }
-                }
-            }
-        },
+        label = { label },
     )
 }
 
 // Previous reset accent literal retained inactive: Color(0xFFFF5252)
+
+
+/** A theme's colours on top of [base]: everything that is not a colour stays as [base] has it (owner, 2026-12-25). */
+internal fun themeColorsOnto(theme: com.example.chat.core.theme.ThemeConfig, base: com.example.chat.core.theme.ThemeConfig) = theme.copy(
+    cornerRadius = base.cornerRadius, density = base.density, fontScale = base.fontScale,
+    navigationMode = base.navigationMode, layoutMode = base.layoutMode,
+    bubbleStyle = base.bubbleStyle, deliveryTickStyle = base.deliveryTickStyle, tickStyle = base.tickStyle,
+    wallpaperId = base.wallpaperId, animationLevel = base.animationLevel, highContrast = base.highContrast,
+)

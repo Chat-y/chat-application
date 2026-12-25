@@ -308,7 +308,7 @@ fun HideMediaScreen(
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().windowInsetsPadding(WindowInsets.navigationBars))
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 }
 

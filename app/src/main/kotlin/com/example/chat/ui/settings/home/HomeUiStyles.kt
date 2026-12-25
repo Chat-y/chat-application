@@ -14,6 +14,9 @@ object HomeUiStyles {
         "Material Expressive", "Minimal", "Liquid Glass",
     )
 
+    /** The picker's list: One UI is left out because it looked the same as Chaty default (owner, 2026-12-25). */
+    val pickerStyles: List<String> get() = homeUiStyles.filter { it != "ONE UI" }
+
     /** Name shown to people. The list above holds the saved values, which never change. */
     fun title(style: String): String = when (style) {
         "Chaty Default" -> "Chaty Original"

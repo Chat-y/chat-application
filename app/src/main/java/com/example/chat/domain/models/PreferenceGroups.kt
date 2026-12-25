@@ -356,7 +356,7 @@ data class UniversalPreferences(
     val disableAudioPlayingNotification: Boolean = false,
     val increaseForwardLimit: Boolean = false,
     val disableSwipeToExitConversation: Boolean = false,
-    val enableAlwaysOnline: Boolean = true,
+    val enableAlwaysOnline: Boolean = false,
     val tenorGiphyGifProvider: String = "Tenor",
     val sendImagesInFullResolutionMb: Double = 1.0,
 ) {
@@ -435,7 +435,7 @@ data class UniversalPreferences(
             disableAudioPlayingNotification = map["disableAudioPlayingNotification"] as Boolean? ?: false,
             increaseForwardLimit = map["increaseForwardLimit"] as Boolean? ?: false,
             disableSwipeToExitConversation = map["disableSwipeToExitConversation"] as Boolean? ?: false,
-            enableAlwaysOnline = map["enableAlwaysOnline"] as Boolean? ?: true,
+            enableAlwaysOnline = map["enableAlwaysOnline"] as Boolean? ?: false,
             tenorGiphyGifProvider = map["tenorGiphyGifProvider"] as String? ?: "Tenor",
             sendImagesInFullResolutionMb = (map["sendImagesInFullResolutionMb"] as Number?)?.toDouble() ?: 1.0,
         )

@@ -131,12 +131,12 @@ class CameraFaceDetectionBridge(private val context: Context) {
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             // Gracefully fall back to the platform detector if the model can't
             // initialize or this device can't run the native runtime.
             try {
                 detectWithBuiltin(image, sensorOrientation)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 CameraFaceDetectionResult(resultWidth, resultHeight, emptyMap())
             }
         }
@@ -154,14 +154,14 @@ class CameraFaceDetectionBridge(private val context: Context) {
                 .setNumFaces(MAX_FACES)
                 .build()
             FaceLandmarker.createFromOptions(context, options).also { landmarker = it }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
 
     fun dispose() {
         // Original eager close could race a worker's detect or initialization:
-        // try { landmarker?.close() } catch (_: Exception) {}; landmarker = null
+        // try { landmarker?.close() } catch (_: Throwable) {}; landmarker = null
         val shouldClose = synchronized(workLock) { disposed = true; !workActive }
         if (shouldClose) closeLandmarker()
     }
@@ -169,23 +169,29 @@ class CameraFaceDetectionBridge(private val context: Context) {
     @Synchronized private fun closeLandmarker() {
         val owned = landmarker
         landmarker = null
-        try { owned?.close() } catch (_: Exception) {}
+        try { owned?.close() } catch (_: Throwable) {}
     }
 
     /** Full-resolution frame -> ARGB bitmap via the ported readers. */
     private fun frameToBitmap(image: FrameData): Bitmap {
-        val w = image.width
-        val h = image.height
+        // Lag fix (owner, 2026-12-25): the face model reads landmarks as fractions of the picture, so it gets a
+        // half-size frame. That is a quarter of the per-pixel work and garbage, which kept lenses stuttering.
+        val fullW = image.width
+        val fullH = image.height
+        val step = if (fullW >= 480 && fullH >= 480) 2 else 1
+        val w = fullW / step
+        val h = fullH / step
         val pixels = IntArray(w * h)
         val yPlane = image.planes[0]
         val uvPlane = image.planes.getOrNull(1)
         val vPlane = image.planes.getOrNull(2)
         for (y in 0 until h) {
             for (x in 0 until w) {
+                val sx = x * step; val sy = y * step
                 val rgb = when (image.format) {
-                    FrameFormat.bgra8888 -> CameraFrameSampler.readBgra(yPlane, x, y)
-                    FrameFormat.nv21 -> CameraFrameSampler.readNv21(yPlane, w, h, x, y)
-                    FrameFormat.yuv420 -> CameraFrameSampler.readYuv(yPlane, uvPlane, vPlane, x, y)
+                    FrameFormat.bgra8888 -> CameraFrameSampler.readBgra(yPlane, sx, sy)
+                    FrameFormat.nv21 -> CameraFrameSampler.readNv21(yPlane, fullW, fullH, sx, sy)
+                    FrameFormat.yuv420 -> CameraFrameSampler.readYuv(yPlane, uvPlane, vPlane, sx, sy)
                 }
                 pixels[y * w + x] = (0xFF shl 24) or (rgb[0] shl 16) or (rgb[1] shl 8) or rgb[2]
             }

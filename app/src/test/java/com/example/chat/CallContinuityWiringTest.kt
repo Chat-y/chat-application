@@ -17,7 +17,8 @@ class CallContinuityWiringTest {
         assertTrue(pip.contains("enterWhenReady = !compact && intent.getBooleanExtra(EXTRA_ENTER, false)"))
         assertTrue(pip.contains("if (enterWhenReady) requestPip()"))
         val fgs = text("java/com/example/chat/data/services/CallForegroundService.kt")
-        assertTrue(fgs.contains("CallPipActivity.intentFor(this)"))
+        // The notification opens the app's own call screen (owner, 2026-12-24).
+        assertTrue(fgs.contains("CallPipActivity.intentFor(this, openApp = true)"))
     }
     @Test fun dedicatedPipNeverReplacesMainNavigationOrHostsAppRoutes() {
         val main = text("kotlin/com/example/chat/MainActivity.kt")
@@ -40,7 +41,7 @@ class CallContinuityWiringTest {
     @Test fun backDoesNotHangupAndTaskRemovalKeepsLiveForegroundCall() {
         val host = text("kotlin/com/example/chat/ui/calls/GlobalCallHost.kt")
         assertTrue(host.contains("BackHandler(enabled = session.isActive && presentation.isFullScreen)"))
-        assertTrue(host.contains("CallPipActivity.launch(hostContext)"))
+        assertTrue(host.contains("MainActivity)?.enterCallPip()"))
         assertTrue(host.contains("presentation.minimizeToPipOrIsland()"))
         val activity = text("kotlin/com/example/chat/MainActivity.kt")
         assertTrue(activity.contains("isFinishing && !isChangingConfigurations && !liveCall"))

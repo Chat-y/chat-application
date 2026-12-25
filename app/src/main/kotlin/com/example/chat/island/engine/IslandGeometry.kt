@@ -13,7 +13,8 @@ import kotlin.math.max
 internal const val ISLAND_COMPACT_HEIGHT = 36f
 internal const val ISLAND_PAIR_GAP = 8f
 /** The liquid neck lets go before the second shape reaches its place. */
-internal const val ISLAND_NECK_BREAK = 5f
+// The liquid neck holds on a little longer before it snaps, so the second shape reads as a cell dividing off.
+internal const val ISLAND_NECK_BREAK = 12f
 private const val ISLAND_CARD_CORNER = 30f
 
 /** Room for the camera is left in the middle, so a resting pill holds one thing at each end. */
@@ -39,7 +40,9 @@ internal fun islandCorner(card: Boolean, compactHeight: Float, cornerFactor: Flo
     return (if (card) ISLAND_CARD_CORNER else compactHeight / 2f) * roundness
 }
 
-internal enum class IslandMotionStyle { Natural, Bouncy, Calm;
+// Owner's island spec (2026-12-25): open and shrink styles. The first three keep their saved positions.
+// Natural is the soft spring default. Liquid widens first, then drops; Reverse liquid drops first, then widens.
+internal enum class IslandMotionStyle { Natural, Bouncy, Calm, Liquid, ReverseLiquid, Elastic, Fling, SlowMotion;
     companion object { fun of(value: Int) = entries.getOrElse(value) { Natural } }
 }
 
@@ -47,11 +50,20 @@ internal enum class IslandMotionStyle { Natural, Bouncy, Calm;
 internal fun islandSpring(opening: Boolean, style: IslandMotionStyle, speed: Float): ChatySpringToken {
     val base = if (opening) ChatySprings.expand else ChatySpringToken(0.94f, 560f)
     val damping = when (style) {
-        IslandMotionStyle.Natural -> base.dampingRatio
-        IslandMotionStyle.Bouncy -> base.dampingRatio - 0.2f
+        IslandMotionStyle.Natural, IslandMotionStyle.Liquid, IslandMotionStyle.ReverseLiquid -> base.dampingRatio
+        IslandMotionStyle.Bouncy -> 0.68f
         IslandMotionStyle.Calm -> 1f
+        IslandMotionStyle.Elastic -> 0.52f
+        IslandMotionStyle.Fling -> 0.9f
+        IslandMotionStyle.SlowMotion -> 0.9f
     }
-    return ChatySpringToken(damping, base.stiffness * speed.coerceIn(.5f, 2f))
+    val stiffness = when (style) {
+        IslandMotionStyle.Fling -> base.stiffness * 1.8f
+        IslandMotionStyle.SlowMotion -> base.stiffness * 0.25f
+        IslandMotionStyle.Elastic -> base.stiffness * 0.8f
+        else -> base.stiffness
+    }
+    return ChatySpringToken(damping, stiffness * speed.coerceIn(.5f, 2f))
 }
 
 /** Half height of the neck at its thinnest, for two round ends of [diameter] whose centres are [distance] apart. */
@@ -112,6 +124,10 @@ internal fun islandDismissible(content: IslandMode): Boolean = content !is Islan
  */
 internal fun islandSwipeAction(configured: SwipeAction, content: IslandMode, dir: SwipeDir, several: Boolean): SwipeAction = when (configured) {
     SwipeAction.Switch, SwipeAction.NextTrack, SwipeAction.PrevTrack, SwipeAction.PlayPause -> when {
+        // On the music player a sideways swipe always changes the track. Other activities are reached from the
+        // closed island, so the two never fight over one gesture.
+        content is IslandMode.Media && (dir == SwipeDir.Left || dir == SwipeDir.Right) && configured == SwipeAction.Switch ->
+            if (dir == SwipeDir.Left) SwipeAction.NextTrack else SwipeAction.PrevTrack
         configured == SwipeAction.Switch && several -> SwipeAction.Switch
         content is IslandMode.Media -> when {
             configured != SwipeAction.Switch -> configured
@@ -141,4 +157,15 @@ internal fun IslandArrangement.masked(detail: IslandMessageDetail, hiddenTitle: 
     if (detail == IslandMessageDetail.Full) return this
     fun hide(activity: IslandActivity) = activity.copy(content = maskIsland(activity.content, detail, hiddenTitle))
     return copy(primary = primary?.let(::hide), secondary = secondary?.let(::hide), stack = stack.map(::hide))
+}
+
+
+/** How long width and height wait before moving, in ms, for the liquid styles. Closing runs the order backwards. */
+internal fun islandAxisDelays(style: IslandMotionStyle, opening: Boolean): Pair<Long, Long> {
+    val lag = 110L
+    return when (style) {
+        IslandMotionStyle.Liquid -> if (opening) 0L to lag else lag to 0L
+        IslandMotionStyle.ReverseLiquid -> if (opening) lag to 0L else 0L to lag
+        else -> 0L to 0L
+    }
 }

@@ -592,7 +592,7 @@ fun PrivacyCenterScreen(
             }
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding())
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 
     confirmKeep?.let { kind ->

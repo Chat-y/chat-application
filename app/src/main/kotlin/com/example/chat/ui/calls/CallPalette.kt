@@ -135,9 +135,12 @@ internal fun callPalette(bundle: CallBundleId, colors: AppColors, tone: Color): 
     val darkTheme = base.luminance() < 0.3f
     return when (bundle) {
         CallBundleId.APPLE_IOS -> paletteOf(lerp(base, tone, if (darkTheme) 0.42f else 0.5f), base, colors.accent, colors)
-        CallBundleId.CHATY_DEFAULT -> paletteOf(deepen(tone, 6.5f), lerp(tone, Night, 0.86f), colors.accent, colors)
+        // Immersive looked the same as Chaty default (both the caller's colour, deepened). It now runs from the
+        // theme's own colour into night, so the two read apart at a glance (owner, 2026-12-25).
+        CallBundleId.CHATY_DEFAULT -> paletteOf(deepen(colors.accent, 4.5f), lerp(deepen(colors.accent, 7f), Night, 0.9f), lerp(tone, Color.White, 0.35f), colors)
         CallBundleId.SAMSUNG_ONE_UI -> paletteOf(base, lerp(base, tone, if (darkTheme) 0.3f else 0.4f), colors.accent, colors)
-        CallBundleId.GOOGLE_PHONE_LATEST -> lerp(base, colors.accent, 0.07f).let { paletteOf(it, it, colors.accent, colors) }
+        // Set apart from Compact's plain page: a soft wash of the theme colour, stronger at the top.
+        CallBundleId.GOOGLE_PHONE_LATEST -> paletteOf(lerp(base, colors.accent, if (darkTheme) 0.28f else 0.20f), lerp(base, colors.accent, 0.05f), colors.accent, colors)
         CallBundleId.GOOGLE_PHONE_CLASSIC -> paletteOf(colors.accent, colors.accent, base, colors)
         // The caller's colour into the theme's own, both deep enough for white words.
         CallBundleId.VIVO_IQOO -> paletteOf(deepen(tone, 5.5f), deepen(colors.accent, 7f), colors.accent, colors)

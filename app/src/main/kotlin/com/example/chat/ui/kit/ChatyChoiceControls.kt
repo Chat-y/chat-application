@@ -1,5 +1,7 @@
 package com.example.chat.ui.kit
 
+import androidx.compose.ui.draw.shadow
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.selected
@@ -124,10 +126,18 @@ fun ChatyTaskField(
             statusMessage?.let { stateDescription = it }
         },
         decorationBox = { input ->
+            // Chaty field (owner, 2026-12-25: fields looked like plain form tags). A soft filled tile with no hard line at
+            // rest; on focus an accent ring and a faint accent glow ease in, and the label takes the accent.
+            val ring by androidx.compose.animation.animateColorAsState(
+                if (errorMessage != null) c.error else if (focused && enabled) c.accent else c.foreground.copy(alpha = 0.05f),
+                androidx.compose.animation.core.tween(180), label = "fieldRing")
+            val glow by androidx.compose.animation.core.animateFloatAsState(if (focused && enabled) 1f else 0f, androidx.compose.animation.core.tween(220), label = "fieldGlow")
             Column {
                 Row(
-                    Modifier.clip(fieldShape).background(if (enabled || !styleDisabled) chatyTileColor() else c.disabled)
-                        .border(ChatyFieldMetrics.borderWidth, if (errorMessage != null) c.error else if (emphasizeFocus && focused && enabled) c.accent else c.foreground.copy(alpha = 0.07f), fieldShape)
+                    Modifier
+                        .then(if (glow > 0.01f) Modifier.shadow((6f * glow).dp, fieldShape, ambientColor = c.accent, spotColor = c.accent) else Modifier)
+                        .clip(fieldShape).background(if (enabled || !styleDisabled) chatyTileColor() else c.disabled)
+                        .border(if (focused) 1.5.dp else ChatyFieldMetrics.borderWidth, ring, fieldShape)
                         .heightIn(min = ChatyFieldMetrics.minimumHeight(!textArea, density)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -139,7 +149,7 @@ fun ChatyTaskField(
                         Spacer(Modifier.width(ChatyFieldMetrics.iconGap))
                     }
                     Column(Modifier.weight(1f)) {
-                        label?.let { Text(it, color = c.foregroundSecondary, fontSize = ChatyFieldMetrics.supportingSize) }
+                        label?.let { Text(it, color = if (focused && enabled) c.accent else c.foregroundSecondary, fontSize = ChatyFieldMetrics.supportingSize, fontWeight = androidx.compose.ui.text.font.FontWeight.W600) }
                         androidx.compose.foundation.layout.Box {
                             if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder,
                                 color = c.foregroundSecondary, fontSize = ChatyFieldMetrics.textSize)
@@ -239,8 +249,8 @@ fun ChatyChoiceTile(
                 errorMessage?.let { error(it) }
                 statusMessage?.let { stateDescription = it }
             } else Modifier)
-            .clip(tileShape)
-            .background(container)
+            .then(if (chatyGlassOn()) Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Pill, tileShape, interactive = true, tintOverride = if (filled) container.copy(alpha = 1f) else null)
+                else Modifier.clip(tileShape).background(container))
 //             .then(if (role == Role.Checkbox) Modifier.toggleable(value = selected, enabled = enabled, role = role, onValueChange = { onClick() })
 //                 else Modifier.selectable(selected = selected, enabled = enabled, role = role, onClick = onClick))
             .then(if (onLongClick != null) Modifier.semantics { this.selected = selected }

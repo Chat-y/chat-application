@@ -157,6 +157,14 @@ private fun ChatDetailHostContent(
     val rt = ServiceLocator.richRealtime
     val tasksController = ServiceLocator.tasksController
     val context = LocalContext.current
+    var detailMuteAsk by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (detailMuteAsk) {
+        com.example.chat.ui.chats.home.MuteDurationDialog(1, onDismiss = { detailMuteAsk = false }) { until ->
+            api.setConversationLocalState(conversation.id, "muted", true)
+            com.example.chat.ui.chats.home.MuteUntilStore.set(context, conversation.id, until)
+            detailMuteAsk = false
+        }
+    }
     val scope = rememberCoroutineScope()
     val theme = LocalThemeConfig.current
     var rev by remember { mutableIntStateOf(0) }
@@ -630,6 +638,14 @@ private fun ChatDetailHostContent(
     // 0 none, 1 info (ContactInfo/GroupInfo), 2 contact privacy; viewer = MediaViewerScreen target.
     var infoSearchRequest by remember(conversation.id, mediaStamp) { mutableIntStateOf(0) }
     var infoRoute by remember(conversation.id, messageAccountScope) { mutableIntStateOf(0) }
+    // Contact info straight from Home (owner, 2026-12-25): when Home asks for info, the chat is never shown. A plain
+    // cover holds its place until info opens, and leaving info goes back to Home rather than into the chat.
+    val directInfo = remember(conversation.id) { com.example.chat.ui.chats.detail.AvatarFlight.hasInfoRequest(conversation.id) }
+    var directInfoShown by remember(conversation.id) { mutableStateOf(false) }
+    LaunchedEffect(infoRoute) {
+        if (!directInfo) return@LaunchedEffect
+        if (infoRoute != 0) directInfoShown = true else if (directInfoShown) onBack()
+    }
     var viewerBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var viewerMessage by remember(conversation.id, mediaStamp) { mutableStateOf<ChatMessage?>(null) }
     // MV-R3-050: the ORIGINAL timeline message that opened the viewer. Album Previous/Next
@@ -674,7 +690,13 @@ private fun ChatDetailHostContent(
     // Presence and typing come from the custom backend socket (ApiBackendService); the legacy
     // Supabase realtime plane (rt) is only consulted for the recording indicator.
     val activity = otherId?.let { rt.activityFor(conversation.id, it) }
-    val otherTyping = otherId != null && api.isTyping(conversation.id, otherId)
+    // Typing has a time limit; without a fresh look the dots stayed after the person stopped or their message
+    // arrived (owner, 2026-12-25). While the dots show, the state is read again every second.
+    var typingTick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val otherTyping = typingTick >= 0 && otherId != null && api.isTyping(conversation.id, otherId)
+    androidx.compose.runtime.LaunchedEffect(otherTyping) {
+        while (otherTyping) { kotlinx.coroutines.delay(1_000); typingTick++ }
+    }
 
     // REST heartbeats do not always broadcast, and socket presence is limited
     // to mutual contacts. Refresh only this visible chat while foregrounded.
@@ -826,7 +848,10 @@ private fun ChatDetailHostContent(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error;
-                if (api.authSnapshot() === expected) toast("Unable to verify call permission.")
+                // Owner, 2026-12-25: every call failure read "Unable to verify call permission", which hid the real cause.
+                // Only a block check is a permission problem; anything else is already shown on the call screen.
+                if (api.authSnapshot() === expected && ServiceLocator.callSignaling.currentSession == null)
+                    toast(error.message?.takeIf { it.length in 1..120 } ?: "The call could not start. Try again.")
             } finally { callStarting = false }
         }
     }
@@ -843,7 +868,8 @@ private fun ChatDetailHostContent(
         viewerAnchorId = viewerAnchorId,
         viewerAnchorRequest = viewerAnchorRequest,
         ghostModeEnabled = prefs.home.ghostMode,
-        onToggleGhostMode = { prefs.updateHome(prefs.home.copy(ghostMode = !prefs.home.ghostMode)) },
+        // Ghost mode is a Developer option: offered here only while Developer mode is on.
+        onToggleGhostMode = if (com.example.chat.ui.settings.developer.DeveloperMode.enabled) ({ prefs.updateHome(prefs.home.copy(ghostMode = !prefs.home.ghostMode)) }) else null,
         secureChannelEnabled = secureChannel,
         onToggleSecureChannel = if (!secureRoutingAvailable || !secureChannelResolved) null
         else if (ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING) ({ keySafetyOpen = true }) else ({
@@ -964,7 +990,7 @@ private fun ChatDetailHostContent(
             if (!p2pTransfers.retryTransfer(transferId)) toast("Could not queue a secure retry. Check your connection and try again.")
         },
         liveTransfers = liveTransferItems,
-        onProbeConnection = { try { ServiceLocator.connectionHealth.probeConnection() } catch (caughtFailure: Exception) { if (caughtFailure is kotlinx.coroutines.CancellationException) throw caughtFailure;} },
+        onProbeConnection = { try { ServiceLocator.connectionHealth.resetHistory(); ServiceLocator.apiBackend.onNetworkRegained(); kotlinx.coroutines.delay(600); ServiceLocator.connectionHealth.probeConnection() } catch (caughtFailure: Exception) { if (caughtFailure is kotlinx.coroutines.CancellationException) throw caughtFailure;} },
         onDraftChanged = { text ->
             val captured = messageAccountScope
             api.withAuthScope(captured) { api.setDraft(conversation.id, text) }
@@ -984,7 +1010,8 @@ private fun ChatDetailHostContent(
         wallpaperPatternId = wallpaperInitial ?: ServiceLocator.themeController.globalTheme.wallpaperId,
         wallpaperPath = conv.wallpaperPath,
         wallpaperProfilePic = conv.profilePicWallpaper,
-        wallpaperAvatarUrl = other?.avatarUrl,
+        wallpaperAvatarUrl = if (androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("chaty_wallpaper", android.content.Context.MODE_PRIVATE)
+            .getString("photo_source", "theirs") == "mine") api.currentUser?.avatarUrl else other?.avatarUrl,
         onWallpaperSelected = { id ->
             try {
                 val obj = JSONObject(wallpaperStore.getString("chaty_chat_wallpapers_v1", "{}") ?: "{}")
@@ -992,7 +1019,10 @@ private fun ChatDetailHostContent(
                 wallpaperStore.edit().putString("chaty_chat_wallpapers_v1", obj.toString()).apply()
             } catch (caughtFailure: Exception) { if (caughtFailure is kotlinx.coroutines.CancellationException) throw caughtFailure;}
         },
-        onToggleMute = { api.setConversationLocalState(conversation.id, "muted", !live.isMuted) },
+        onToggleMute = {
+            if (live.isMuted) { api.setConversationLocalState(conversation.id, "muted", false); com.example.chat.ui.chats.home.MuteUntilStore.clear(context, conversation.id) }
+            else detailMuteAsk = true
+        },
         // Blocking needs a block-list API; deferred to the next release (ReleaseFeatures).
         onBlockContact = if (ReleaseFeatures.BLOCK_CONTACTS && isDirect && otherId != null) ({ blockTarget = otherId; safetyError = null; blockConfirm = true }) else null,
         showUnknownSenderSafety = isDirect && connection?.myAccepted == false && !senderContinued &&
@@ -1192,9 +1222,11 @@ private fun ChatDetailHostContent(
                 infoRoute = 1
             } else if (other != null) {
                 infoRoute = 1
-                infoLoading = true
+                // Opens at once (owner, 2026-12-25): the contact is already on screen from the chat, so it shows straight
+                // away from what is loaded and saved, and refreshes quietly behind it instead of a loading spinner.
+                // Previous: infoLoading = true; infoConnection = ContactConnectionStatus()
+                infoLoading = false
                 infoError = null
-                infoConnection = ContactConnectionStatus()
                 scope.launch {
                     try {
                         if (other.id.isNotBlank() && !other.id.startsWith("user_")) {
@@ -1218,7 +1250,8 @@ private fun ChatDetailHostContent(
                         throw cancelled
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
-                        if (api.authSnapshot() === messageAccountScope) infoError = "Unable to load contact."
+                        // Keep showing what is already known; only say so when there is nothing to show.
+                        if (api.authSnapshot() === messageAccountScope && infoProfile == null) infoError = null
                     } finally {
                         if (api.authSnapshot() === messageAccountScope) infoLoading = false
                     }
@@ -1343,6 +1376,7 @@ private fun ChatDetailHostContent(
     )
     }
     voice.overlay()
+    if (infoRoute == 0) com.example.chat.ui.chats.detail.ClipboardImageChip(onPaste = { uri -> attachments.onReviewImages(listOf(uri)) })
     if (chatCameraOpen) {
         com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = messageAccountScope to cameraEntryFlow) {
         // Previous registration retained inactive: androidx.activity.compose.BackHandler { closeChatCamera() }
@@ -1396,6 +1430,9 @@ private fun ChatDetailHostContent(
             }
         }
             } // Camera entry presentation; capture child owners still win.
+    }
+    if (directInfo && !directInfoShown && infoRoute == 0) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(com.example.chat.ui.theme.LocalAppColors.current.background))
     }
     if (infoRoute != 0) {
         com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = messageAccountScope to infoRoute) {

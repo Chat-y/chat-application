@@ -36,6 +36,7 @@ fun CameraGlyph(kind: String, color: Color, size: Dp = 24.dp) {
         "gallery" -> ChatyIconId.gallery
         "flip" -> ChatyIconId.cameraFlip
         "flash" -> ChatyIconId.cameraFlashOn
+        "flash_off" -> ChatyIconId.cameraFlashOff
         "camera" -> ChatyIconId.camera
         "close" -> ChatyIconId.close
         "send" -> ChatyIconId.send
@@ -46,7 +47,7 @@ fun CameraGlyph(kind: String, color: Color, size: Dp = 24.dp) {
         return
     }
     Canvas(modifier = Modifier.size(size)) {
-        withTransform({ scale(this.size.width / 32f, this.size.height / 32f) }) {
+        withTransform({ scale(this.size.width / 32f, this.size.height / 32f, pivot = Offset.Zero) }) {
             val line = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             when (kind) {
                 "close" -> {
@@ -127,7 +128,7 @@ fun CameraGlyph(kind: String, color: Color, size: Dp = 24.dp) {
 @Composable
 fun EffectGlyph(id: String, category: EffectCategory, color: Color, size: Dp = 24.dp) {
     Canvas(modifier = Modifier.size(size)) {
-        withTransform({ scale(this.size.width / 32f, this.size.height / 32f) }) {
+        withTransform({ scale(this.size.width / 32f, this.size.height / 32f, pivot = Offset.Zero) }) {
             val line = Stroke(width = 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             when (category) {
                 EffectCategory.beauty, EffectCategory.glow,

@@ -37,6 +37,7 @@ class CallForegroundService : Service() {
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
     @Volatile private var foregroundStarted = false
+    @Volatile private var startedTypes = 0
     private val liveMediaLeases = java.util.Collections.synchronizedSet(
         mutableSetOf<CallMediaForegroundLease>())
 
@@ -72,7 +73,19 @@ class CallForegroundService : Service() {
         wifiLock = null
     }
 
+    override fun onCreate() { super.onCreate(); running = this }
+
+    /** Redraws the call notification in place (Mute/Speaker labels, timer) without starting the service again. */
+    internal fun refreshNotification(title: String, text: String, callId: String): Boolean {
+        if (!foregroundStarted) return false
+        return runCatching {
+            ensureChannel()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(SERVICE_ID, buildNotification(title, text, callId))
+        }.isSuccess
+    }
+
     override fun onDestroy() {
+        if (running === this) running = null
         foregroundStarted = false
         val lost = synchronized(liveMediaLeases) { liveMediaLeases.toList().also { liveMediaLeases.clear() } }
         // No native owner may rely on an FGS lease after its actual Service instance dies.
@@ -124,7 +137,17 @@ class CallForegroundService : Service() {
                 if (isScreenProjection) {
                     types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                 }
-                startForeground(SERVICE_ID, notification, types)
+                // Owner, 2026-12-25: calls showed "Android stopped the call in the background". Android 14 refuses a
+                // repeated startForeground with microphone or camera while Chaty is in the background, and the call
+                // updates its notification on every state change. When the service already runs with these types,
+                // only the notification is updated now.
+                val alreadyCovered = foregroundStarted && (startedTypes and types) == types
+                if (alreadyCovered) {
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(SERVICE_ID, notification)
+                } else {
+                    startForeground(SERVICE_ID, notification, types)
+                    startedTypes = types
+                }
             } else {
                 startForeground(SERVICE_ID, notification)
             }
@@ -148,6 +171,7 @@ class CallForegroundService : Service() {
             }
             if (isScreenProjection) projectionForegroundReady?.complete(true)
         } catch (error: Exception) {
+            lastStartProblem = error.javaClass.simpleName + ": " + (error.message ?: "")
             pendingMedia?.complete(null)
             if (isScreenProjection) projectionForegroundReady?.complete(false)
             android.util.Log.e("CallForegroundService", "Unable to enter requested foreground-service mode", error)
@@ -170,15 +194,21 @@ class CallForegroundService : Service() {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // High importance so the call sits with other calls, on the lock screen and above ordinary
+            // notifications, never in the silent group. It makes no sound itself: the call has its own.
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Active calls",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description =
-                    "Keeps an active Chaty voice or video call running while the app is in the background."
+                    "Shows a Chaty voice or video call while it is going on, including on the lock screen."
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             manager.createNotificationChannel(channel)
+            runCatching { manager.deleteNotificationChannel("chaty_active_call") } // the old low-importance channel
         }
     }
 
@@ -190,7 +220,7 @@ class CallForegroundService : Service() {
         // Dart notificationInitialRoute '/': tapping the notification brings the app to its launch screen.
         // Ongoing calls route to the opaque call-only task. Message/incoming-call
         // intents keep their existing MainActivity auth/lock/answer routes.
-        val launch = com.example.chat.CallPipActivity.intentFor(this)
+        val launch = com.example.chat.CallPipActivity.intentFor(this, openApp = true)
         if (launch != null) {
             builder.setContentIntent(
                 android.app.PendingIntent.getActivity(
@@ -205,8 +235,14 @@ class CallForegroundService : Service() {
             .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.smallIcon(style, call = true))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+            .setColorized(true)
         if (bridge != null) {
-            com.example.chat.notifications.ChatyNotificationPoster.addOngoingCallActions(this, builder, bridge)
+            com.example.chat.notifications.ChatyNotificationPoster.addOngoingCallActions(this, builder, bridge,
+                callerName = runCatching { com.example.chat.ServiceLocator.callSignaling.currentSession?.remoteDisplayName }.getOrNull())
         } else if (callId.isNotBlank()) {
             val hangUp = Intent(this, com.example.chat.notifications.CallActionReceiver::class.java).apply {
                 action = com.example.chat.notifications.ChatyNotifications.ACTION_END_CALL
@@ -224,8 +260,20 @@ class CallForegroundService : Service() {
         return builder.build()
     }
 
+    internal fun coversTypes(isVideo: Boolean, sharing: Boolean): Boolean {
+        if (!foregroundStarted) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        var types = if (isVideo) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            else ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (sharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        return (startedTypes and types) == types
+    }
+
     companion object {
-        const val CHANNEL_ID = "chaty_active_call"
+        @Volatile private var running: CallForegroundService? = null
+
+        // A new id: Android keeps an existing channel's importance, and the old one was created low.
+        const val CHANNEL_ID = "chaty_active_call_v2"
         const val SERVICE_ID = 7401
         const val EXTRA_TITLE = "chaty.call.title"
         const val EXTRA_TEXT = "chaty.call.text"
@@ -239,6 +287,22 @@ class CallForegroundService : Service() {
             val ready: CompletableDeferred<CallMediaForegroundLease?>, val stillExpected: () -> Boolean,
         )
         private val mediaReadyRequests = java.util.concurrent.ConcurrentHashMap<String, MediaReadyRequest>()
+
+        /** Why Android last refused the call service, for the call screen's message. Null when it did not. */
+        @Volatile var lastStartProblem: String? = null
+
+        /** Plain words for [lastStartProblem]. */
+        fun lastStartProblemText(): String? {
+            val p = lastStartProblem ?: return null
+            return when {
+                p == "timeout" -> "Your phone took too long to start the call. Try again."
+                p.contains("ForegroundServiceStartNotAllowed") || p.contains("background", true) ->
+                    "Android does not let a call start while Chaty is in the background. Open Chaty and call again."
+                p.contains("SecurityException") && p.contains("CAMERA", true) -> "Chaty needs camera access for a video call."
+                p.contains("SecurityException") -> "Chaty needs microphone access to call. Check app permissions."
+                else -> null
+            }
+        }
 
         // Previous ordering retained: readiness was initially placed after local media construction.
         /** Called after the user's permission gate, before any local camera/microphone capture. */
@@ -261,16 +325,20 @@ class CallForegroundService : Service() {
                     putExtra(EXTRA_TEXT, "Preparing call audio")
                     putExtra(EXTRA_IS_VIDEO, isVideo)
                 }
+                lastStartProblem = null
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(request)
                 else context.startService(request)
-                val lease = withTimeout(5_000L) { ready.await() }
+                // Previous wait: 5 s. A busy phone (a debug build especially) can take longer to start the service.
+                val lease = withTimeout(12_000L) { ready.await() }
                 accepted = lease != null
                 return lease
             } catch (_: TimeoutCancellationException) {
+                lastStartProblem = "timeout"
                 return null
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                lastStartProblem = error.javaClass.simpleName + ": " + (error.message ?: "")
                 return null
             } finally {
 // Previous implementation retained:                 mediaReadyRequests.remove(token, ready)
@@ -343,6 +411,13 @@ class CallForegroundService : Service() {
                 return
             }
             val active = session!!
+            // Owner, 2026-12-25: Mute and Speaker on the call notification and the island seemed to do nothing. The
+            // tap worked, but redrawing the notification started the service again, which Android refuses while
+            // Chaty is in the background, so the buttons kept their old labels. A running service now redraws its
+            // notification directly; the service is started only when its type changes (video, screen sharing).
+            val live = running
+            if (live != null && live.coversTypes(active.isVideo, active.isSharingScreen) && live.refreshNotification(
+                    CallForegroundPolicy.notificationTitle(active), CallForegroundPolicy.notificationText(active), active.callId)) return
             val intent = Intent(context, CallForegroundService::class.java).apply {
                 putExtra(EXTRA_TITLE, CallForegroundPolicy.notificationTitle(active))
                 putExtra(EXTRA_TEXT, CallForegroundPolicy.notificationText(active))

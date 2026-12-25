@@ -120,4 +120,14 @@
     <string name="isl_music_controls">संगीत के बटन</string>
     <string name="isl_music_controls_body">खुले कार्ड पर चलाना, बदलना और समय</string>
     <string name="isl_files">%1$d फ़ाइलें</string>
+    <string name="isl_colour">आइलैंड का रंग</string>
+    <string name="isl_colour_body">काला रंग कैमरे के छेद में मिल जाता है। दूसरे रंगों में वह दिखता है।</string>
+    <string name="isl_colour_black">काला</string>
+    <string name="isl_colour_graphite">ग्रेफ़ाइट</string>
+    <string name="isl_colour_midnight">मिडनाइट</string>
+    <string name="isl_colour_plum">प्लम</string>
+    <string name="isl_opacity">अपारदर्शिता</string>
+    <string name="isl_opacity_body">100% से कम पर आइलैंड के पीछे का हिस्सा दिखता है।</string>
+    <string name="isl_save_battery">बैटरी बचाएँ</string>
+    <string name="isl_save_battery_body">जब फ़ोन का बैटरी सेवर चालू हो, आइलैंड अपनी रूपरेखा हटा देता है और साउंड बार रोक देता है।</string>
 </resources>

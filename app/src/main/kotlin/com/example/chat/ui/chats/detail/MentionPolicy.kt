@@ -20,7 +20,8 @@ object MentionPolicy {
                 when {
                     handle.startsWith(q) || name.startsWith(q) -> 0 to user
                     name.split(' ').any { it.startsWith(q) } -> 1 to user
-                    handle.contains(q) || name.contains(q) -> 2 to user
+                    // A match inside a word ("an" in Rohan) is noise for one or two letters.
+                    q.length >= 3 && (handle.contains(q) || name.contains(q)) -> 2 to user
                     else -> null
                 }
             }.sortedWith(compareBy({ it.first }, { it.second.displayName.lowercase() })).map { it.second }.take(LIMIT).toList()

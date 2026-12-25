@@ -216,7 +216,7 @@ fun LinkedDevicesQrScreen(
             // Scan errors are the ONLY feedback on the Scan tab: pin the
             // polite live region on the host explicitly instead of relying
             // on the kit default.
-            SnackbarHost(snackbar, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
         },
         topBar = {
             Column {

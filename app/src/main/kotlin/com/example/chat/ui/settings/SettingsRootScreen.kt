@@ -265,16 +265,84 @@ fun SettingsRootScreen(
 
     Box(Modifier.fillMaxSize().semantics { paneTitle = "Settings" }.background(pageColor)) {
         Column(Modifier.fillMaxSize()) {
+            // The Settings header now uses Home's own liquid search (owner, 2026-12-25): the search drop pulls out of
+            // the joined cells into a field, and results show right here instead of on another page.
+            var rootSearchOpen by rememberSaveable { mutableStateOf(false) }
+            var rootSearchQuery by rememberSaveable { mutableStateOf("") }
+            val rootSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(rootSearchOpen) { if (rootSearchOpen) { androidx.compose.runtime.withFrameNanos { }; runCatching { rootSearchFocus.requestFocus() } } }
+            androidx.activity.compose.BackHandler(rootSearchOpen) { rootSearchOpen = false; rootSearchQuery = "" }
+            if (canGoBack) {
             Row(
-                Modifier.fillMaxWidth().then(if (suppressDuplicateTitle) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))).height(64.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (canGoBack) Box(Modifier.padding(8.dp)) { ChatyBackButton(onPressed = onBack) } else Spacer(Modifier.width(20.dp))
-                if (suppressDuplicateTitle) Spacer(Modifier.weight(1f))
-                else Text(stringResource(R.string.settings_root_settings), Modifier.weight(1f).semantics { heading() }, color = colors.foreground, fontWeight = FontWeight.W800, fontSize = 26.sp, letterSpacing = (-0.5).sp)
-                IconButton(onClick = { onNavigate(SettingsDestination.EditProfile) }) { ChatyIcon(ChatyIconId.edit, semanticLabel = "Edit profile", color = colors.foreground) }
-                IconButton(onClick = { onNavigate(SettingsDestination.SearchSettings) }) { ChatyIcon(ChatyIconId.search, semanticLabel = "Search settings", color = colors.foreground) }
-                IconButton(onClick = { onNavigate(SettingsDestination.QrCode) }) { ChatyIcon(ChatyIconId.qrCode, semanticLabel = "QR code", color = colors.foreground) }
+                    Modifier.fillMaxWidth().then(if (suppressDuplicateTitle) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))).height(64.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canGoBack) Box(Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) { ChatyBackButton(onPressed = onBack) } else Spacer(Modifier.width(20.dp))
+                    if (suppressDuplicateTitle) Spacer(Modifier.weight(1f))
+                    else Text(stringResource(R.string.settings_root_settings), Modifier.weight(1f).semantics { heading() }, color = colors.foreground, fontWeight = FontWeight.W800, fontSize = 26.sp, letterSpacing = (-0.5).sp)
+                    // Same joined cells as Home's header (owner, 2026-12-25).
+                    Row(Modifier.padding(end = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                        .background(com.example.chat.ui.kit.chatyTileColor()).padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onNavigate(SettingsDestination.SearchSettings) }) { ChatyIcon(ChatyIconId.search, semanticLabel = "Search settings", color = colors.foreground) }
+                        IconButton(onClick = { onNavigate(SettingsDestination.EditProfile) }) { ChatyIcon(ChatyIconId.edit, semanticLabel = "Edit profile", color = colors.foreground) }
+                        IconButton(onClick = { onNavigate(SettingsDestination.QrCode) }) { ChatyIcon(ChatyIconId.qrCode, semanticLabel = "QR code", color = colors.foreground) }
+                    }
+                }
+            } else {
+                com.example.chat.ui.kit.LiquidSearchHeader(
+                    open = rootSearchOpen,
+                    onToggle = { if (rootSearchOpen) { rootSearchOpen = false; rootSearchQuery = "" } else rootSearchOpen = true },
+                    query = rootSearchQuery, onQueryChange = { rootSearchQuery = it }, hint = "Search settings",
+                    focusRequester = rootSearchFocus, cellCount = 2, height = 64.dp,
+                    modifier = Modifier.then(if (suppressDuplicateTitle) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))).height(64.dp),
+                    cells = {
+                        IconButton(onClick = { onNavigate(SettingsDestination.EditProfile) }) { ChatyIcon(ChatyIconId.edit, semanticLabel = "Edit profile", color = colors.foreground) }
+                        IconButton(onClick = { onNavigate(SettingsDestination.QrCode) }) { ChatyIcon(ChatyIconId.qrCode, semanticLabel = "QR code", color = colors.foreground) }
+                    },
+                    title = {
+                        Text(stringResource(R.string.settings_root_settings), Modifier.padding(start = 8.dp).semantics { heading() }, color = colors.foreground,
+                            fontWeight = FontWeight.W800, fontSize = 26.sp, letterSpacing = (-0.5).sp)
+                    },
+                )
+            }
+            if (rootSearchOpen && rootSearchQuery.isNotBlank()) {
+                val q = rootSearchQuery.trim()
+                val hits = remember(q, DeveloperMode.enabled) {
+                    com.example.chat.ui.settings.registry.SettingsRegistry.searchable(DeveloperMode.enabled).filter { def ->
+                        def.title.contains(q, true) || def.description.contains(q, true) || def.category.title.contains(q, true) ||
+                            def.searchKeywords.any { it.contains(q, true) }
+                    }.take(40)
+                }
+                LazyColumn(Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = com.example.chat.ui.theme.LocalDockClearance.current + 16.dp)) {
+                    if (hits.isEmpty()) item {
+                        Text("No settings match \"$q\"", color = colors.foregroundSecondary, modifier = Modifier.padding(20.dp))
+                    }
+                    items(hits.size) { i ->
+                        val def = hits[i]
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                                .background(com.example.chat.ui.kit.chatyTileColor())
+                                .clickable {
+                                    rootSearchOpen = false; rootSearchQuery = ""
+                                    val dest = com.example.chat.ui.settings.registry.settingsDestinationForRoute(def.canonicalRoute)
+                                    onNavigate(dest ?: SettingsDestination.SearchSettings)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(def.title, color = colors.foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(def.category.title + (if (def.description.isNotBlank()) " · " + def.description else ""),
+                                    color = colors.foregroundSecondary, fontSize = 12.5.sp, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                            ChatyIcon(ChatyIconId.chevronRight, semanticLabel = null, color = colors.foregroundSecondary)
+                        }
+                    }
+                }
+                return@Column
             }
             val groups = if (DeveloperMode.enabled) rootGroups + developerGroup else rootGroups
             LazyColumn(
@@ -333,10 +401,20 @@ fun SettingsRootScreen(
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
 
     if (pickTarget != RootPick.None) {
+        val avatar = pickTarget == RootPick.Avatar
+        // See the photo or cover first, then change it from there (owner, 2026-12-25).
+        com.example.chat.ui.profile.ProfileImageViewer(
+            url = if (avatar) user.avatarUrl else user.bannerUrl, cover = !avatar,
+            onTakePhoto = { runPick(avatar, ProfileMediaSource.camera) },
+            onGallery = { runPick(avatar, ProfileMediaSource.gallery) },
+            onDismiss = { pickTarget = RootPick.None },
+        )
+    }
+    if (false && pickTarget != RootPick.None) {
         val avatar = pickTarget == RootPick.Avatar
         ModalBottomSheet(dragHandle = { com.example.chat.ui.kit.ChatySheetGrabber() }, tonalElevation = 0.dp, containerColor = colors.surfaceElevated, shape = com.example.chat.ui.kit.ChatyModalShape, onDismissRequest = { pickTarget = RootPick.None }) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
@@ -437,8 +515,9 @@ private fun SettingsProfileHeader(
                     }
                 }
                 Box(
-                    Modifier.align(Alignment.BottomCenter).size(outer).background(pageColor, form.avatarShape(outer)).padding(ring)
-                        .clip(form.avatarShape(portrait))
+                    // The owner's portrait on the banner is always round, whatever the theme's form.
+                    Modifier.align(Alignment.BottomCenter).size(outer).background(pageColor, androidx.compose.foundation.shape.CircleShape).padding(ring)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
                         .semantics { contentDescription = "Change profile photo" }
                         .clickable(role = Role.Button) { onPickTarget(RootPick.Avatar) },
                     contentAlignment = Alignment.Center,

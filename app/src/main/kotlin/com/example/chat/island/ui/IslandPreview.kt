@@ -60,7 +60,7 @@ private class PreviewIsland(private val messageText: String, private val callNam
         val (list, arrived) = when (sample) {
             Sample.Message -> listOf(
                 IslandActivity("older$now", IslandMode.Notification("Chaty", "Ravi", messageText), 1),
-                IslandActivity("newer$now", IslandMode.Notification("Chaty", "Maya", messageText, canReply = true, canMarkRead = true), 2),
+                IslandActivity("newer$now", IslandMode.Notification("Chaty", com.example.chat.ui.kit.chatyPreviewName(), messageText, canReply = true, canMarkRead = true), 2),
             ) to "newer$now"
             Sample.Music -> listOf(song) to null
             Sample.Call -> listOf(IslandActivity("call$now", IslandMode.Call(callName, true, 0L, canAnswer = true, canDecline = true), 1)) to "call$now"
