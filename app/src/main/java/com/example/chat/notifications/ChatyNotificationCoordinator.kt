@@ -132,11 +132,20 @@ class ChatyNotificationCoordinator(
         if (!tag.startsWith(prefix)) return
         val conversationId = tag.removePrefix(prefix)
         val unread = api.conversations.firstOrNull { it.id == conversationId }?.unreadCount ?: 1
+        val openChat = account.userId?.takeIf { it.isNotBlank() && conversationId.isNotBlank() }?.let {
+            runCatching { com.example.chat.notifications.ChatyNotifications.openChatIntent(context, conversationId, it) }.getOrNull()
+        }
+        // Chaty's own line replaces the plain "New message" the phone may have shown for this chat's push.
+        if (conversationId.isNotBlank()) com.example.chat.notifications.ChatyNotifications.cancelTrayLine(context, conversationId)
         ChatyNotificationPoster.postMessage(context, style, tag, title, body, whenEpochMs, replyNonce, dismissNonce,
-            messageCount = unread.coerceAtLeast(1))
+            messageCount = unread.coerceAtLeast(1), openChat = openChat)
     }
 
-    override fun cancelMessage(tag: String) = ChatyNotificationPoster.cancelMessage(context, tag)
+    override fun cancelMessage(tag: String) {
+        ChatyNotificationPoster.cancelMessage(context, tag)
+        val prefix = "m:${api.authSnapshot().generation}:"
+        if (tag.startsWith(prefix)) com.example.chat.notifications.ChatyNotifications.cancelTrayLine(context, tag.removePrefix(prefix))
+    }
 
     override fun postIncomingCall(tag: String, callerName: String, isVideo: Boolean, declineNonce: String?) {
         val admission = alertAdmission

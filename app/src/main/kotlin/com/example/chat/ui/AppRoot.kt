@@ -418,15 +418,21 @@ fun AppRoot() {
             val roomId = request.roomId
             val api = ServiceLocator.apiBackend
             val owner = request.owner
-            if (api.authSnapshot() !== owner) {
+            // Owner, 2026-12-28: the account is matched by who is signed in, not by the in-memory session object,
+            // which a sign-in refresh replaces; and a tap opens the chat from any screen of the signed-in app.
+            // Previous: api.authSnapshot() !== owner, and only from Home or a chat.
+            if (api.authSnapshot().userId != owner.userId) {
                 com.example.chat.notifications.ChatyNotifications.consumeOpenRoom(request)
                 return@LaunchedEffect
             }
             val routeAtStart = route
-            fun mayOpen() = api.authSnapshot() === owner && api.isAuthenticated &&
+            val signedInRoutes = setOf(AuthRoute.Home, AuthRoute.ChatDetail, AuthRoute.Security, AuthRoute.LockedChats,
+                AuthRoute.MessageManagement, AuthRoute.LinkedDevices, AuthRoute.Starred, AuthRoute.NewChat,
+                AuthRoute.GlobalSearch, AuthRoute.Notifications)
+            fun mayOpen() = api.authSnapshot().userId == owner.userId && api.isAuthenticated &&
                 !initialAccessPending && ServiceLocator.preferencesController.preferencesReady &&
                 !ServiceLocator.appLock.lockRequired.value && route == routeAtStart &&
-                route in listOf(AuthRoute.Home, AuthRoute.ChatDetail) &&
+                route in signedInRoutes &&
                 com.example.chat.notifications.ChatyNotifications.pendingRoomOpen.value === request
             if (!mayOpen()) return@LaunchedEffect
             var conversation = api.conversations.firstOrNull { it.id == roomId }

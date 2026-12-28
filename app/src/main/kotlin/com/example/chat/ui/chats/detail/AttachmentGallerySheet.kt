@@ -132,6 +132,7 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
                 Triple("Voice note", Icons.Rounded.Mic, null)).filter { it.first != "Voice note" || onVoiceNote != null }
                 // Polls need the server's poll support, which is not ready; the entry stays hidden until it is (ReleaseFeatures.POLLS).
                 .filter { it.third != AttachmentAction.poll || com.example.chat.ReleaseFeatures.POLLS }
+                .filter { remoteAttachmentAllowed(it.third) }
             // Wrap at large fonts rather than forcing four clipped labels into a narrow viewport.
             androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(8.dp),
                 maxItemsInEachRow = 4, horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -263,6 +264,7 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
                 Triple("Audio", Icons.Rounded.GraphicEq, AttachmentAction.audio), Triple("Video", Icons.Rounded.Videocam, AttachmentAction.video),
                 Triple("Task", Icons.Rounded.TaskAlt, AttachmentAction.task))
                 .filter { it.third != AttachmentAction.poll || com.example.chat.ReleaseFeatures.POLLS }
+                .filter { remoteAttachmentAllowed(it.third) }
             // Keep original dock styling/spacing. Direct gets enough width for its
             // longer label at large fonts; the existing horizontal scroll reveals it.
             val directWidth = (104f * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -305,3 +307,16 @@ internal fun AttachmentGallerySheet(theme: ThemeConfig, onAction: (AttachmentAct
 // Previous click-state source retained for review:
 //                     selected = if (index >= 0) selected - item.uri else if (selected.size < maxSelection.coerceIn(1, 100)) selected + item.uri else selected
 //                     .clickable(onClick = choose).semantics {
+
+
+/** Server switches (owner, 2026-12-25): a paused feature drops its attachment entry. */
+internal fun remoteAttachmentAllowed(action: AttachmentAction?): Boolean {
+    val rf = com.example.chat.data.api.RemoteFeatures
+    return when (action) {
+        AttachmentAction.poll -> rf.polls
+        AttachmentAction.location -> rf.locationSharing
+        AttachmentAction.chatyDirect -> rf.chatyDirect
+        AttachmentAction.document, AttachmentAction.audio, AttachmentAction.video -> rf.fileSharing
+        else -> true
+    }
+}

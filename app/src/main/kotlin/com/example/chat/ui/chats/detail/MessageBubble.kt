@@ -628,23 +628,30 @@ fun ChatMessageBubble(
                                 fontSize = (11.5 * theme.fontScale).sp,
                                 fontWeight = FontWeight.W700,
                             )
-                            // Dart message_bubble.dart:443: admin badge next to the sender name.
+                            // Dart message_bubble.dart:443: admin badge next to the sender name. Redesign (owner, 2026-12-25): the icon
+                            // now sits in a small tinted "admin" pill, as Telegram and WhatsApp label group admins, so it reads at a glance.
                             if (isSenderAdmin && !hideAdminNameIcon) {
-                                Box(Modifier.width(4.dp))
-                                Icon(
-                                    when (groupAdminIcon) {
-                                        "Star" -> Icons.Rounded.Star
-                                        "Shield" -> Icons.Rounded.Shield
-                                        "Crown" -> Icons.Rounded.MilitaryTech
-                                        "Badge" -> Icons.Rounded.WorkspacePremium
-                                        else -> Icons.Rounded.VerifiedUser
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(13.dp),
-                                    tint = Color(
-                                        participantNameColor,
-                                    ),
-                                )
+                                Box(Modifier.width(5.dp))
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(6.dp)).background(Color(participantNameColor).copy(alpha = 0.14f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        when (groupAdminIcon) {
+                                            "Star" -> Icons.Rounded.Star
+                                            "Shield" -> Icons.Rounded.Shield
+                                            "Crown" -> Icons.Rounded.MilitaryTech
+                                            "Badge" -> Icons.Rounded.WorkspacePremium
+                                            else -> Icons.Rounded.VerifiedUser
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp),
+                                        tint = Color(participantNameColor),
+                                    )
+                                    Box(Modifier.width(3.dp))
+                                    Text("admin", color = Color(participantNameColor), fontSize = (10 * theme.fontScale).sp, fontWeight = FontWeight.W600)
+                                }
                             }
                         }
                         Box(Modifier.height(3.dp))

@@ -27,6 +27,7 @@ import com.example.chat.ui.effects.listEntrance
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -115,6 +116,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.chat.ui.chats.detail.messageArrival
@@ -1419,7 +1421,9 @@ fun ChatDetailScreen(
         }
         Box(Modifier.weight(1f)) {
     Scaffold(
-        modifier = Modifier.testTag("chat-screen-root"),
+        // Owner, 2026-12-28: the whole chat behind the gathered reply conversation is blurred, on every phone.
+        modifier = Modifier.testTag("chat-screen-root")
+            .then(if (replyThreadRoot != null) Modifier.blur(18.dp) else Modifier),
         containerColor = Color(theme.backgroundColor),
         snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState) },
     ) { padding ->
@@ -1605,20 +1609,27 @@ fun ChatDetailScreen(
                             .then(if (row.messages.any { it.id == focusedReplyId }) Modifier else Modifier.replyFocusDim { replyFocus.value })
                             .then(if (viewerAnchor != null && row.messages.any { it.id == viewerAnchor }) Modifier.focusRequester(viewerAnchorFocusRequesters.getOrPut(viewerAnchor) { FocusRequester() }).focusable() else Modifier)) {
                         if (rowIndex == firstUnreadRowIndex && firstUnreadRowIndex >= 0) {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            // Chat screen redesign (owner, 2026-12-25): a full-width soft band marks where unread
+                            // messages start, as in Telegram, instead of a small chip that read like a date.
+                            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                                .background(Color(theme.accentColor).copy(alpha = if (theme.isDark) 0.14f else 0.09f))
+                                .padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                                 Text("Unread messages",
-                                    color = Color(theme.accentColor), fontSize = 11.sp,
-                                    modifier = Modifier.background(Color(theme.cardColor), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp))
+                                    color = Color(theme.accentColor), fontSize = 12.5.sp, fontWeight = FontWeight.W600)
                             }
                         }
                         if (com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.startsDay(timelineRows, rowIndex, timelineZone)) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                 Text(chatDayLabel(com.example.chat.ui.chats.detail.ChatTimelinePositionPolicy.dayAt(timelineRows, rowIndex, timelineZone), timelineZone),
-                                    color = Color(theme.secondaryTextColor), fontSize = 11.sp,
+                                    // Chat screen redesign (owner, 2026-12-25): a floating frosted pill with medium-weight text
+                                    // over the wallpaper. Previous: 11sp secondary text on a flat card colour.
+                                    color = Color(theme.primaryTextColor).copy(alpha = 0.82f), fontSize = 12.sp, fontWeight = FontWeight.W600,
                                     // Previous/default date shape12dp,padding10x4dp; no timeline key/order changes.
-                                    modifier = Modifier.background(Color(theme.cardColor), RoundedCornerShape(dateChip.radius.dp))
-                                        .padding(horizontal = dateChip.horizontal.dp, vertical = dateChip.vertical.dp))
+                                    modifier = Modifier
+                                        .shadow(2.dp, RoundedCornerShape(dateChip.radius.dp), ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.08f))
+                                        .background(Color(theme.cardColor).copy(alpha = 0.92f), RoundedCornerShape(dateChip.radius.dp))
+                                        .border(0.5.dp, Color(theme.primaryTextColor).copy(alpha = 0.06f), RoundedCornerShape(dateChip.radius.dp))
+                                        .padding(horizontal = (dateChip.horizontal + 2).dp, vertical = (dateChip.vertical + 1).dp))
                             }
                         }
                         val message = row.anchor
@@ -1881,8 +1892,11 @@ fun ChatDetailScreen(
                             scaleY = scaleX
                             alpha = p.coerceIn(0f, 1f)
                         }
+                        // Chat screen redesign (owner, 2026-12-25): a raised round button with a soft shadow, as in
+                        // Telegram, so it reads above the wallpaper. Previous: flat card colour with a surface ring.
+                        .shadow(6.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.18f))
                         .background(Color(theme.cardColor), CircleShape)
-                        .border(1.dp, Color(theme.surfaceColor), CircleShape)
+                        .border(0.5.dp, Color(theme.primaryTextColor).copy(alpha = 0.06f), CircleShape)
                         .clickable(
                             enabled = fabVisible,
                             role = androidx.compose.ui.semantics.Role.Button,
@@ -2066,7 +2080,13 @@ fun ChatDetailScreen(
                 theme = theme,
                 resolveSenderName = resolveSenderName,
                 expanded = replyContextExpanded,
-                onExpandedChange = { replyContextExpanded = it },
+                // Owner, 2026-12-28: "View related" now opens the same gathered conversation that a tap on "1 reply"
+                // or on a quote opens, so every way in shows one view. Previous: { replyContextExpanded = it }.
+                onExpandedChange = { open ->
+                    val anchor = contextId
+                    if (open && anchor != null && messages.any { it.id == anchor }) { replyThreadFocus = anchor; replyThreadRoot = anchor }
+                    else replyContextExpanded = open
+                },
                 onOpenMessage = { id ->
                     if (replyContextReturn == null) replyContextReturn =
                         timelineRows.getOrNull(listState.firstVisibleItemIndex)?.anchor?.id?.let { it to listState.firstVisibleItemScrollOffset }
@@ -2166,11 +2186,12 @@ fun ChatDetailScreen(
                     emojiPickerOpen = emojiComposerOpen,
                     onEmoji = {
                         if (emojiComposerOpen) {
-                            emojiComposerOpen = false
+                            // Keyboard first, then the picker gives way, so the composer does not drop and jump back.
                             scope.launch {
-                                kotlinx.coroutines.yield()
                                 runCatching { composerFocusRequester.requestFocus() }
                                 composerKeyboard?.show()
+                                kotlinx.coroutines.delay(140)
+                                emojiComposerOpen = false
                             }
                         } else {
                             composerFocusManager.clearFocus()
@@ -2271,7 +2292,27 @@ fun ChatDetailScreen(
                     onEmojiPicked = { emoji ->
                         if (emoji.isNotEmpty()) handleComposerChanged(composerText + emoji)
                     },
-                    onComposerDone = { emojiComposerOpen = false },
+                    // Removes the last character, keeping whole emoji (and joined emoji) together.
+                    onBackspace = {
+                        if (composerText.isNotEmpty()) {
+                            val it = java.text.BreakIterator.getCharacterInstance()
+                            it.setText(composerText)
+                            val end = it.last(); val start = it.previous().coerceAtLeast(0)
+                            handleComposerChanged(composerText.removeRange(start, end))
+                        }
+                    },
+                    // Owner, 2026-12-25: the picker's keyboard button only closed the picker. It now opens the keyboard
+                    // straight away, as WhatsApp and Telegram do, and the picker gives way once the keyboard rises.
+                    onComposerDone = { result ->
+                        if (result.action == com.example.chat.ui.chats.detail.ChatyEmojiComposerAction.keyboard) {
+                            scope.launch {
+                                runCatching { composerFocusRequester.requestFocus() }
+                                composerKeyboard?.show()
+                                kotlinx.coroutines.delay(140)
+                                emojiComposerOpen = false
+                            }
+                        } else emojiComposerOpen = false
+                    },
                 )
                             } // Emoji-panel presentation only.
             }
@@ -2297,7 +2338,7 @@ fun ChatDetailScreen(
                     currentPermittedMessage(tapped.id, com.example.chat.ui.chats.detail.SelectionAction.copy)?.let { copySelectionMessage = it }
                 },
                 com.example.chat.ui.chats.detail.MessageMoreOption("Translate", textAllowed && com.example.chat.data.api.RemoteFeatures.translation) { runAction(tapped, MessageActionType.translate) },
-                com.example.chat.ui.chats.detail.MessageMoreOption("interaction", ReleaseFeatures.MESSAGE_REACTIONS && standard) { emojiReactionTarget = tapped },
+                com.example.chat.ui.chats.detail.MessageMoreOption("interaction", ReleaseFeatures.MESSAGE_REACTIONS && standard && com.example.chat.data.api.RemoteFeatures.reactions) { emojiReactionTarget = tapped },
                 // Moved into Settings > Chat screen > Double tap to react, one place for on/off and the emoji (owner, 2026-12-25).
                 com.example.chat.ui.chats.detail.MessageMoreOption("Double Tap Reaction", false) { choosingDoubleTapEmoji = true },
                 com.example.chat.ui.chats.detail.MessageMoreOption("Image quote", textAllowed) {
@@ -2591,8 +2632,12 @@ fun ChatDetailScreen(
         // Default model: the attachment gallery sheet (opens half height; pulling up
         // grows it toward full height). The tile picker stays available behind the
         // Settings "New Attachment Picker UI" option (conversation.newAttachmentPickerUi).
+        // Owner, 2026-12-25 (build 31): the paperclip always opens the gallery sheet again. The "Large attachment
+        // menu" setting had switched it to the tile grid; that grid is no longer used (its saved value is kept).
+        // Previous: skipPartiallyExpanded = convPrefs.newAttachmentPickerUi, and if (convPrefs.newAttachmentPickerUi) below.
+        val useTileGrid = false
         val attachmentSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = convPrefs.newAttachmentPickerUi,
+            skipPartiallyExpanded = useTileGrid,
         )
         ModalBottomSheet(
             sheetState = attachmentSheetState,
@@ -2600,7 +2645,7 @@ fun ChatDetailScreen(
             onDismissRequest = { attachmentSheetOpen = false },
             containerColor = Color.Transparent,
         ) {
-            if (convPrefs.newAttachmentPickerUi) {
+            if (useTileGrid) {
                 AttachmentSheetContent(
                     theme = theme,
                     onAction = { action ->
@@ -3047,7 +3092,16 @@ internal fun ConversationHeader(
             }
             // Server switches (owner, 2026-12-25): a paused call type hides its button.
             val remoteRev = com.example.chat.data.api.RemoteFeatures.revision.collectAsState().value
-            if (appearance.audioCallVisible && remoteRev >= 0 && com.example.chat.data.api.RemoteFeatures.voiceCalls) IconButton(onClick = { onStartCall(false) }, modifier = Modifier.testTag("conversation-header-audio")) {
+            // Chat top bar redesign (owner, 2026-12-25): voice and video sit together in one soft capsule, as in
+            // current Telegram and iOS designs, instead of two loose icons. Hidden capsule when no call button shows.
+            val showAudio = appearance.audioCallVisible && remoteRev >= 0 && com.example.chat.data.api.RemoteFeatures.voiceCalls
+            val showVideo = appearance.videoCallVisible && com.example.chat.data.api.RemoteFeatures.videoCalls
+            if (showAudio || showVideo) Row(
+                Modifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Color(headerIconColor).copy(alpha = if (theme.isDark) 0.10f else 0.06f)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+            if (showAudio) IconButton(onClick = { onStartCall(false) }, modifier = Modifier.testTag("conversation-header-audio")) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callAudio,
                     semanticLabel = if (callsAllowed) {
                         "Voice call"
@@ -3057,7 +3111,7 @@ internal fun ConversationHeader(
                     color = callTint,
                 )
             }
-            if (appearance.videoCallVisible && com.example.chat.data.api.RemoteFeatures.videoCalls) IconButton(onClick = { onStartCall(true) }, modifier = Modifier.testTag("conversation-header-video")) {
+            if (showVideo) IconButton(onClick = { onStartCall(true) }, modifier = Modifier.testTag("conversation-header-video")) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callVideo,
                     semanticLabel = if (callsAllowed) {
                         "Video call"
@@ -3066,6 +3120,7 @@ internal fun ConversationHeader(
                     },
                     color = callTint,
                 )
+            }
             }
         }
         Box {
@@ -3254,7 +3309,14 @@ private fun AnchoredMessageContextMenu(
             MessageActionType.info, MessageActionType.task, MessageActionType.deleteForMe, MessageActionType.deleteForEveryone,
             MessageActionType.report, MessageActionType.blockUser,
         )
+        // Server switches (owner, 2026-12-25): a paused feature drops its action from the menu.
+        val remoteSwitches = com.example.chat.data.api.RemoteFeatures
         val ranked = available.filter { it.type != MessageActionType.more && it.type != MessageActionType.react }
+            .filter { when (it.type) {
+                MessageActionType.edit -> remoteSwitches.messageEdit
+                MessageActionType.deleteForEveryone -> remoteSwitches.deleteForEveryone
+                MessageActionType.translate -> remoteSwitches.translation
+                else -> true } }
             .sortedBy { priority.indexOf(it.type).let { i -> if (i < 0) priority.size else i } }
         val firstPage = (ranked.size + 1) / 2
         val primary = ranked.take(firstPage)

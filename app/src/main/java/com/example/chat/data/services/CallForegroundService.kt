@@ -75,6 +75,9 @@ class CallForegroundService : Service() {
 
     override fun onCreate() { super.onCreate(); running = this }
 
+    /** True while a call's media still holds this service. */
+    internal fun holdsCallMedia(): Boolean = synchronized(liveMediaLeases) { liveMediaLeases.isNotEmpty() }
+
     /** Redraws the call notification in place (Mute/Speaker labels, timer) without starting the service again. */
     internal fun refreshNotification(title: String, text: String, callId: String): Boolean {
         if (!foregroundStarted) return false
@@ -405,6 +408,14 @@ class CallForegroundService : Service() {
         fun sync(context: Context, session: ChatyCallSession?) {
             if (!CallForegroundPolicy.shouldRunFor(session)) {
                 if (session?.state == CallSessionState.initiating || mediaReadyRequests.isNotEmpty()) {
+                    return
+                }
+                // Owner, 2026-12-28: answered calls failed with "The call could not keep running". Root cause: while an
+                // incoming call is being answered, its state stays "incoming" until the media is ready, and any state
+                // update in that window (camera side, headset route) reached here and stopped this service, which
+                // the call's media reads as Android taking the call away. A service that still holds the call's media
+                // is now left running until the call itself ends.
+                if (session != null && !session.state.isTerminal && running?.holdsCallMedia() == true) {
                     return
                 }
                 stop(context)

@@ -882,10 +882,11 @@ class ApiBackendService(
     private val typingUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Online per the backend (respects the other user's "who can see me online" setting). */
-    fun isUserOnline(userId: String): Boolean = userId in onlineIds
+    // Server switch (owner, 2026-12-25): a paused online status hides online and last seen everywhere.
+    fun isUserOnline(userId: String): Boolean = RemoteFeatures.onlineStatus && userId in onlineIds
 
     /** Last-seen time the backend published, or null when unknown/hidden. */
-    fun lastSeenOf(userId: String): Instant? = lastSeenById[userId]
+    fun lastSeenOf(userId: String): Instant? = if (RemoteFeatures.onlineStatus) lastSeenById[userId] else null
 
     /** Telegram-style approximation bucket when the server hides exact
      *  presence (recently | within_week | within_month | long_ago). */
@@ -972,6 +973,9 @@ class ApiBackendService(
     }
 
     /** Exact public profile lookup, bound to the account that opened contact info. */
+    /** Photos of other people by user id, from their public profiles (owner, 2026-12-25). */
+    @Volatile private var peerPhotos: Map<String, String> = emptyMap()
+
     suspend fun peerProfile(username: String, userId: String, expected: ApiAccountScope): UserProfile {
         val reader = ApiAuthClient(
             baseUrl = { expected.baseUrl }, tenantId = { expected.tenantId }, token = { expected.token },
@@ -990,6 +994,7 @@ class ApiBackendService(
                 _conversations.replaceAll { room ->
                     if (room.isDirect && userId in room.participantIds) room.copy(avatarUrl = profile.avatarUrl) else room
                 }
+                profile.avatarUrl?.takeIf { it.isNotBlank() }?.let { peerPhotos = peerPhotos + (userId to it) }
             }
         }) throw ApiScopeChangedException()
         notifyChatListeners()
@@ -1006,6 +1011,7 @@ class ApiBackendService(
 
     /** True while [userId] is typing in [roomId] (expires after a few seconds without updates). */
     fun isTyping(roomId: String, userId: String): Boolean {
+        if (!RemoteFeatures.typingIndicator) return false // server switch (owner, 2026-12-25)
         val until = typingUntil["$roomId|$userId"] ?: return false
         if (until >= System.currentTimeMillis()) return true
         typingUntil.remove("$roomId|$userId")
@@ -1246,6 +1252,12 @@ class ApiBackendService(
                     if (incomingIds.isNotEmpty()) withContext(Dispatchers.IO) {
                         incoming.markFetchedMessagesDelivered(conv.id, incomingIds)
                     }
+                } else if (fetched.any { it.senderId != myUserId && !it.isDeletedForEveryone }) {
+                    // Owner, 2026-12-28: messages that arrived by push stayed on one tick for the sender until this phone
+                    // opened the chat. The push sync fetched them and showed the notification but told the server
+                    // nothing: the only receipt here was the per-message one, which is switched off and which the
+                    // server does not offer. The room receipt the live socket already uses is sent instead.
+                    withContext(Dispatchers.IO) { runCatching { incoming.markRoomDelivered(conv.id) } }
                 }
                 if (authSnapshot() !== owner) return@withLock
                 val msgsAfter = synchronized(chatLock) { _messages[conv.id]?.toList().orEmpty() }
@@ -1596,7 +1608,17 @@ class ApiBackendService(
         // Previous (build 24/25): every read filled missing one-to-one photos by searching the user directory. That
         // read runs many times per frame in a chat and the directory can be large, a likely cause of the chat screen
         // hanging (owner, 2026-12-25). refreshProfilePhotos now writes the photos into the chat list once instead.
-        val list = synchronized(chatLock) { _conversations.toList() }
+        // Owner, 2026-12-25 (build 30): photos found for one-to-one chats are kept by person, so the next chat-list
+        // sync from the server (which may carry no photo) no longer wipes them until the next app start.
+        val photos = peerPhotos
+        val list = synchronized(chatLock) { _conversations.toList() }.let { rooms ->
+            if (photos.isEmpty()) rooms else rooms.map { c ->
+                if (!c.isDirect || !c.avatarUrl.isNullOrBlank()) c else {
+                    val me = session.currentUser?.id
+                    c.participantIds.firstOrNull { it != me }?.let { photos[it] }?.let { c.copy(avatarUrl = it) } ?: c
+                }
+            }
+        }
         val state = localState("conv")
         val drafts = currentAccountKey()?.let { multiAccount.allDraftsFor(it) }.orEmpty()
         if (state.length() == 0 && drafts.isEmpty()) return list
@@ -3542,6 +3564,50 @@ class ApiBackendService(
     suspend fun registerDeviceToken(fcmToken: String, deviceType: String = "android") =
         withContext(Dispatchers.IO) { deviceTokens.registerDeviceToken(fcmToken, deviceType) }
 
+    /** What the delivery check in Notifications settings shows (owner, 2026-12-28). */
+    data class DeliveryCheck(val connected: Boolean, val pushReady: Boolean, val registeredHere: Boolean?, val serverDevices: Int?)
+
+    /**
+     * Checks, for the account signed in now, the two ways a message reaches this phone: the live connection, and
+     * push. For push it compares this phone's push address with the ones the server holds for the account. Only the
+     * first characters of the address are compared, which is all the server shows. Nothing is changed.
+     */
+    suspend fun deliveryCheck(): DeliveryCheck = withContext(Dispatchers.IO) {
+        val scope = authSnapshot()
+        val token = runCatching {
+            com.google.android.gms.tasks.Tasks.await(com.google.firebase.messaging.FirebaseMessaging.getInstance().token, 15, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        var devices: Int? = null
+        var registered: Boolean? = null
+        val bearer = scope.token?.takeIf { it.isNotBlank() }
+        if (bearer != null) runCatching {
+            val client = okhttp3.OkHttpClient.Builder().callTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build()
+            fun get(path: String) = client.newCall(okhttp3.Request.Builder().url(scope.baseUrl.trimEnd('/') + path)
+                .header("Authorization", "Bearer $bearer").header("x-tenant-id", scope.tenantId).get().build()).execute()
+            var response = get("/me/devices")
+            if (response.code == 404) { response.close(); response = get("/app-users/me/devices") }
+            response.use { r ->
+                if (r.isSuccessful) {
+                    val list = org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("data") ?: org.json.JSONArray()
+                    devices = list.length()
+                    if (token != null) registered = (0 until list.length()).any {
+                        list.optJSONObject(it)?.optString("tokenPrefix")?.removeSuffix("...") == token.take(25)
+                    }
+                }
+            }
+        }
+        if (authSnapshot() !== scope) throw ApiScopeChangedException()
+        DeliveryCheck(connected = realtime.isConnected, pushReady = token != null, registeredHere = registered, serverDevices = devices)
+    }
+
+    /** Registers this phone for push again for the account signed in now. */
+    suspend fun registerThisPhoneForPush(): Boolean = withContext(Dispatchers.IO) {
+        val token = runCatching {
+            com.google.android.gms.tasks.Tasks.await(com.google.firebase.messaging.FirebaseMessaging.getInstance().token, 15, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@withContext false
+        runCatching { deviceTokens.registerDeviceToken(token, "android") }.isSuccess
+    }
+
     /** Dart ApiBackendService.unregisterDeviceToken
      *  (api_backend_service.dart:2013). */
     suspend fun unregisterDeviceToken(fcmToken: String) =
@@ -4065,7 +4131,7 @@ class ApiBackendService(
         }
         saveRefreshToken(null)
         SessionRefreshWorker.cancel(appContext)
-        onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+        onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
         // Queued messages stay saved for this account and are sent after its next login.
         synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
         synchronized(localStateLock) { localStateCache.clear() }
@@ -4217,7 +4283,7 @@ class ApiBackendService(
                 suppressTransitionCallback = true,
             )
             lastAdoptEpochMs = System.currentTimeMillis()
-            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
             synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
             synchronized(localStateLock) { localStateCache.clear() }
             activeConversationId = null
@@ -4357,7 +4423,7 @@ class ApiBackendService(
             )
             session.adoptForSwitch(result, suppressTransitionCallback = true)
             lastAdoptEpochMs = System.currentTimeMillis()
-            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
             synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
             synchronized(localStateLock) { localStateCache.clear() }
             activeConversationId = null
@@ -4430,7 +4496,7 @@ class ApiBackendService(
                         suppressTransitionCallback = true,
                     )
                     lastAdoptEpochMs = System.currentTimeMillis()
-                    onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+                    onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
                     synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
                     synchronized(localStateLock) { localStateCache.clear() }
                     activeConversationId = null

@@ -145,7 +145,8 @@ fun ChatyEventToastOverlay(
             visible = null
         }
     }
-    val seconds = preferences.gbInt("event_toast_duration_seconds", 3).coerceIn(2, 8)
+    // Owner, 2026-12-28: pop-ups stay three seconds. Previous: the saved duration, 2 to 8 seconds.
+    val seconds = 3
     LaunchedEffect(visible?.id) {
         val id = visible?.id ?: return@LaunchedEffect
         delay(seconds * 1000L)
@@ -237,6 +238,20 @@ fun ChatyEventToastOverlay(
                             showPreview = preferences.notification.showMessagePreview && !concealProtected,
                         )
                     } else {
+                    // Owner, 2026-12-28: every other alert now matches the presence pill family and widens into
+                    // place, instead of the plain grey-bordered card kept below.
+                    val showTitle = preferences.notification.showSenderName
+                    MessageToastCard(
+                        event = shown,
+                        title = if (showTitle) shown.title else "Chaty",
+                        body = if (preferences.notification.showMessagePreview) body else null,
+                        background = bg, titleTint = titleTint, bodyTint = bodyTint,
+                        accent = messageToastAccent(shown, presetColor),
+                        avatarSize = avatarSize, elevation = elevation,
+                        showAvatar = preferences.notification.showSenderAvatar && typedStyle?.showAvatar != false,
+                        icon = toastIconFor(shown.icon),
+                    )
+                    if (false) {
                     // Original generic event card remains unchanged for non-presence notifications.
                     Surface(
                         shape = RoundedCornerShape(corner),
@@ -283,6 +298,7 @@ fun ChatyEventToastOverlay(
                                 }
                             }
                         }
+                    }
                     }
                     } // Generic event card; online/typing use compact pill above.
                 }

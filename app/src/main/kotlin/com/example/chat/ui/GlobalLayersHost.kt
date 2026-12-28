@@ -93,7 +93,8 @@ fun GlobalRouteLayers(content: @Composable () -> Unit) {
         CallSessionState.connected, CallSessionState.reconnecting -> true
         else -> false
     }
-    val islandEnabled = ServiceLocator.templateController.calls.enableFloatingIsland
+    // Server switch (owner, 2026-12-25): a paused island falls back to the call capsule.
+    val islandEnabled = ServiceLocator.templateController.calls.enableFloatingIsland && com.example.chat.data.api.RemoteFeatures.dynamicIsland
     val islandCalls = com.example.chat.ui.island.rememberIslandShowsCalls()
     val capsule = if (live && session != null && !presentation.isFullScreen &&
         !(presentation.isInAppVideoPip || (presentation.isInAppIsland && islandEnabled && islandCalls))

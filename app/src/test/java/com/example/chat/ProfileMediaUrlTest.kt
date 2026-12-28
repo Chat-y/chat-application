@@ -23,4 +23,13 @@ class ProfileMediaUrlTest {
         assertEquals("absolute-http", ProfileMediaUrl.form("https://cdn.invalid/private.jpg?token=secret"))
         assertEquals("missing", ProfileMediaUrl.form("null"))
     }
+    @Test fun sameSitePhotoAddressesLoadFromTheSignedInServer() {
+        val api = "https://api.chat.example.in"
+        assertEquals("https://api.chat.example.in/uploads/a.jpg", ProfileMediaUrl.resolve("http://api.chat.example.in/uploads/a.jpg", api))
+        assertEquals("https://api.chat.example.in/uploads/a.jpg", ProfileMediaUrl.resolve("https://chat.example.in/uploads/a.jpg", api))
+        assertEquals("https://api.chat.example.in/uploads/a.jpg", ProfileMediaUrl.resolve("https://api.chat.example.in/uploads/a.jpg", api))
+        // Another site keeps its own address, and paths outside uploads are left alone.
+        assertEquals("http://other.invalid/uploads/a.jpg", ProfileMediaUrl.resolve("http://other.invalid/uploads/a.jpg", api))
+        assertEquals("http://api.chat.example.in/media/a.jpg", ProfileMediaUrl.resolve("http://api.chat.example.in/media/a.jpg", api))
+    }
 }

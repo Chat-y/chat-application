@@ -169,7 +169,8 @@ class MainActivity : FragmentActivity() {
                     N.pendingAccountAlert.value = hash
                 }
             }
-            N.ACTION_OPEN_CHAT -> N.requestOpenRoom(intent.getStringExtra(N.EXTRA_ROOM_ID), intent.getStringExtra(N.EXTRA_ROOM_NONCE))
+            N.ACTION_OPEN_CHAT -> N.requestOpenRoom(intent.getStringExtra(N.EXTRA_ROOM_ID), intent.getStringExtra(N.EXTRA_ROOM_NONCE),
+                intent.getStringExtra(N.EXTRA_ROOM_USER), intent.getStringExtra(N.EXTRA_ROOM_SIG))
             N.ACTION_SHOW_CALL -> {
                 // Ongoing-call notification tap: return to the full call UI. Only for a
                 // live session, so an ended call is never resurrected on screen.
@@ -189,7 +190,15 @@ class MainActivity : FragmentActivity() {
                     N.requestCallAction(com.example.chat.notifications.ChatyNotifications.PendingCallAction(callId, answer = true, owner = owner))
                 }
             }
-            else -> intent?.getStringExtra(N.EXTRA_ROOM_ID)?.let { N.requestOpenRoom(it, intent.getStringExtra(N.EXTRA_ROOM_NONCE)) }
+            else -> intent?.getStringExtra(N.EXTRA_ROOM_ID)?.let { roomId ->
+                // Owner, 2026-12-28: when Chaty could not start for a push, the phone shows the push itself, and a
+                // tap opens Chaty with the push's own fields. That tap now opens the chat for the signed-in account
+                // (a chat the account does not have simply does not open) and fetches what arrived.
+                if (intent.getStringExtra("google.message_id") != null && intent.getStringExtra("type") == "sync") {
+                    N.requestOpenTrayRoom(roomId)
+                    runCatching { ServiceLocator.apiBackend.onPushMessage(null) }
+                } else N.requestOpenRoom(roomId, intent.getStringExtra(N.EXTRA_ROOM_NONCE))
+            }
         }
     }
 

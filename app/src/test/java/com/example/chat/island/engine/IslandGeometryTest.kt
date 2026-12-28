@@ -46,7 +46,7 @@ class IslandGeometryTest {
         assertEquals(IslandWindowMode.Stepped, islandWindowMode(accessibility = true, sdk = 32))
         assertEquals(IslandWindowMode.Stepped, islandWindowMode(accessibility = false, sdk = 36))
         val bounds = IslandBounds(60f, 100f, 36f)
-        assertEquals(IslandWindowSize(224, 48, true), islandWindowSize(IslandWindowMode.Stepped, bounds, 12f, 1080, 900))
+        assertEquals(IslandWindowSize(1080, 40, true), islandWindowSize(IslandWindowMode.Stepped, bounds, 12f, 1080, 900))
         assertEquals(IslandWindowSize(1080, 900, true), islandWindowSize(IslandWindowMode.TouchRegion, bounds, 12f, 1080, 900))
         assertFalse(islandWindowSize(IslandWindowMode.TouchRegion, null, 12f, 1080, 900).touchable)
     }

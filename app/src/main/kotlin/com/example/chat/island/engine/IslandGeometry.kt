@@ -107,9 +107,15 @@ internal fun islandWindowSize(
 ): IslandWindowSize = when {
     bounds == null -> IslandWindowSize(1, 1, false)
     mode == IslandWindowMode.TouchRegion -> IslandWindowSize(screenWidth, room, true)
+    // Owner, 2026-12-28 (screen recording): opening the island jumped right and slid back. When the window got
+    // wider, Android drew the new frame before moving the window's left edge, so the shape showed off centre for
+    // a moment. The window now always spans the screen width and only its height follows the shape, so the
+    // shape grows straight down from the camera and shrinks straight back up. Previous width:
+    // ceil((max(bounds.left, bounds.right) + margin) * 2f).toInt().coerceIn(1, max(1, screenWidth))
     else -> IslandWindowSize(
-        ceil((max(bounds.left, bounds.right) + margin) * 2f).toInt().coerceIn(1, max(1, screenWidth)),
-        ceil(bounds.height + margin).toInt().coerceIn(1, max(1, room)),
+        max(1, screenWidth),
+        // A shallow strip below the shape, so the full-width window takes as few taps meant for the app as it can.
+        ceil(bounds.height + margin / 3f).toInt().coerceIn(1, max(1, room)),
         true,
     )
 }

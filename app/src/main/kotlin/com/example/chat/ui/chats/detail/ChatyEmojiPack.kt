@@ -89,6 +89,29 @@ object ChatyEmojiPack {
         return "${pack.dir}/$hex.${pack.ext}"
     }
 
+    /** True when Chaty Animated has artwork for this emoji: a vector animation or the owner's Drive set. */
+    fun chatyAnimatedHas(unicode: String): Boolean {
+        val s = unicode.replace("\uFE0F", "")
+        if (s.isEmpty()) return false
+        val key = s.codePoints().toArray().joinToString("-") { Integer.toHexString(it) }
+        return key in NotoAnimatedKeys.keys || key in driveKeys
+    }
+
+    /**
+     * Vector (Lottie) animation for [unicode], or null (owner, 2026-12-25). These are the animated emoji the owner
+     * first used in Chaty: every one moves in its own way and stays sharp at any size, and all share one square
+     * canvas, so none come out shrunken or blank. Skin tones fall back to the plain emoji when not bundled.
+     */
+    fun notoAssetPath(unicode: String): String? {
+        val s = unicode.replace("\uFE0F", "")
+        if (s.isEmpty()) return null
+        val cps = s.codePoints().toArray()
+        val key = cps.joinToString("-") { Integer.toHexString(it) }
+        if (key in NotoAnimatedKeys.keys) return "emoji/noto_animated/$key.json"
+        val plain = cps.filter { it !in 0x1F3FB..0x1F3FF }.joinToString("-") { Integer.toHexString(it) }
+        return if (plain != key && plain in NotoAnimatedKeys.keys) "emoji/noto_animated/$plain.json" else null
+    }
+
     val driveKeys = setOf(
         "1f440",
         "1f449",

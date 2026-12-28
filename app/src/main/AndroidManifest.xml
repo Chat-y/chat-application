@@ -62,6 +62,10 @@
             android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" />
         <!-- Auth is analytics-free; messaging token registration is explicitly enabled after sign-in. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <!-- Owner, 2026-12-28: when Chaty cannot start for a push, the phone shows it itself; it uses Chaty's mark and
+             the Messages channel instead of the launcher picture and a "Miscellaneous" channel. -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notif_chat" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="chaty_messages_v1" />
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
 
 

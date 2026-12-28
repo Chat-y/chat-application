@@ -1,6 +1,9 @@
 package com.example.chat.ui.chats.detail
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,6 +106,8 @@ fun ChatyEmojiPickerSheet(
     /** G1: Own-server GIF setup draft. External requests and sends are disabled. */
     gifApiKey: String = "",
     onGifSend: ((com.example.chat.core.gif.GifResult) -> Unit)? = null,
+    /** Deletes one character from the message box, like the delete key on a keyboard's emoji panel. */
+    onBackspace: (() -> Unit)? = null,
 ) {
     // Dart ChatyEmojiPicker: backgroundColor ?? surface, headerColor as the header
     // container color (null = none), headerIconsColor ?? onSurface for the header
@@ -154,6 +159,12 @@ fun ChatyEmojiPickerSheet(
             recentItems.map { EmojiEntry(it.unicode, it.label) }
         } else {
             EmojiCatalog.categories[selectedCategory - 1].second
+        }.let { list ->
+            // Owner, 2026-12-25 (build 31): the picker showed blank boxes and a mix of styles. Emoji that the phone
+            // cannot draw and Chaty Animated does not have are left out, and Chaty Animated's own emoji come first.
+            val drawable = list.filter { ChatyEmojiPack.chatyAnimatedHas(it.emoji) || EmojiGlyphSupport.canDraw(it.emoji) }
+            if (searchQuery.isNotBlank() || selectedCategory == 0) drawable
+            else drawable.sortedByDescending { ChatyEmojiPack.chatyAnimatedHas(it.emoji) }
         }
     }
 
@@ -196,7 +207,20 @@ fun ChatyEmojiPickerSheet(
                 .padding(start = 18.dp, top = 2.dp, end = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            // Owner, 2026-12-28: like Gboard's emoji panel, the top row shows recent emoji to tap straight away and a
+            // delete key, instead of only a title. Previous: the title "Message with emoji" alone.
+            if (composerMode && !reactionMode && recentItems.isNotEmpty()) {
+                androidx.compose.foundation.lazy.LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    items(recentItems.take(16).size) { i ->
+                        val item = recentItems[i]
+                        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable(onClickLabel = item.label) { recordAndPick(EmojiEntry(item.unicode, item.label), item.unicode) },
+                            contentAlignment = Alignment.Center) {
+                            Text(item.unicode, fontSize = 24.sp)
+                        }
+                    }
+                }
+            } else Text(
                 when {
                     reactionMode -> "Choose reaction"
                     composerMode -> "Message with emoji"
@@ -207,6 +231,26 @@ fun ChatyEmojiPickerSheet(
                 fontSize = 20.sp,
                 modifier = Modifier.weight(1f),
             )
+            if (composerMode && onBackspace != null) {
+                // Tap deletes one character; holding keeps deleting, as a keyboard does.
+                var holding by remember { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(holding) {
+                    if (!holding) return@LaunchedEffect
+                    kotlinx.coroutines.delay(450)
+                    while (holding) { onBackspace(); kotlinx.coroutines.delay(70) }
+                }
+                Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onPress = {
+                            onBackspace(); holding = true
+                            tryAwaitRelease(); holding = false
+                        })
+                    }
+                    .semantics { contentDescription = "Delete" },
+                    contentAlignment = Alignment.Center) {
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.backspace, semanticLabel = null, color = headerForeground)
+                }
+            }
             if (composerMode) {
                 IconButton(onClick = {
                     onComposerDone(ChatyEmojiComposerResult("", ChatyEmojiComposerAction.keyboard))
@@ -239,13 +283,13 @@ fun ChatyEmojiPickerSheet(
                 )
                 // Previous stock text action:
                 // TextButton(onClick = { stickerTab = true; gifTab = false }) { Text(if (stickerTab && !gifTab) "STICKER •" else "STICKER") }
-                com.example.chat.ui.kit.ChatyTextButton(
+                if (com.example.chat.data.api.RemoteFeatures.stickers) com.example.chat.ui.kit.ChatyTextButton(
                     label = if (stickerTab && !gifTab) "STICKER •" else "STICKER",
                     onClick = { stickerTab = true; gifTab = false },
                 )
                 // Previous stock text action:
                 // TextButton(onClick = { stickerTab = false; gifTab = true }) { Text(if (gifTab) "GIF •" else "GIF") }
-                com.example.chat.ui.kit.ChatyTextButton(
+                if (com.example.chat.data.api.RemoteFeatures.gifs) com.example.chat.ui.kit.ChatyTextButton(
                     label = if (gifTab) "GIF •" else "GIF",
                     onClick = { stickerTab = false; gifTab = true },
                 )
@@ -467,5 +511,15 @@ private fun CategoryTab(
                 .height(2.dp)
                 .background(if (selected) accent else Color.Transparent),
         )
+    }
+}
+
+
+/** Whether the phone's emoji font can draw this emoji (no blank box). */
+internal object EmojiGlyphSupport {
+    private val paint = android.graphics.Paint()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    fun canDraw(emoji: String): Boolean = cache.getOrPut(emoji) {
+        runCatching { if (android.os.Build.VERSION.SDK_INT >= 23) paint.hasGlyph(emoji) else true }.getOrDefault(true)
     }
 }

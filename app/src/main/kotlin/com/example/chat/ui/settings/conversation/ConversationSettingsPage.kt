@@ -151,9 +151,10 @@ fun ConversationSettingsPage(
             ToggleRow(ChatyIconId.copy, "Copy messages without names", "Leaves out the date and name when you copy more than one", c.hideDateAndName) { on ->
                 edit("Hide date and name on copy") { it.copy(hideDateAndName = on) }
             }
-            ToggleRow(ChatyIconId.attachment, "Large attachment menu", "Opens the full menu at once", c.newAttachmentPickerUi) { on ->
-                edit("Attachment picker") { it.copy(newAttachmentPickerUi = on) }
-            }
+// Removed on the owner's ask (2026-12-25): the paperclip always opens the gallery sheet.
+            // ToggleRow(ChatyIconId.attachment, "Large attachment menu", "Opens the full menu at once", c.newAttachmentPickerUi) { on ->
+            // edit("Attachment picker") { it.copy(newAttachmentPickerUi = on) }
+            // }
             ToggleRow(ChatyIconId.profileWallpaper, "Photo as wallpaper", "Uses the person's profile photo behind the chat", c.profilePicWallpaper) { on ->
                 edit("Profile Pic Wallpaper") { it.copy(profilePicWallpaper = on) }
             }

@@ -181,7 +181,9 @@ fun OngoingCallScreen(
     LaunchedEffect(session.callId, session.state) {
         when (session.state) {
             CallSessionState.busy, CallSessionState.failed -> { delay(NOTICE_MILLIS); gone() }
-            CallSessionState.ended, CallSessionState.declined, CallSessionState.missed -> { delay(GOODBYE_MILLIS); gone() }
+            // Owner, 2026-12-28: a call the other person did not answer stays on screen, saying so, until you close it.
+            CallSessionState.ended, CallSessionState.declined, CallSessionState.missed ->
+                if (!unansweredOutgoing(session)) { delay(GOODBYE_MILLIS); gone() }
             else -> Unit
         }
     }
@@ -205,7 +207,7 @@ fun OngoingCallScreen(
                 identity = { roomy -> BundleIdentity(design, person, line, palette, roomy, note = note) },
                 actions = {
                     LeavingControls(stage == CallStage.Over, { BundleControls(design, active) }) {
-                        if (session.state == CallSessionState.busy || session.state == CallSessionState.failed) CallWideAction(
+                        if (session.state == CallSessionState.busy || session.state == CallSessionState.failed || unansweredOutgoing(session)) CallWideAction(
                             "Close", null, palette.control, palette.ink, onSessionGone, Modifier.widthIn(min = 180.dp), height = 56.dp,
                         )
                     }
@@ -481,6 +483,10 @@ private fun MissingCall(setupError: String?, onBack: () -> Unit, onSessionGone: 
     }
 }
 
+/** An outgoing call that ended without the other person answering. */
+internal fun unansweredOutgoing(session: ChatyCallSession): Boolean = session.isOutgoing && session.connectedAt == null &&
+    (session.state == CallSessionState.missed || (session.state == CallSessionState.ended && session.endReason == "no_answer"))
+
 /** The state line for every call surface. The timer appears only once the peers are connected. */
 fun statusLabel(session: ChatyCallSession, callDurationSeconds: Int): String = when (session.state) {
     CallSessionState.idle, CallSessionState.initiating -> CallPeerReach.waitingLabel(session)
@@ -493,7 +499,7 @@ fun statusLabel(session: ChatyCallSession, callDurationSeconds: Int): String = w
     CallSessionState.missed -> if (session.isOutgoing) "No answer" else "Missed call"
     CallSessionState.failed -> "Call failed"
     CallSessionState.declined -> "Declined"
-    CallSessionState.ended -> if (callDurationSeconds > 0) "Call ended · " + formatCallDuration(callDurationSeconds) else "Call ended"
+    CallSessionState.ended -> if (unansweredOutgoing(session)) "No answer" else if (callDurationSeconds > 0) "Call ended · " + formatCallDuration(callDurationSeconds) else "Call ended"
 }
 
 /** Dart _formatDuration: mm:ss, switching to h:mm:ss after 59:59 (CALL-R1-03). */

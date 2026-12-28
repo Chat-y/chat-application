@@ -197,6 +197,9 @@ fun AttachmentSheetContent(
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = (maxWidth.value / (88f * fontScale)).toInt().coerceIn(1, 3)
         val rows = items.chunked(columns)
+        // Owner, 2026-12-25: the rows were placed straight inside this Box, so all of them were drawn on top of each
+        // other and only the last three options could be tapped. They are stacked in a column again.
+        Column(Modifier.fillMaxWidth()) {
         rows.forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowItems.forEach { item ->
@@ -207,6 +210,7 @@ fun AttachmentSheetContent(
                 repeat(columns - rowItems.size) { Box(Modifier.weight(1f)) }
             }
             Box(Modifier.height(12.dp))
+        }
         }
         }
         // The Dart sheet's "encrypted on this device" footer is dropped on

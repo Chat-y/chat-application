@@ -92,6 +92,10 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
             combine(IslandSettings.triggers, IslandSettings.blockedApps, IslandSettings.enabled) { _, _, _ -> Unit }
                 .collect { reconcile() }
         }
+        // Island switched off: stop listening straight away (owner, 2026-12-28).
+        lifetime.launch {
+            IslandSettings.enabled.collect { on -> if (!on && bound) { refreshPrivacy(); runCatching { requestUnbind() } } }
+        }
     }
 
     private fun capture(): Boolean = isEnabled(this) && IslandSettings.enabled.value && !isScreenPrivate(this)
@@ -117,6 +121,8 @@ class DynamicIslandNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        // Island off: stop listening at once (owner, 2026-12-28). Android keeps the access, but Chaty reads nothing.
+        if (!IslandSettings.enabled.value) { runCatching { requestUnbind() }; return }
         if (bound) disconnectMedia()
         bound = true
         mediaManager = getSystemService(MediaSessionManager::class.java)

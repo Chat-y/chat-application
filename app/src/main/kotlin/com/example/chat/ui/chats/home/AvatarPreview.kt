@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -103,7 +104,16 @@ fun AvatarPreview(
             onClosed(); then()
         }
     }
-    LaunchedEffect(Unit) { open.animateTo(1f, ChatySprings.expand.specOrSnap(reduceMotion)) }
+    // Owner, 2026-12-28 (recording): the portrait jumped instead of flying from the row. The row's place is measured
+    // in the app's window, but the preview draws in its own window, which on many phones starts below the status bar,
+    // so the first frame began in the wrong spot. Both windows are now put on the same screen grid, and the flight
+    // only starts once that is known. Previous: LaunchedEffect(Unit) started at once with the raw window position.
+    val hostView = LocalView.current
+    val hostOnScreen = remember { IntArray(2).also { runCatching { hostView.rootView.getLocationOnScreen(it) } } }
+    var dialogOnScreen by remember { mutableStateOf<IntArray?>(null) }
+    LaunchedEffect(dialogOnScreen != null) {
+        if (dialogOnScreen != null) open.animateTo(1f, ChatySprings.expand.specOrSnap(reduceMotion))
+    }
 
     Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -113,8 +123,13 @@ fun AvatarPreview(
             window?.setWindowAnimations(0)
             window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
+        val dialogView = LocalView.current
         BoxWithConstraints(
             Modifier.fillMaxSize()
+                .onGloballyPositioned {
+                    if (dialogOnScreen == null) dialogOnScreen = IntArray(2).also { a -> runCatching { dialogView.rootView.getLocationOnScreen(a) } }
+                }
+                .graphicsLayer { alpha = if (dialogOnScreen == null) 0f else 1f }
                 .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(Color.Black, color, 0.18f), alpha = 0.62f * open.value.coerceIn(0f, 1f) * (1f - (abs(pull.value) / size.height).coerceIn(0f, 0.6f))) }
                 .pointerInput(Unit) { detectTapGestures { close() } }
                 .semantics { paneTitle = "$title, profile preview" },
@@ -127,6 +142,9 @@ fun AvatarPreview(
             val portraitPx = with(androidx.compose.ui.platform.LocalDensity.current) { portrait.toPx() }
             val left = (constraints.maxWidth - cardPx) / 2f
             val top = (constraints.maxHeight * 0.36f - portraitPx / 2f).coerceAtLeast(0f)
+            val shift = dialogOnScreen?.let { d -> androidx.compose.ui.geometry.Offset((hostOnScreen[0] - d[0]).toFloat(), (hostOnScreen[1] - d[1]).toFloat()) }
+                ?: androidx.compose.ui.geometry.Offset.Zero
+            @Suppress("NAME_SHADOWING") val origin = origin.translate(shift)
             val startScale = (origin.width / portraitPx).coerceIn(0.05f, 1f)
             Column(
                 Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(card)

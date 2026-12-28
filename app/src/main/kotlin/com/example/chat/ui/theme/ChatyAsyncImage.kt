@@ -36,7 +36,11 @@ fun ChatyAsyncImage(
         // Root-cause fix (owner, 2026-12-25: photo and banner saved by the server but never shown): avatars on
         // Home, chat headers and lists passed a server-relative address such as "/uploads/x.jpg" straight to the
         // image loader, which cannot open it. Relative addresses now resolve against Chaty's own server.
-        if (profileMediaBase == null && localScheme == null && !url.trim().startsWith("data:")) {
+        // Owner, 2026-12-28 (recording: the photo showed in contact info but Home kept the letters): a full photo address
+        // skipped this step, so one saved over plain http, which Android refuses to load, or under another name of
+        // Chaty's server, which got no sign-in, never loaded on Home. Full web addresses now go through the same
+        // step that contact info uses. Previous condition: localScheme == null only.
+        if (profileMediaBase == null && (localScheme == null || localScheme == "http" || localScheme == "https") && !url.trim().startsWith("data:")) {
             com.example.chat.data.remote.ProfileMediaUrl.resolve(url, chatyMediaBase()) ?: url
         } else if (profileMediaBase == null) url
         else if (localScheme == "file" || localScheme == "content") url.trim()
@@ -62,9 +66,15 @@ fun ChatyAsyncImage(
         // Images on Chaty's own server are sent with the signed-in account's token, so media that the server
         // keeps behind sign-in (profile photos, banners) loads instead of falling back to initials.
         val auth = chatyMediaAuth(resolvedUrl)
-        if (requestSize == null && fadeMillis == 0 && auth == null) resolvedUrl else coil.request.ImageRequest.Builder(context)
+        // Owner, 2026-12-28 (Home kept showing letters while Settings and contact info showed the photo): a request
+        // without a size waits until its image is drawn to learn the size, but while it loads only the placeholder is
+        // drawn, so it never started. Settings and contact info always passed a size. Every request now carries one;
+        // a missing size asks for at most 512 pixels, plenty for avatars and still sharp elsewhere.
+        // Previous: if (requestSize == null && fadeMillis == 0 && auth == null) resolvedUrl else ImageRequest...size(requestSize)
+        coil.request.ImageRequest.Builder(context)
             .data(resolvedUrl)
-            .apply { if (requestSize != null) size(requestSize) }
+            .size(requestSize ?: coil.size.Size(512, 512))
+            .precision(coil.size.Precision.INEXACT)
             .apply { auth?.forEach { (k, v) -> addHeader(k, v) } }
             .crossfade(fadeMillis)
             .build()

@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -198,6 +201,11 @@ fun ContactInfoScreen(
     // Keep the route toolbar outside the body subcomposition so it cannot be
     // covered by the full-height scrolling details. Dart ChatyScaffold owns
     // this toolbar and SafeArea separately from its ListView body.
+    val infoFlight = remember(conversation.id, contact.id) { InfoFlight() }
+    val infoReduced = com.example.chat.ui.kit.rememberChatyReduceMotion() ||
+        com.example.chat.ui.theme.LocalThemeConfig.current.animationLevel <= 0.0
+    Box(Modifier.fillMaxSize().background(colors.background)
+        .onGloballyPositioned { infoFlight.root = it.positionInWindow() }) {
     Column(Modifier.fillMaxSize().background(colors.background)
         .windowInsetsPadding(WindowInsets.safeDrawing)
         .semantics { paneTitle = "Contact info for $contactName" }) {
@@ -208,7 +216,7 @@ fun ContactInfoScreen(
             }
             InfoToolbarIdentity(contactName, ContactInfoLogic.usernameLine(contact.username), contact.avatarUrl,
                 contact.avatarInitials, Color(parseAvatarColorArgbKit(contact.avatarColorHex, com.example.chat.ui.theme.LocalThemeConfig.current.accentColor)), collapseFraction,
-                Modifier.weight(1f))
+                Modifier.weight(1f), flight = infoFlight)
         }
         Scaffold(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -265,6 +273,7 @@ fun ContactInfoScreen(
                     pull = infoPull,
                     // Owner, 2026-12-25: growing in place covered the cover oddly. A tap opens the photo full size instead.
                     onOpen = if (contact.avatarUrl.isNullOrBlank()) null else ({ photoViewerOpen = true }),
+                    flight = infoFlight, scroll = infoScroll,
                     badge = if (online) ({
                         Box(Modifier.padding(2.dp).size(16.dp).background(colors.background, CircleShape)
                             .padding(2.5.dp).background(colors.success, CircleShape))
@@ -294,7 +303,10 @@ fun ContactInfoScreen(
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).semantics { heading() },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).semantics { heading() }
+                    .onGloballyPositioned { if (infoScroll.value == 0) infoFlight.nameRest = it.windowRect() }
+                    .graphicsLayer { alpha = if (infoFlight.ready && collapseFraction.value > 0f &&
+                        !infoReduced) 0f else 1f },
             )
             Spacer(Modifier.height(2.dp))
             // R1-09: no bare "@" when the username is missing (was "@${contact.username}").
@@ -618,6 +630,11 @@ fun ContactInfoScreen(
         }
     }
 
+    }
+    // The flying photo and name, above the bar and the page (owner, 2026-12-28).
+    if (!loading) InfoFlightOverlay(infoFlight, infoScroll, collapseFraction, contact.avatarUrl, contact.avatarInitials,
+        Color(parseAvatarColorArgbKit(contact.avatarColorHex, com.example.chat.ui.theme.LocalThemeConfig.current.accentColor)),
+        contactName, IdentityMetrics.profileAvatarOuterDp.dp)
     }
 
     // ChatyConfirmDialog equivalents for block / delete conversation /

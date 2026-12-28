@@ -16,12 +16,14 @@ class CallFocusLifecycleGapTest {
         assertFalse(policy.update(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK))
         assertTrue(policy.update(AudioManager.AUDIOFOCUS_GAIN))
     }
-    @Test fun permanentLossNeverResumesFromLaterGainCallback() {
+    // Owner, 2026-12-28: a SIM call takes the sound for good from Android's point of view; when Chaty gets it back
+    // (it asks again until it does), its call plays again. Previous test: permanentLossNeverResumesFromLaterGainCallback.
+    @Test fun fullLossResumesWhenFocusIsRegained() {
         val policy = CallFocusInterruptionPolicy()
         assertFalse(policy.update(AudioManager.AUDIOFOCUS_LOSS))
-        assertFalse(policy.update(AudioManager.AUDIOFOCUS_GAIN))
+        assertTrue(policy.update(AudioManager.AUDIOFOCUS_GAIN))
         assertFalse(policy.update(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT))
-        assertFalse(policy.update(AudioManager.AUDIOFOCUS_GAIN))
+        assertTrue(policy.update(AudioManager.AUDIOFOCUS_GAIN))
     }
     @Test fun provisionalForegroundReleaseRunsExactlyOnce() {
         var releases = 0

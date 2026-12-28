@@ -151,6 +151,8 @@ object ChatyNotificationPoster {
     internal fun postMessage(
         context: Context, style: ChatyNotificationStyle, tag: String, title: String, body: String,
         timestampMillis: Long, replyNonce: String?, readNonce: String?, messageCount: Int = 1,
+        /** The chat a tap opens (owner, 2026-12-28); null keeps the old behaviour of opening the app only. */
+        openChat: Intent? = null,
     ) {
         if (!canPost(context)) return
         ensureChannels(context)
@@ -174,7 +176,8 @@ object ChatyNotificationPoster {
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setGroup("chaty_messages")
             .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(openApp(context, nid))
+            .setContentIntent(openChat?.let { PendingIntent.getActivity(context, nid, it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) } ?: openApp(context, nid))
         if (replyNonce != null) {
             b.addAction(
                 NotificationCompat.Action.Builder(R.drawable.ic_notif_reply, "Reply", broadcast(context, ChatyNotificationPolicy.ACTION_REPLY, replyNonce, mutable = true))

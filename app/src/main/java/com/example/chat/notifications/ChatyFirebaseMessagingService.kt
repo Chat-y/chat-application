@@ -30,6 +30,8 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // Owner, 2026-12-28: kept for the delivery check in Notifications settings: when this phone last got a push.
+        runCatching { getSharedPreferences("chaty_push_diag", MODE_PRIVATE).edit().putLong("last_at", System.currentTimeMillis()).apply() }
         val binding = message.data["account_binding"]?.takeIf { it.isNotBlank() }
         val type = message.data["type"]
         val callId = if (type == "incoming_call") message.data["call_id"]?.takeIf { it.isNotBlank() } else null

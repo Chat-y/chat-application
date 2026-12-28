@@ -231,6 +231,8 @@ class CallSignalingService(
     private val remoteNameFor: (String) -> String? = { null },
     private val canInitiateCall: () -> Boolean = { true },
     private val onFailureStage: (CallFailureStage) -> Unit = {},
+    /** Call sessions on Chaty's backend (owner, 2026-12-28): a relay that needs no extra server setup. */
+    private val callSessions: CallSessionClient? = null,
 ) {
     private fun remoteName(userId: String, supplied: String?): String =
 // Previous implementation retained: remoteNameFor(userId)?.trim()?.takeIf { it.isNotEmpty() }
@@ -274,6 +276,8 @@ class CallSignalingService(
     private val cachedRestartAnswers = linkedMapOf<String, Map<String, Any?>>()
     private var lastNetworkTransport: String? = null
     private var lastAppliedNetworkProfile: CallNetworkProfile? = null
+    /** How good the call's connection measured last, for the signal bars on the call screen; null until measured. */
+    val callNetworkProfile: CallNetworkProfile? get() = lastAppliedNetworkProfile
     private var callAccountScope: Any? = null
 
     /** Account-bound terminal receipt for optional local aggregate feedback; no media or IO. */
@@ -531,6 +535,9 @@ class CallSignalingService(
     }
 
     private fun notifyChanged() {
+        // A finished call gives its session back at once.
+        val live = currentSession
+        if (callSessions != null && (live == null || live.state.isTerminal)) runCatching { callSessions?.close(null) }
         for (listener in stateListeners) listener()
     }
 
@@ -1598,6 +1605,8 @@ guardCall(expectedAccount, session.callId) {
         if (profile != lastAppliedNetworkProfile) {
             lastAppliedNetworkProfile = profile
             media?.applyNetworkProfile(profile)
+            // The call screen's signal bars follow the measured connection (owner, 2026-12-28).
+            notifyChanged()
         }
     }
 
@@ -1634,9 +1643,21 @@ guardCall(expectedAccount, session.callId) {
     private suspend fun createMediaTransport(isVideo: Boolean, expectedAccount: Any?, callId: String): CallMediaController {
         requireCallIdentity(expectedAccount, callId)
         // Previous implementation retained: val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) { iceForCall(expectedAccount, callId) }
-val iceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
+val baseIceServers = atCallStage(CallFailureStage.ICE_CONFIG) {
             callOperationDeadline(CallOperationDeadline.SDP_MILLIS) { iceForCall(expectedAccount, callId) }
         }
+        requireCallIdentity(expectedAccount, callId)
+        // Call sessions (owner, 2026-12-28): both phones join this call's session on the backend, and WebRTC gets
+        // the phone's relay as one more ICE server. A direct path still wins when one exists; otherwise the call
+        // runs through the session, still encrypted end to end. No session (older server): the call goes as before.
+        val sessionPeer = currentSession?.takeIf { it.callId == callId }
+        val sessionServer: Map<String, Any?>? = if (callSessions != null && sessionPeer != null) {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(5_000L) { callSessions.open(callId, sessionPeer.remoteUserId, sessionPeer.isOutgoing) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+        } else null
+        val iceServers = if (sessionServer != null) baseIceServers + sessionServer else baseIceServers
         requireCallIdentity(expectedAccount, callId)
         var previous: CallMediaController? = null
         if (!guardCall(expectedAccount, callId) {

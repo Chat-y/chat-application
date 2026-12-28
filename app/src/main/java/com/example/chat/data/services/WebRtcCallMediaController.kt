@@ -276,7 +276,10 @@ class WebRtcCallMediaController(
             callFocus = focus
 // Previous implementation retained:             check(focus.acquire()) { "Call audio focus is unavailable. Try again from the call screen." }
             val focusGranted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { focus.acquire() }
-            check(focusGranted) { "Call audio focus is unavailable. Try again from the call screen." }
+            // Owner, 2026-12-28: calls stopped working during a SIM call. Android refuses the sound to other apps while a
+            // phone call is going, and this check then failed the whole call. The call now connects, and its sound
+            // follows as soon as the SIM call lets go. Previous: check(focusGranted) { "Call audio focus is unavailable..." }
+            if (!focusGranted) focus.retryUntilGranted()
 
         setupStage = CallFailureStage.NATIVE_FACTORY
         PeerConnectionFactory.initialize(
@@ -675,7 +678,7 @@ class WebRtcCallMediaController(
         if (offer.description.isEmpty()) {
             throw IllegalStateException("WebRTC did not produce an SDP offer.")
         }
-        return offer.description
+        return descriptionWithGatheredCandidates(peer, offer.description)
     }
 
     override suspend fun createAnswer(isVideo: Boolean): String {
@@ -689,7 +692,27 @@ class WebRtcCallMediaController(
         if (answer.description.isEmpty()) {
             throw IllegalStateException("WebRTC did not produce an SDP answer.")
         }
-        return answer.description
+        return descriptionWithGatheredCandidates(peer, answer.description)
+    }
+
+    /**
+     * Owner, 2026-12-28: calls failed to connect where they once worked. The owner's earlier React app sends the
+     * whole description only after the phone has found its addresses (simple-peer with trickle off), so one message
+     * carries everything. Chaty sent the description at once and each address as its own message afterwards; when
+     * those later messages were lost (the other phone asleep or its app closed, so only the push with the call
+     * arrived), the phones never found each other. The description now waits briefly for the addresses, the call
+     * session's relay first, so the call message alone is enough. Addresses are still sent one by one as well.
+     */
+    private suspend fun descriptionWithGatheredCandidates(peer: PeerConnection, fallback: String): String {
+        val started = android.os.SystemClock.elapsedRealtime()
+        var latest = fallback
+        while (true) {
+            latest = runCatching { peer.localDescription?.description }.getOrNull()?.takeIf { it.isNotEmpty() } ?: latest
+            val waited = android.os.SystemClock.elapsedRealtime() - started
+            val gathered = runCatching { peer.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE }.getOrDefault(false)
+            if (gathered || latest.contains(" typ relay") || (waited >= 900 && latest.contains(" typ srflx")) || waited >= 2200) return latest
+            kotlinx.coroutines.delay(100)
+        }
     }
 
     override suspend fun setRemoteDescription(sdp: String, type: String) {

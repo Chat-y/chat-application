@@ -102,8 +102,14 @@ object BackgroundDelivery {
     }
 
     private const val PREFS = "chaty_background_delivery"
-    fun dismissed(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("dismissed", false)
-    fun setDismissed(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("dismissed", true).apply() }
+    // Owner, 2026-12-28: messages still did not arrive on a phone where this was set aside once. "Not now" now hides it
+    // for three days instead of for good, while the phone still blocks Chaty in the background.
+    // Previous: getBoolean("dismissed", false) / putBoolean("dismissed", true)
+    fun dismissed(context: Context): Boolean {
+        val at = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("dismissed_at", 0L)
+        return at > 0L && System.currentTimeMillis() - at < 3L * 24 * 60 * 60 * 1000
+    }
+    fun setDismissed(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("dismissed_at", System.currentTimeMillis()).apply() }
     fun autostartOpened(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("autostart", false)
     fun setAutostartOpened(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("autostart", true).apply() }
 }

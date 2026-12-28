@@ -111,6 +111,14 @@ internal fun IslandSettingsPage(
                     IslandControl.ensureHost(context)
                     IslandController.flash(IslandMode.Notification("Chaty", "Chaty", context.getString(R.string.isl_test_message)))
                 }
+                // Owner, 2026-12-28: payment apps refused payments while Chaty could read notifications, even with the
+                // island off, because notification access lets an app see payment codes. Chaty cannot remove the
+                // access itself, so this row says so and opens the Android page where it is switched off.
+                if (access.notifications && (!enabled || Trigger.Notifications.key !in triggers)) IslandLink(
+                    ChatyIconId.notifications, "Remove notification access",
+                    "Payment and banking apps can refuse payments while Chaty can read notifications. The island " +
+                        "only needs it to show other apps' messages. Turn Chaty off on the next page.",
+                ) { Perms.openListenerSettings(context) }
                 // Reset at the top too, so anyone who changed things can go back in one place (owner, 2026-12-25).
                 IslandLink(ChatyIconId.reset, "Reset to default", "Puts every island setting back the way it came") { confirmReset = true }
                 IslandLink(ChatyIconId.permissions, stringResource(R.string.isl_permissions), stringResource(when {

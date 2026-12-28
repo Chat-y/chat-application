@@ -48,6 +48,8 @@ object ServiceLocator {
 
     @Volatile
     private var appContext: Context? = null
+    /** The application context once [init] has run, for code that must not throw before it. */
+    fun appContextOrNull(): Context? = appContext
 
     /** R5 in-app chat font size (approved responsive plan 8 Nov 2026):
      *  Small 0.85 / Default 1.0 / Large 1.15, applied to chat message text
@@ -1535,6 +1537,12 @@ object ServiceLocator {
                 }
             },
             lowDataUsageEnabled = { callPresentationPrefs.value.lowDataUsageEnabled },
+            // Call sessions (owner, 2026-12-28): calls connect through Chaty's own backend when no direct path exists.
+            callSessions = com.example.chat.data.services.CallSessionClient {
+                val scope = apiBackend.authSnapshot()
+                val token = scope.token?.takeIf { it.isNotBlank() }
+                if (token == null || scope.baseUrl.isBlank()) null else scope.baseUrl to token
+            },
             captureAccountScope = { apiBackend.authSnapshot() },
             accountScopeValid = { expected -> apiBackend.authSnapshot() === expected },
             accountScopeGuard = { expected, action ->

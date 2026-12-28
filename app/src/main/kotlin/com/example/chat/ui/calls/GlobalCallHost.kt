@@ -17,6 +17,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.height
 import com.example.chat.ServiceLocator
 import com.example.chat.data.services.AudioRouteType
 import com.example.chat.data.services.CallSessionState
@@ -262,7 +273,12 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         // Previous: if (!com.example.chat.CallPipActivity.launch(hostContext)) presentation.minimizeToPipOrIsland()
         var c: android.content.Context? = hostContext
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
-        val entered = runCatching { (c as? com.example.chat.MainActivity)?.enterCallPip() == true }.getOrDefault(false)
+        // Owner, 2026-12-28: during a voice call the floating window held the whole app, so Chaty could not be used.
+        // A voice call now steps back into the app, with a bar on top to return to it; video still floats.
+        // Owner, 2026-12-28 (recording): a video call minimized into the phone's floating window too, which again
+        // took the whole app with it. Both kinds now stay inside Chaty: video floats as a small window over the
+        // chats, voice shows the bar on top. The phone's floating window is used only when you leave Chaty.
+        val entered = false && runCatching { (c as? com.example.chat.MainActivity)?.enterCallPip() == true }.getOrDefault(false)
         if (!entered) presentation.minimizeToPipOrIsland()
     }
     // A separate call-only task floats; this app's navigation composition remains mounted.
@@ -406,6 +422,9 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
                 }
             },
         )
+        // Owner, 2026-12-28: connection health on the call screen, as signal bars, once the call is connected.
+        if (session.state == CallSessionState.connected || session.state == CallSessionState.reconnecting)
+            CallSignalBars(if (session.state == CallSessionState.reconnecting) com.example.chat.data.services.CallNetworkProfile.ultraWeak else service.callNetworkProfile)
         return
     }
     if (presentation.isInAppVideoPip) {
@@ -423,6 +442,24 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             onCollapseToIsland = { presentation.collapseToIsland() },
             onEndCall = { service.endCall() },
         )
+        }
+    } else if (session.isActive && !presentation.isFullScreen && !presentation.isInAppIsland && !inSystemPip) {
+        // Owner, 2026-12-28: with the call stepped back into the app, a bar on top shows it is still going and
+        // brings it back with one tap, the way other chat apps do.
+        val colors = com.example.chat.ui.theme.LocalAppColors.current
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), contentAlignment = Alignment.TopCenter) {
+            androidx.compose.foundation.layout.Row(
+                Modifier.padding(top = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                    .background(androidx.compose.ui.graphics.Color(0xFF1FA855))
+                    .clickable(onClickLabel = "Return to call") { presentation.showFullScreen() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.callAudio, size = 16.dp, color = androidx.compose.ui.graphics.Color.White)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.Text("Tap to return to call · " + statusLabel(session, service.callDurationSeconds),
+                    color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.W600)
+            }
         }
     }
 }
@@ -462,8 +499,10 @@ private fun CallGoodbye(
             live != null && (live.state == CallSessionState.busy || live.state == CallSessionState.failed) -> memory[0] = null
             last != null -> {
                 memory[0] = null
-                val state = live?.takeIf { it.callId == last.session.callId }?.state ?: CallSessionState.ended
-                if (last.owner === owner) ending = FinishedCall(last.session.copy(state = state), last.seconds, owner)
+                val ended = live?.takeIf { it.callId == last.session.callId }
+                val state = ended?.state ?: CallSessionState.ended
+                // The reason travels with it, so an unanswered call can say "No answer" and wait to be closed.
+                if (last.owner === owner) ending = FinishedCall(last.session.copy(state = state, endReason = ended?.endReason), last.seconds, owner)
             }
         }
     }
@@ -478,7 +517,7 @@ private fun CallGoodbye(
         template = CallScreenTemplate.chatyClassic,
         bundleId = com.example.chat.ui.calls.bundles.CallBundleId.fromId(ServiceLocator.callPresentationPrefs.value.callExperienceBundleId),
         pictureInPictureEnabled = false, observeNativePip = false, photoUrl = callPhotoUrl(shown.session.remoteUserId),
-        onBack = done, onSessionGone = done, onEndCall = {}, onToggleMute = {}, onToggleCamera = {}, onSwitchCamera = {},
+        onBack = done, onSessionGone = done, onEndCall = done, onToggleMute = {}, onToggleCamera = {}, onSwitchCamera = {},
         onToggleScreenShare = {}, onToggleAudioRoute = {}, onEnterNativePip = {},
         // Same number of controls as a moment ago, so the fading grid keeps its shape. None can be pressed.
         onToggleHold = if (shown.session.connectedAt != null) ({}) else null, onCallTools = if (shown.session.connectedAt != null) ({}) else null,
@@ -531,6 +570,38 @@ internal fun OutgoingCallTones(state: CallSessionState?) {
         } finally {
             runCatching { tone.stopTone() }
             tone.release()
+        }
+    }
+}
+
+/** Four bars for how well the call's connection measured, with a word when it is weak. */
+@Composable
+private fun CallSignalBars(profile: com.example.chat.data.services.CallNetworkProfile?) {
+    val bars = when (profile) {
+        null -> return
+        com.example.chat.data.services.CallNetworkProfile.ultraWeak -> 1
+        com.example.chat.data.services.CallNetworkProfile.weak -> 2
+        com.example.chat.data.services.CallNetworkProfile.balanced -> 3
+        else -> 4
+    }
+    val tint = when (bars) { 1 -> androidx.compose.ui.graphics.Color(0xFFE5484D); 2 -> androidx.compose.ui.graphics.Color(0xFFF5A524)
+        else -> androidx.compose.ui.graphics.Color(0xFF30C26B) }
+    val words = when (bars) { 1 -> "Poor connection"; 2 -> "Weak connection"; 3 -> "Good connection"; else -> "Strong connection" }
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), contentAlignment = Alignment.TopEnd) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(top = 14.dp, end = 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).padding(horizontal = 10.dp, vertical = 6.dp)
+                .semantics(mergeDescendants = true) { contentDescription = words },
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            for (i in 1..4) {
+                Box(Modifier.padding(end = 2.dp).width(4.dp).height((4 + i * 3).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp))
+                    .background(if (i <= bars) tint else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f)))
+            }
+            if (bars <= 2) {
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                androidx.compose.material3.Text(words, color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp)
+            }
         }
     }
 }

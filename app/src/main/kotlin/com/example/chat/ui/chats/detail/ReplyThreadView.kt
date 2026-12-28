@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -96,38 +98,31 @@ fun ReplyThreadView(
     val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
     val all = remember(root, replies) { listOf(root) + replies }
     val hostBars = com.example.chat.ui.kit.rememberHostSystemBars()
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        // Blur the chat behind the window where Android allows it (12 and later), with a dim layer on top either way.
-        val dialogView = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.SideEffect {
-            (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                // Root cause of the broken layout in build 22: the window kept its wrapped size, so the list and
-                // header were squeezed into a corner over the chat. It now fills the screen.
-                w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-                w.setDimAmount(0f)
-                if (android.os.Build.VERSION.SDK_INT >= 31) {
-                    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    w.attributes = w.attributes.apply { blurBehindRadius = 64 }
-                }
-            }
-        }
+    // Owner, 2026-12-28: the gathered conversation sat in its own window, which on some phones was not blurred and
+    // let its reply box slip under the navigation bar, so the chat's own box showed through instead. It now draws
+    // over the chat inside the same screen: the chat behind is blurred by the chat screen, a solid layer covers it,
+    // and the reply box sits above the keyboard and the navigation bar like the chat's own.
+    // Previous: Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
+    // decorFitsSystemWindows = false)) with FLAG_BLUR_BEHIND and a 0.5 dim.
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Box(Modifier.fillMaxSize().zIndex(20f)) {
         var shown by remember { androidx.compose.runtime.mutableStateOf(false) }
         androidx.compose.runtime.LaunchedEffect(Unit) { shown = true }
         val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f,
             androidx.compose.animation.core.spring(0.8f, 380f), label = "replyGather")
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = (if (android.os.Build.VERSION.SDK_INT >= 31) 0.5f else 0.78f) * reveal))
+        Box(Modifier.fillMaxSize().background(colors.background.copy(alpha = (if (android.os.Build.VERSION.SDK_INT >= 31) 0.62f else 0.94f) * reveal))
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onClose)) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Conversation", Modifier.semantics { heading() }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.W800)
-                        Text(if (all.size == 2) "2 messages" else "${all.size} messages", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                        Text("Conversation", Modifier.semantics { heading() }, color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.W800)
+                        Text(if (all.size == 2) "2 messages" else "${all.size} messages", color = colors.foregroundSecondary, fontSize = 12.sp)
                     }
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable(role = Role.Button, onClick = onClose)
+                        Modifier.size(44.dp).clip(CircleShape).background(colors.foreground.copy(alpha = 0.1f)).clickable(role = Role.Button, onClick = onClose)
                             .semantics { contentDescription = "Close conversation" },
                         contentAlignment = Alignment.Center,
-                    ) { ChatyIcon(ChatyIconId.close, size = 22.dp, color = Color.White) }
+                    ) { ChatyIcon(ChatyIconId.close, size = 22.dp, color = colors.foreground) }
                 }
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 androidx.compose.runtime.LaunchedEffect(all.size) { if (all.isNotEmpty()) listState.scrollToItem(all.lastIndex) }
@@ -144,18 +139,36 @@ fun ReplyThreadView(
                             contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                             val shape = RoundedCornerShape(LocalChatyForm.current.bubbleOuter)
                             Column(
-                                Modifier.widthIn(max = 320.dp).clip(shape)
+                                // Same widest bubble as the chat (about four fifths of the screen). Previous: widthIn(max = 320.dp).
+                                Modifier.widthIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.8f).dp).clip(shape)
                                     .background(if (mine) colors.primary.copy(alpha = if (focused) 0.42f else 0.26f).compositeOver(colors.surface) else colors.surface)
                                     .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
                                     .clickable(enabled = onJump != null) { onJump?.invoke(m.id) }
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                             ) {
                                 if (!mine) Text(senderName(m.senderId), color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.W700)
-                                if (quoted != null && i > 0) Text("↪ " + quoted.text.ifBlank { quoted.attachment?.name ?: "Message" }.take(60),
-                                    color = colors.foregroundSecondary, fontSize = 12.sp, maxLines = 1,
-                                    modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp)).background(colors.foreground.copy(alpha = 0.06f)).padding(horizontal = 8.dp, vertical = 4.dp))
+                                // The quoted message, drawn like the quote inside a chat bubble: a bar, who wrote it, and the text.
+                                if (quoted != null && i > 0) Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(colors.foreground.copy(alpha = 0.07f)).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                                    Box(Modifier.width(3.dp).fillMaxHeight().background(colors.primary))
+                                    Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                                        Text(if (quoted.senderId == currentUserId) "You" else senderName(quoted.senderId),
+                                            color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.W700, maxLines = 1)
+                                        Text(quoted.text.ifBlank { quoted.attachment?.name ?: "Message" }, color = colors.foregroundSecondary,
+                                            fontSize = 12.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
                                 Text(m.text.ifBlank { m.attachment?.name ?: "Message" }, color = colors.foreground, fontSize = 15.sp)
-                                Text(time.format(m.createdAt), Modifier.align(Alignment.End), color = colors.foregroundSecondary, fontSize = 11.sp)
+                                // Time with the ticks for your own messages, as in the chat (owner, 2026-12-28).
+                                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(time.format(m.createdAt), color = colors.foregroundSecondary, fontSize = 11.sp)
+                                    if (mine) {
+                                        val theme = com.example.chat.ui.theme.LocalThemeConfig.current
+                                        Spacer(Modifier.width(4.dp))
+                                        DeliveryStatusIcon(style = theme.deliveryTickStyle, state = m.deliveryState,
+                                            unreadColor = colors.foregroundSecondary, readColor = Color(theme.successColor), size = 15.dp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -167,7 +180,7 @@ fun ReplyThreadView(
                     Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 10.dp)
                         .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}) {
                         Text("Replying to " + (if (target.senderId == currentUserId) "yourself" else senderName(target.senderId)),
-                            color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
+                            color = colors.foregroundSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(colors.surface).padding(start = 16.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.foundation.text.BasicTextField(

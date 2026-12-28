@@ -11,7 +11,7 @@ data class ReleaseHistoryEntry(
 }
 
 object ReleaseNotesPolicy {
-    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-25-ab"
+    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-28-am"
 
     fun identity(versionName: String, versionCode: Long, revision: String): String =
         "${versionName.length}:$versionName:$versionCode:${revision.length}:$revision"
@@ -26,6 +26,50 @@ object ReleaseNotesPolicy {
     fun current(versionName: String, versionCode: Long) = ReleaseHistoryEntry(
         versionName.ifBlank { "Current build" }, versionCode, CURRENT_REVISION,
         listOf(
+            "During a video call, the down arrow keeps you in Chaty with the call in a small floating window, so chats and settings stay open. Before, the whole app shrank into the phone's floating window.",
+            "Tapping a photo on Home flies the portrait out of the row in one movement. It used to start from the wrong spot and jump.",
+            "On contact info, the photo and name travel into the top bar as you scroll, the photo stretching a little on the way, instead of fading out and back in.",
+            "Message, voice and media pop-ups now match the online pill: they open as a small pill that widens into place, with the person's photo and a colour for each kind.",
+            "Messages in a row from the same person stay grouped all day: the first has the rounded top, the last has the tail, and the group closes as soon as the other side writes.",
+            "Profile photos on Home, in the top bar and in chat lists now load. They waited for a size that never came.",
+            "\"View related\" on a reply opens the same conversation view as tapping \"1 reply\" or a quote, now with ticks on your messages.",
+            "The emoji panel shows your recent emoji and a delete key along the top, like a keyboard's emoji panel.",
+            "Online and typing pop-ups are a compact pill in green or amber that widens smoothly, and every pop-up stays three seconds.",
+            "The Create tag screen is redrawn with a back arrow, a filled Save button and chat photos.",
+            "Chaty calls now work while a SIM call is going: the call connects, and its sound comes back as soon as the SIM call ends.",
+            "During a voice call you can go back to your chats; a green bar on top returns you to the call.",
+            "A call the other person doesn't answer stays on screen saying \"No answer\" until you close it.",
+            "The call screen shows signal bars for the connection, with a note when it is weak.",
+            "Home now shows profile photos that only showed in contact info before.",
+            "The conversation view for replies now blurs the whole chat behind it, lines up like the chat, and has its own reply box.",
+            "Settings, Notifications has a new \"Check message delivery\" page that shows why messages or calls might not reach this phone.",
+            "Tapping a message notification now opens that chat.",
+            "Answering a call no longer fails with \"The call could not keep running\".",
+            "Calls connect more reliably: the call request now carries everything the other phone needs to reach you, even if later messages are lost.",
+            "Call audio goes to connected Bluetooth earbuds or a headset instead of the speaker.",
+            "Messages that arrive while Chaty is closed now show as delivered to the sender.",
+            "If your phone stops Chaty from starting for a new message, the phone still shows a \"New message\" notification, and tapping it opens the chat.",
+            "Profile photos load on Home even when the server saved them with an older address.",
+            "Messages written offline keep trying to send until they go.",
+            "The background-running prompt comes back after three days if you set it aside.",
+            "The island can again use the accessibility setting to stay running in the background. Chaty now stops reading notifications whenever the island is off.",
+            "The island now grows straight down from the camera when it opens and shrinks straight back up, without jumping to the side.",
+            "Island settings show a row to remove Chaty's notification access when the island doesn't need it.",
+            "Calls can connect through a call session on Chaty's server when the two phones can't reach each other directly. Voice and video stay encrypted between the two phones.",
+            "Voice and video call buttons in a chat now sit together in one capsule.",
+            "Layout templates now set the text style along with the shapes.",
+            "Group admins show a small admin label next to their name.",
+            "Chaty Animated now uses 859 sharp vector animations, the set first used in Chaty, so emoji no longer come out shrunken or blank.",
+            "Emoji in the picker now play their animation, so you can see what you will send.",
+            "The keyboard button in the emoji picker now opens the keyboard.",
+            "Features the server pauses now hide in the app at once: reactions, edit, delete for everyone, polls, location, files, Chaty Direct, stickers, GIFs, status updates, typing, online status and the island.",
+            "The paperclip opens the gallery sheet again, as before.",
+            "Opening a chat no longer lags: emoji animations are limited from the first frame.",
+            "Big emoji you send keep moving; the emoji picker shows still emoji with Chaty Animated first and no blank boxes.",
+            "Chat screen: a frosted date pill, a full-width unread band and a raised jump-to-latest button.",
+            "Chaty Animated uses the full-quality original artwork (240 pixels) from your Animated Emoji folder.",
+            "A contact's photo, once found, stays on Home and in the photo preview after the chat list refreshes.",
+            "The paperclip menu shows every option again (Gallery, Video, Large file, Document, Audio, Location, Contact, Task); they were drawn on top of each other.",
             "Profile photos on Home: photos saved with an address only the server itself can reach now load from Chaty's server.",
             "Voice messages: the play button and the wave show on every bubble colour. During a call a voice message says it plays after the call.",
             "Typing dots sit as their own row under the messages and leave as soon as the message arrives.",

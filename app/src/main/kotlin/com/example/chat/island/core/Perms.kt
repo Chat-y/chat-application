@@ -152,6 +152,11 @@ object IslandControl {
         }
         record(c, enabled = true, revoked = false)
         ensureHost(c)
+        // The listener stops itself while the island is off (owner, 2026-12-28); ask Android to start it again.
+        if (Build.VERSION.SDK_INT >= 24 && Perms.listener(c)) runCatching {
+            android.service.notification.NotificationListenerService.requestRebind(
+                ComponentName(c, com.example.chat.DynamicIslandNotificationListener::class.java))
+        }
         return true
     }
 

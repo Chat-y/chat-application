@@ -21,6 +21,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.chat.core.preferences.ChatyPreferencesController
@@ -84,6 +91,15 @@ private fun NotificationSettingsPage(preferences: ChatyPreferencesController, on
                     iconContent = { ChatyIcon(ChatyIconId.warning, size = 20.dp, color = colors.error) }, onTap = ::openAndroidSettings,
                 )
             }
+            var checking by remember { mutableStateOf(false) }
+            ConnectedGroup {
+                GbSettingRow(
+                    title = "Check message delivery", subtitle = "See whether messages and calls can reach this phone, and fix what stops them",
+                    hasSubScreen = true, iconContent = { ChatyIcon(ChatyIconId.checkCircle, size = 20.dp, color = colors.primary) },
+                    onTap = { checking = true },
+                )
+            }
+            if (checking) DeliveryCheckDialog(onClose = { checking = false })
             ConnectedGroupHeading("Messages")
             ConnectedGroup {
                 ChatySwitchTile(
@@ -156,4 +172,88 @@ private fun NotificationSettingsPage(preferences: ChatyPreferencesController, on
         }
         com.example.chat.ui.kit.ChatyNoticeHost(snackbar)
     }
+}
+
+/**
+ * Owner, 2026-12-28: messages stayed on one tick and calls did not ring while the other phone had internet. This shows,
+ * on the phone that should receive, each thing that has to be right for a message or call to reach it, read now:
+ * Android's permissions and battery rules, the live connection to Chaty, and whether the server holds this phone's
+ * push address. Run it on the phone that does not receive.
+ */
+@Composable
+private fun DeliveryCheckDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val colors = LocalAppColors.current
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf<com.example.chat.data.api.ApiBackendService.DeliveryCheck?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { resumes++; onPauseOrDispose { } }
+    androidx.compose.runtime.LaunchedEffect(round) {
+        result = null; failed = false
+        runCatching { com.example.chat.ServiceLocator.apiBackend.deliveryCheck() }.onSuccess { result = it }.onFailure { failed = true }
+    }
+    val notificationsOn = remember(resumes) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    val batteryFree = remember(resumes) {
+        runCatching { (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+    }
+    val backgroundAllowed = remember(resumes) {
+        if (android.os.Build.VERSION.SDK_INT < 28) true
+        else runCatching { !(context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isBackgroundRestricted }.getOrDefault(true)
+    }
+    val lastPush = remember(resumes, round) { context.getSharedPreferences("chaty_push_diag", Context.MODE_PRIVATE).getLong("last_at", 0L) }
+    fun appSettings() = runCatching {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    @Composable
+    fun line(ok: Boolean?, title: String, detail: String) {
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(when (ok) { true -> "✓"; false -> "✗"; null -> "…" }, color = when (ok) { true -> colors.primary; false -> colors.error; null -> colors.foregroundSecondary },
+                fontWeight = androidx.compose.ui.text.font.FontWeight.W700, modifier = Modifier.width(22.dp))
+            androidx.compose.foundation.layout.Column {
+                Text(title, color = colors.foreground, fontWeight = androidx.compose.ui.text.font.FontWeight.W600)
+                Text(detail, color = colors.foregroundSecondary, fontSize = 13.sp)
+            }
+        }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Message delivery on this phone") },
+        text = {
+            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                line(notificationsOn, "Notifications", if (notificationsOn) "Allowed" else "Blocked: Android hides every Chaty notification")
+                line(batteryFree, "Battery", if (batteryFree) "Unrestricted" else "Restricted: the phone may stop Chaty when it is closed. Set Battery to Unrestricted")
+                line(backgroundAllowed, "Background use", if (backgroundAllowed) "Allowed" else "Restricted: Android stops Chaty in the background")
+                val r = result
+                line(r?.connected, "Live connection to Chaty", when { r == null && !failed -> "Checking"; r?.connected == true -> "Connected now"; else -> "Not connected: messages reach this phone only by push" })
+                line(r?.let { it.pushReady && it.registeredHere == true }, "Push to this phone",
+                    when {
+                        failed -> "Could not reach the server to check"
+                        r == null -> "Checking"
+                        !r.pushReady -> "This phone has no push address from Google Play services"
+                        r.registeredHere == true -> "The server can push to this phone"
+                        r.registeredHere == false -> "The server has no push address for this phone (" + (r.serverDevices ?: 0) + " other). Messages and calls cannot wake it"
+                        else -> "Could not compare with the server"
+                    })
+                line(if (lastPush > 0) true else null, "Last push received",
+                    if (lastPush > 0) android.text.format.DateUtils.getRelativeTimeSpanString(lastPush).toString() else "None recorded on this build yet")
+                Text("On vivo, also turn on Auto-start for Chaty in i Manager or Settings, Apps.", color = colors.foregroundSecondary, fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                scope.launch { runCatching { com.example.chat.ServiceLocator.apiBackend.registerThisPhoneForPush() }
+                    runCatching { com.example.chat.notifications.PushRegistrationRecoveryWorker.enqueue(context) }
+                    kotlinx.coroutines.delay(1500); round++ }
+            }) { Text("Register again") }
+        },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                androidx.compose.material3.TextButton(onClick = { appSettings() }) { Text("App settings") }
+                androidx.compose.material3.TextButton(onClick = onClose) { Text("Close") }
+            }
+        },
+    )
 }

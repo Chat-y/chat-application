@@ -68,12 +68,61 @@ object ChatyNotifications {
     // fun consumeOpenRoom() { _pendingRoomId.value = null }
     private val _pendingRoomId = MutableStateFlow<String?>(null)
     val pendingRoomId: StateFlow<String?> = _pendingRoomId
-    fun requestOpenRoom(roomId: String?, nonce: String? = null) {
-        val request = nonce?.let { roomActions.remove(it) } ?: return
-        if (roomId != request.roomId || ServiceLocator.apiBackend.authSnapshot() !== request.owner) return
+    fun requestOpenRoom(roomId: String?, nonce: String? = null, userId: String? = null, signature: String? = null) {
+        // Owner, 2026-12-28: tapping a message notification opened Chaty but not the chat. The live notifications
+        // carried no chat at all, and the older ones only worked while the exact session that posted them was still
+        // in memory (a restart or a sign-in refresh lost them). A tap now carries the chat and the account it
+        // belongs to, signed with a key that only this phone holds, so it opens the right chat whenever it is tapped.
+        val current = ServiceLocator.apiBackend.authSnapshot()
+        val request = nonce?.let { roomActions.remove(it) }?.takeIf { it.roomId == roomId && it.owner.userId == current.userId }
+            ?: run {
+                if (roomId.isNullOrBlank() || userId.isNullOrBlank() || signature.isNullOrBlank()) return
+                if (!java.security.MessageDigest.isEqual(signature.toByteArray(), linkSignature(roomId, userId).toByteArray())) return
+                if (current.userId != userId) return
+                PendingRoomOpen(roomId, current)
+            }
         _pendingRoomOpen.value = request
         _pendingRoomId.value = request.roomId
     }
+
+    /** A tap on a push that the phone showed itself: opens [roomId] only within the account signed in now. */
+    fun requestOpenTrayRoom(roomId: String) {
+        if (roomId.isBlank() || roomId.length > 64 || !roomId.all { it.isLetterOrDigit() || it == '-' }) return
+        val current = ServiceLocator.apiBackend.authSnapshot()
+        if (current.userId.isNullOrBlank()) return
+        _pendingRoomOpen.value = PendingRoomOpen(roomId, current)
+        _pendingRoomId.value = roomId
+    }
+
+    /** Removes the content-free line the phone showed for [roomId] when Chaty could not start for its push. */
+    fun cancelTrayLine(context: Context, roomId: String) {
+        runCatching { androidx.core.app.NotificationManagerCompat.from(context).cancel("room_$roomId", 0) }
+    }
+
+    const val EXTRA_ROOM_USER = "room_user"
+    const val EXTRA_ROOM_SIG = "room_sig"
+
+    /** HMAC of the chat and account, with a random key kept in Chaty's private storage on this phone. */
+    fun linkSignature(roomId: String, userId: String): String {
+        val context = ServiceLocator.appContextOrNull() ?: return ""
+        val prefs = context.getSharedPreferences("chaty_notification_links", Context.MODE_PRIVATE)
+        val key = prefs.getString("k", null)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+            ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it)
+                prefs.edit().putString("k", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)).commit() }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }
+        return android.util.Base64.encodeToString(mac.doFinal("$userId|$roomId".toByteArray()), android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+    }
+
+    /** The intent a tap on a message notification sends: opens [roomId] for [userId]. */
+    fun openChatIntent(context: Context, roomId: String, userId: String): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_CHAT
+            putExtra(EXTRA_ROOM_ID, roomId)
+            putExtra(EXTRA_ROOM_USER, userId)
+            putExtra(EXTRA_ROOM_SIG, linkSignature(roomId, userId))
+            data = android.net.Uri.Builder().scheme("chaty").authority("open-chat").appendPath(roomId).build()
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
     /**
      * Opens [roomId] for the account that is signed in now, the same way a tap on the message notification does.
      * Used by Chaty's own island messages. Returns false when nobody is signed in or Android refuses the start.
