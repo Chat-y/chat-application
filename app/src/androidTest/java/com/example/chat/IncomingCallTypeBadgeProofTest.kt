@@ -64,8 +64,8 @@ class IncomingCallTypeBadgeProofTest {
                         }
                     }
                 }
-                assertTrue("${bundle.id}: call-type badge missing",
-                    dev.wait(Until.hasObject(By.desc(if (video) "Video call" else "Voice call")), 8000))
+                assertTrue("${bundle.id}: call type missing",
+                    dev.wait(Until.hasObject(By.text(if (video) "Incoming video call" else "Incoming voice call")), 8000))
                 shot("incoming-type-${bundle.id}-${if (video) "video" else "voice"}")
             } finally { scenario.close() }
         }

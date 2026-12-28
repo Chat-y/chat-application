@@ -79,11 +79,17 @@ fun FallingParticlesOverlay(
                 @Suppress("UNUSED_VARIABLE") val f = frame
                 for (item in items) {
                     val sp = (FallingSim.fontSizeDp(item) / density.fontScale).sp
-                    drawText(
-                        measurer, item.symbol,
-                        topLeft = Offset((item.x * size.width).toFloat(), (item.y * size.height).toFloat()),
-                        style = TextStyle(fontSize = sp, color = Color.White.copy(alpha = item.opacity.toFloat())),
+                    val left = (item.x * size.width).toFloat()
+                    val top = (item.y * size.height).toFloat()
+                    // Past the bottom or the right edge there is nothing to draw. Drawing there used to crash:
+                    // text measured against the space left below its top got a negative height near the bottom.
+                    if (top >= size.height || left >= size.width) continue
+                    // Measured without limits, then placed, so its position never shrinks the space it is laid out in.
+                    val layout = measurer.measure(
+                        item.symbol,
+                        style = TextStyle(fontSize = sp, color = Color.White.copy(alpha = item.opacity.toFloat().coerceIn(0f, 1f))),
                     )
+                    drawText(layout, topLeft = Offset(left, top))
                 }
             }
         }

@@ -82,7 +82,8 @@ data class ChatMessage(
         /** Exact port of ChatMessage.fromApi (lib/domain/models/chat_message.dart). */
         fun fromApi(json: Map<String, Any?>): ChatMessage {
             val senderName = json["sender_name"]?.toString() ?: ""
-            val rawContent = json["content"]?.toString() ?: ""
+            val link = com.example.chat.core.messages.ReplyLinkCodec.decode(json["content"]?.toString() ?: "")
+            val rawContent = link.text
             var parsedType = MessageType.text
             var parsedAttachment: MessageAttachment? = null
             var effectiveText = rawContent
@@ -200,6 +201,7 @@ data class ChatMessage(
                 type = parsedType,
                 text = effectiveText,
                 attachment = parsedAttachment,
+                replyToMessageId = link.replyToMessageId,
                 createdAt = parseIsoOrNow(json["created_at"]?.toString()),
                 editedAt = json["edited_at"]?.toString()?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() },
                 isDeletedForEveryone = json["is_deleted"] == true || json["deleted_at"] != null,

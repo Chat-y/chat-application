@@ -15,7 +15,7 @@ class ReactionFeedbackSourceTest {
         assertTrue(source.contains("if (changed && !reduceMotion)"))
         assertTrue(source.contains("ChatyMotion.reactionFeedbackScale"))
         assertTrue(source.contains("ChatyMotion.instantMs"))
-        assertTrue(source.contains("ChatyMotion.fastMs"))
+        assertTrue(source.contains("ChatySprings.reaction.spec("))
         assertTrue(source.contains("if (reduceMotion) 1f else scale.value"))
         assertFalse(source.contains("rememberInfiniteTransition"))
     }

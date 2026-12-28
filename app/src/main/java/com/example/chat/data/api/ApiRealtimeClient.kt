@@ -157,7 +157,7 @@ class ApiRealtimeClient(
      *  connected/connecting or signed out). Safe to call from any thread. */
     fun reconnectNow() = post {
         if (socket != null && (socketToken != token() || socketUrl != webSocketUrl() || socketScope !== connectionScopeIdentity())) cleanupLocked()
-        if (socket != null || connecting || token() == null) return@post
+        if (OfflineMode.on || socket != null || connecting || token() == null) return@post
         reconnectCancel?.cancel()
         reconnectCancel = null
         reconnectAttempt = 0
@@ -173,7 +173,8 @@ class ApiRealtimeClient(
      *  failure cleans up and schedules the 4s reconnect. */
     fun connect() = post {
         if (socket != null && (socketToken != token() || socketUrl != webSocketUrl() || socketScope !== connectionScopeIdentity())) cleanupLocked()
-        if (connecting || socket != null) return@post
+        // Turning offline mode off calls reconnectNow, so nothing needs to be scheduled here.
+        if (OfflineMode.on || connecting || socket != null) return@post
         val currentToken = token()
         if (currentToken.isNullOrBlank() || currentToken == com.example.chat.data.demo.DemoMode.TOKEN ||
             com.example.chat.data.demo.DemoMode.active) {
@@ -557,7 +558,7 @@ class ApiRealtimeClient(
                         val roomId = str(raw, "room_id") ?: ""
                         val newContent = str(raw, "content") ?: ""
                         val editedAt = parseIsoOrNow(str(raw, "edited_at") ?: str(raw, "updated_at"))
-                        listener?.onMessageEdited(roomId, msgId, newContent, editedAt)
+                        listener?.onMessageEdited(roomId, msgId, com.example.chat.core.messages.ReplyLinkCodec.decode(newContent).text, editedAt)
                     }
                 }
                 "message_deleted" -> {

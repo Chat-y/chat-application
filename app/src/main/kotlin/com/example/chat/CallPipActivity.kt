@@ -55,6 +55,8 @@ class CallPipActivity : ComponentActivity() {
             finishAndRemoveTask(); return
         }
         owner = captured; callId = live?.callId
+        // Opened from the call notification: show the app's own call screen, the same one as before.
+        if (intent.getBooleanExtra(EXTRA_OPEN_APP, false)) { returnToApp(); return }
         compact = ServiceLocator.nativeCallPip.isActive(this)
         enterWhenReady = !compact && intent.getBooleanExtra(EXTRA_ENTER, false)
         ServiceLocator.callSignaling.addStateListener(changed)
@@ -218,6 +220,11 @@ class CallPipActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(active, config)
         compact = active
         if (active) refreshPipActions() // Restore actions after Activity recreation while already in PiP.
+        // Expanding the floating window opens the app's own call screen, so the call looks the same as before it
+        // floated. A window that was swiped away is already stopped and is left alone.
+        if (!active && !isFinishing && valid() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            returnToApp()
+        }
         // Do not publish this separate task's PiP mode into MainActivity's navigation presentation.
     }
     override fun onDestroy() {
@@ -235,9 +242,10 @@ class CallPipActivity : ComponentActivity() {
         private const val EXTRA_CALL = "chaty.pip.call"
         private const val EXTRA_GENERATION = "chaty.pip.generation"
         private const val EXTRA_ENTER = "chaty.pip.enter"
+        private const val EXTRA_OPEN_APP = "chaty.pip.open_app"
         private const val STATE_CALL = "call"
         private const val STATE_GENERATION = "generation"
-        fun intentFor(context: Context, enter: Boolean = false): Intent? {
+        fun intentFor(context: Context, enter: Boolean = false, openApp: Boolean = false): Intent? {
             val api = ServiceLocator.apiBackend
             val captured = api.authSnapshot()
             var target: Intent? = null
@@ -247,6 +255,7 @@ class CallPipActivity : ComponentActivity() {
                 }
                 if (session != null) target = Intent(context, CallPipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(EXTRA_CALL, session.callId).putExtra(EXTRA_GENERATION, captured.generation).putExtra(EXTRA_ENTER, enter)
+                    .putExtra(EXTRA_OPEN_APP, openApp)
             }
             return target
         }

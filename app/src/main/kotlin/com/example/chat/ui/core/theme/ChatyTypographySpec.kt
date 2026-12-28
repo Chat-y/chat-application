@@ -3,6 +3,8 @@ package com.example.chat.ui.core.theme
 /** Pure resolver mirroring main.dart _applyTypographyStyle (family / letterSpacingDelta / Monospace Accent). */
 data class ChatyTypographySpec(val family: String?, val letterSpacingDelta: Double, val monospaceAccent: Boolean, val weight: Int? = null, val italic: Boolean = false) {
     companion object {
+        /** Mirrors ChatyBundledFonts.names (kept here so this resolver stays free of Android resources). */
+        val BUNDLED = setOf("Inter", "Manrope", "DM Sans", "Outfit", "Plus Jakarta", "Sora", "Urbanist", "Poppins", "Space Grotesk", "Playfair", "Lora", "JetBrains Mono")
         /**
          * [preset] = appearance typographyStyle; [universalPreset] = preferences.universal.fontStyle.
          * System Default appearance delegates to the universal font choice. The same effective
@@ -18,6 +20,7 @@ data class ChatyTypographySpec(val family: String?, val letterSpacingDelta: Doub
                 // generic-family approximations while claiming the real font.
                 "Comfortaa" -> "ofl-comfortaa"
                 "BEBASNEUE" -> "ofl-bebasneue"
+                in BUNDLED -> "bundled:$effective"
                 "Technical", "TRANSFORMERS" -> "monospace"
                 "ComicSans" -> "cursive"
                 "Bariol" -> "sans-serif-condensed"

@@ -5,9 +5,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CallBundleVisualProfileTest {
- @Test fun nineProfilesRemainDistinctWithoutColorForks() {
+ @Test fun everyProfileRemainsDistinctWithoutColorForks() {
   val profiles = CallBundleId.entries.map { callBundleVisualProfile(it) }
-  assertEquals(9, profiles.distinct().size)
+  assertEquals(CallBundleId.entries.size, profiles.distinct().size)
   profiles.forEach { p ->
    assertTrue(p.controlDiameterDp >= 48)
    assertTrue(p.columns in 2..4)

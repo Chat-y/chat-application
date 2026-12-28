@@ -11,18 +11,14 @@ class CallA11ySourceContractTest {
         return listOf(File(path), File("../$path")).first { it.exists() }.readText()
     }
     @Test fun localPreviewSwitchUses48DpButtonWithExistingCallback() {
-        val switch = source().substringAfter("// Draggable local preview PiP")
-            .substringBefore("if (setupError != null")
-        assertTrue(switch.contains("IconButton(\n                        onClick = onSwitchCamera,"))
+        val switch = source().substringAfter("// Draggable local preview PiP").substringBefore("private fun MissingCall")
+        assertTrue(switch.contains("IconButton(onClick = onSwitchCamera,"))
         assertTrue(switch.contains(".size(48.dp)"))
-        assertTrue(switch.contains("contentDescription = \"Switch camera\""))
-        assertFalse(switch.contains(".clickable { onSwitchCamera() }"))
+        assertTrue(switch.contains("semanticLabel = \"Switch camera\""))
     }
     @Test fun missingSessionCloseUsesTextButtonNotClickableText() {
-        val close = source().substringBefore("LaunchedEffect(session.callId, session.state)")
-        assertTrue(close.contains("import androidx.compose.material3.TextButton"))
-        assertTrue(close.contains("TextButton(\n                    onClick = onBack,"))
-        assertTrue(close.contains("Modifier.heightIn(min = 48.dp)"))
+        val close = source().substringAfter("private fun MissingCall")
+        assertTrue(close.contains("TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp))"))
         assertFalse(close.contains("modifier = Modifier.clickable { onBack() }"))
     }
 }

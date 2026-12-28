@@ -4,9 +4,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -69,9 +73,10 @@ fun HomeTagFilters(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val unreadChats = conversations.count { it.unreadCount > 0 }
             items(filters, key = { "filter:$it" }) { filter ->
                 TagPill(filter, selectedTagId == null && selectedFilter == filter, accent, fg, card,
-                    onClick = { onFilter(filter) })
+                    count = if (filter == "Unread") unreadChats else 0, onClick = { onFilter(filter) })
             }
             if (enabled) {
                 items(tags, key = { "tag:${it.id}" }) { tag ->
@@ -79,7 +84,7 @@ fun HomeTagFilters(
                         onClick = { onTag(tag.id) }, onLongClick = { editing = tag })
                 }
                 item(key = "create-tag") {
-                    TagPill("+", false, accent, fg, card, "Create local tag", onClick = { create = true })
+                    TagPill("+", false, accent, fg, card, "Create local tag", addTag = true, onClick = { create = true })
                 }
             }
         }
@@ -98,8 +103,44 @@ fun HomeTagFilters(
 @Composable
 private fun TagPill(
     text: String, selected: Boolean, accent: Color, fg: Color, card: Color,
-    label: String = text, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
+    label: String = text, count: Int = 0, addTag: Boolean = false, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
 ) {
+    // Redesigned (owner, 2026-12-25): compact capsules; the chosen one fills with the accent, the rest sit quietly
+    // with no outline; Unread carries its count; "+" is a round add-tag button.
+    val fill by androidx.compose.animation.animateColorAsState(if (selected) accent else fg.copy(alpha = .07f),
+        androidx.compose.animation.core.tween(220), label = "chipFill")
+    val onAccent = if (accent.luminance() > .5f) Color(0xFF101418) else Color.White
+    val ink by androidx.compose.animation.animateColorAsState(if (selected) onAccent else fg.copy(alpha = .82f),
+        androidx.compose.animation.core.tween(220), label = "chipInk")
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(selected) { if (selected) { pop.snapTo(.92f); pop.animateTo(1f, androidx.compose.animation.core.spring(.5f, 600f)) } }
+    val shape = RoundedCornerShape(100.dp)
+    Box(
+        Modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .semantics { contentDescription = if (count > 0) "$label, $count unread" else label; this.selected = selected }
+            .then(if (onLongClick == null) Modifier.selectable(selected, role = Role.Tab, onClick = onClick)
+                else Modifier.combinedClickable(role = Role.Tab, onClick = onClick,
+                    onLongClickLabel = "Edit local tag", onLongClick = onLongClick)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(Modifier.height(38.dp).then(if (addTag) Modifier.width(38.dp) else Modifier).background(fill, shape)
+            .padding(horizontal = if (addTag) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            if (addTag) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.add, size = 18.dp, semanticLabel = null, color = ink)
+            } else {
+                Text(text, color = ink, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                if (count > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).background(if (selected) onAccent.copy(alpha = .22f) else accent, shape)
+                        .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                        Text(if (count > 99) "99+" else "$count", color = if (selected) onAccent else onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+    if (false) {
     // Box(
     // Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
     // .clip(RoundedCornerShape(percent = 50))
@@ -117,6 +158,7 @@ private fun TagPill(
         modifier = Modifier.semantics { contentDescription = label },
         onLongClick = onLongClick, onLongClickLabel = "Edit local tag",
     )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -192,28 +234,35 @@ private fun HomeTagEditor(
                     verticalAlignment = Alignment.CenterVertically) {
                     // Previous stock text action:
                     // TextButton(onClick = onDismiss, enabled = !busy && !retry) { Text("Back") }
-                    com.example.chat.ui.kit.ChatyTextButton(
-                        label = "Back",
-                        onClick = onDismiss,
-                        enabled = !busy && !retry,
-                    )
-                    Text(if (target == null) "Create tag" else "Edit tag", color = fg,
-                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    // Owner, 2026-12-28: the tag screen is redrawn like Chaty's other pages: a back arrow, a title with a
+                    // short line under it, a filled Save button, and chats shown with their photos in one card.
+                    // Previous: a "Back" text button, the title, and a plain "Save" text button.
+                    androidx.compose.material3.IconButton(onClick = onDismiss, enabled = !busy && !retry) {
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = "Back", color = fg)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(if (target == null) "Create tag" else "Edit tag", color = fg,
+                            style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.W700)
+                        Text("Group chats under one filter on Home", color = Color(theme.secondaryTextColor), fontSize = 12.sp)
+                    }
                     // Previous stock text action:
                     // TextButton(onClick = { save() }, enabled = !busy && !blocked && name.isNotBlank()) {
                     //                         Text(if (busy) "Saving..." else if (retry) "Retry save" else "Save")
                     //                     }
-                    com.example.chat.ui.kit.ChatyTextButton(
-                        label = if (busy) "Saving..." else if (retry) "Retry save" else "Save",
-                        onClick = { save() },
-                        enabled = !busy && !blocked && name.isNotBlank(),
-                    )
+                    val canSave = !busy && !blocked && name.isNotBlank()
+                    Box(Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50))
+                        .background(if (canSave) accent else accent.copy(alpha = 0.3f))
+                        .clickable(enabled = canSave, role = Role.Button) { save() }
+                        .padding(horizontal = 18.dp, vertical = 9.dp)) {
+                        Text(if (busy) "Saving…" else if (retry) "Retry save" else "Save", color = Color(theme.onAccentColor),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.W700)
+                    }
                 }
             },
         ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).imePadding().navigationBarsPadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Text("Local to this account. Existing chats only; no chats or invites are created.", color = fg)
+            Text("Only on this phone. It sorts the chats you already have; nobody is told.", color = Color(theme.secondaryTextColor), fontSize = 13.sp)
             // OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth().padding(top = 12.dp),
             // label = { Text("Tag name") }, shape = RoundedCornerShape(100.dp), singleLine = true, enabled = !locked)
             com.example.chat.ui.kit.ChatyTaskField(
@@ -230,24 +279,32 @@ private fun HomeTagEditor(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 label = "Search existing chat names", singleLine = true, enabled = !locked,
             )
-            Text("${members.intersect(liveVisible).size} visible chats selected", color = fg, modifier = Modifier.padding(vertical = 10.dp))
+            val picked = members.intersect(liveVisible).size
+            Text(if (picked == 1) "1 chat selected" else "$picked chats selected", color = accent, fontSize = 13.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.W600, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp))
             val matches = visibleConversations.distinctBy { it.id }.filter {
                 query.isBlank() || (titles[it.id] ?: it.title).contains(query, ignoreCase = true)
             }
-            Column(Modifier.fillMaxWidth()) {
-                matches.forEach { chat ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(theme.surfaceColor))) {
+                matches.forEachIndexed { index, chat ->
                     val checked = chat.id in members
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    val fill by androidx.compose.animation.animateColorAsState(if (checked) accent else Color.Transparent, label = "tagCheck")
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
                         .toggleable(checked, enabled = !locked, role = Role.Checkbox) {
                             members = if (it) members + chat.id else members - chat.id
-                        }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(26.dp).background(if (checked) accent else Color.Transparent, CircleShape)
-                            .border(2.dp, if (checked) accent else fg.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
-                            if (checked) Text("✓", color = Color(theme.onAccentColor))
-                        }
+                        }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val title = titles[chat.id] ?: chat.title
+                        HomeAvatar(initials = chat.avatarInitials ?: title.take(2).uppercase(),
+                            color = parseAvatarColorHex(chat.avatarColorHex, accent), size = 42f, shape = "circle", url = chat.avatarUrl)
                         Spacer(Modifier.width(12.dp))
-                        Text(titles[chat.id] ?: chat.title, color = fg, modifier = Modifier.weight(1f))
+                        Text(title, color = fg, fontWeight = androidx.compose.ui.text.font.FontWeight.W600, modifier = Modifier.weight(1f))
+                        Box(Modifier.size(24.dp).background(fill, CircleShape)
+                            .border(2.dp, if (checked) accent else fg.copy(alpha = .35f), CircleShape), contentAlignment = Alignment.Center) {
+                            if (checked) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = null,
+                                color = Color(theme.onAccentColor), modifier = Modifier.size(15.dp))
+                        }
                     }
+                    if (index < matches.lastIndex) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(1.dp).background(fg.copy(alpha = 0.06f)))
                 }
                 if (matches.isEmpty()) Text("No existing chats match.", color = fg)
             }

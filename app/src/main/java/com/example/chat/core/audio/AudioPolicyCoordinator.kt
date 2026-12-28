@@ -83,10 +83,26 @@ class AudioPolicyCoordinator(
 
             try {
                 capabilityService.beginCommunicationSession()
-                val caps = capabilityService.setPreferredRoute(
+                // A connected Bluetooth or wired headset wins over the speaker or earpiece default (owner, 2026-12-25).
+                val live = runCatching { capabilityService.refreshCapabilities(AudioUseCase.communication).availableRoutes }.getOrDefault(emptyList())
+                val startRoute = if (initialRoute == AudioOutputRoute.speaker || initialRoute == AudioOutputRoute.receiver || initialRoute == AudioOutputRoute.systemDefault) {
+                    when {
+                        AudioOutputRoute.bluetooth in live -> AudioOutputRoute.bluetooth
+                        AudioOutputRoute.wiredHeadset in live -> AudioOutputRoute.wiredHeadset
+                        AudioOutputRoute.usb in live -> AudioOutputRoute.usb
+                        else -> initialRoute
+                    }
+                } else initialRoute
+                var caps = capabilityService.setPreferredRoute(
                     AudioUseCase.communication,
-                    initialRoute,
+                    startRoute,
                 )
+                // Owner's 20:27 report: with Bluetooth connected, calls failed to set up. When the phone refuses the
+                // headset route, start on the usual speaker or earpiece instead of failing the whole call.
+                if (caps.failureKind != null && startRoute != initialRoute) {
+                    recordEvent("Headset route refused; using default", error = caps.failureKind.name)
+                    caps = capabilityService.setPreferredRoute(AudioUseCase.communication, initialRoute)
+                }
                 if (caps.failureKind != null) {
                     _state = AudioSessionState.failed
                     recordEvent("Native call audio setup failed", error = caps.failureKind.name)

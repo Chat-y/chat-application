@@ -1,6 +1,6 @@
 package com.example.chat.island.engine
 
-import com.example.chat.island.ui.components.IslandIcon as Icon
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,11 +14,11 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.example.chat.MainActivity
 import com.example.chat.R
+import com.example.chat.island.core.IslandControl
 import com.example.chat.island.core.IslandSettings
 import com.example.chat.island.core.Perms
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -26,6 +26,10 @@ import kotlinx.coroutines.launch
 class IslandService : Service() {
     private val lifetime = MainScope()
     private var window: IslandOverlay? = null
+    /** Android reports a withdrawn "display over other apps" here, on any thread. */
+    private val accessChanged = AppOpsManager.OnOpChangedListener { _, _ ->
+        lifetime.launch { IslandControl.reconcile(applicationContext) }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -46,6 +50,9 @@ class IslandService : Service() {
                 }
             }
         }
+        try {
+            getSystemService(AppOpsManager::class.java)?.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, accessChanged)
+        } catch (_: Exception) {}
         running.value = true
     }
 
@@ -70,7 +77,6 @@ class IslandService : Service() {
             setContentText(getString(R.string.notif_text))
             setContentTitle(getString(R.string.notif_title))
             setCategory(NotificationCompat.CATEGORY_SERVICE)
-            setColor(0xFF7B3DF5.toInt())
             setShowWhen(false)
             setSilent(true)
             setOngoing(true)
@@ -80,6 +86,7 @@ class IslandService : Service() {
     override fun onDestroy() {
         val previous = window
         window = null
+        try { getSystemService(AppOpsManager::class.java)?.stopWatchingMode(accessChanged) } catch (_: Exception) {}
         lifetime.cancel()
         previous?.hide()
         running.value = false
@@ -90,13 +97,5 @@ class IslandService : Service() {
 
     companion object {
         val running = MutableStateFlow(false)
-        val active: Flow<Boolean> = combine(running, IslandA11yService.connected, IslandSettings.enabled) {
-            foreground, accessibility, requested -> requested && (foreground || accessibility)
-        }
-
-        fun isActive(): Boolean {
-            if (!IslandSettings.enabled.value) return false
-            return running.value || IslandA11yService.connected.value
-        }
     }
 }

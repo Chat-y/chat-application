@@ -48,6 +48,8 @@ object ServiceLocator {
 
     @Volatile
     private var appContext: Context? = null
+    /** The application context once [init] has run, for code that must not throw before it. */
+    fun appContextOrNull(): Context? = appContext
 
     /** R5 in-app chat font size (approved responsive plan 8 Nov 2026):
      *  Small 0.85 / Default 1.0 / Large 1.15, applied to chat message text
@@ -70,6 +72,9 @@ object ServiceLocator {
      *  Called once from ChatyApplication.onCreate. */
     fun init(context: Context) {
         appContext = context.applicationContext
+        // Developer options work only while Developer mode is on, so airplane mode in Chaty is restored only then.
+        com.example.chat.ui.settings.developer.DeveloperFeatureGuard.restoreOffline(context)
+        com.example.chat.ui.kit.LiquidGlassQuality.load(context)
         // Finish crash recovery before UI/staging can be admitted. Never race live files.
         try { sweepSecureAttachmentPartials() }
         catch (_: Exception) {
@@ -628,9 +633,14 @@ object ServiceLocator {
         com.example.chat.data.media.MediaDownloadManager(
             scope = appScope,
             resolver = attachmentResolver,
-            downloader = com.example.chat.data.media.ResumableMediaDownloader(
-                client = okhttp3.OkHttpClient(),
+            // Large files come down in 10 parts at once on this phone, then are joined; small ones keep one stream.
+            downloader = com.example.chat.data.media.SegmentedMediaDownloader(
+                client = com.example.chat.data.api.ChatyOkHttp.shared,
                 maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
+                fallback = com.example.chat.data.media.ResumableMediaDownloader(
+                    client = com.example.chat.data.api.ChatyOkHttp.shared,
+                    maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
+                ),
             ),
             partsRoot = java.io.File(requireContext().noBackupFilesDir, "chaty_dl_parts"),
             online = online,
@@ -788,7 +798,7 @@ object ServiceLocator {
             lockStore = localLockService,
             auth = SessionAndApiAuthSource(GoTrueAuthPlane(sessionManager), ApiBackendAuthPlane(apiBackend)),
             scope = appScope,
-        )
+        ).also { com.example.chat.ui.settings.developer.DeveloperFeatureGuard.attach(it) }
     }
 
     private val snapshotCache: LocalSnapshotCacheService by lazy { LocalSnapshotCacheService(requireContext()) }
@@ -1527,6 +1537,12 @@ object ServiceLocator {
                 }
             },
             lowDataUsageEnabled = { callPresentationPrefs.value.lowDataUsageEnabled },
+            // Call sessions (owner, 2026-12-28): calls connect through Chaty's own backend when no direct path exists.
+            callSessions = com.example.chat.data.services.CallSessionClient {
+                val scope = apiBackend.authSnapshot()
+                val token = scope.token?.takeIf { it.isNotBlank() }
+                if (token == null || scope.baseUrl.isBlank()) null else scope.baseUrl to token
+            },
             captureAccountScope = { apiBackend.authSnapshot() },
             accountScopeValid = { expected -> apiBackend.authSnapshot() === expected },
             accountScopeGuard = { expected, action ->

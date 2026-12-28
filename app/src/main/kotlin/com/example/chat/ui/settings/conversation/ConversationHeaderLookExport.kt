@@ -52,7 +52,7 @@ internal fun ConversationHeaderLookExport(state: ConversationPreferences) {
         }
     }
     com.example.chat.ui.kit.GbCardContainer(headerText = strings.getString(com.example.chat.R.string.conv_proposal_header_look)) {
-        androidx.compose.material3.Text(strings.getString(com.example.chat.R.string.conv_proposal_header_look_scope))
+        com.example.chat.ui.settings.ChatySettingsNote(strings.getString(com.example.chat.R.string.conv_proposal_header_look_scope))
         com.example.chat.ui.kit.GbSettingRow(title = strings.getString(com.example.chat.R.string.conv_proposal_include_header_visibility),
             subtitle = strings.getString(com.example.chat.R.string.conv_proposal_header_visibility_warning), subtitleMaxLines = 1,
             switchValue = includeVisibility, onSwitchChanged = { includeVisibility = it })
@@ -64,7 +64,7 @@ internal fun ConversationHeaderLookExport(state: ConversationPreferences) {
             try { destination.launch("chaty-header-look.json") }
             catch (_: Exception) { pendingJson = null; feedback = com.example.chat.R.string.conv_proposal_look_save_failed }
         }) { androidx.compose.material3.Text(strings.getString(com.example.chat.R.string.conv_proposal_export_header_look)) }
-        feedback?.let { androidx.compose.material3.Text(strings.getString(it)) }
+        feedback?.let { com.example.chat.ui.settings.ChatySettingsNote(strings.getString(it)) }
     }
 }
 

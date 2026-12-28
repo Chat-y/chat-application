@@ -109,7 +109,7 @@ class AuthScreensPixelProofTest {
         awaitText("Welcome to Chaty")
 
         clickText("Register")
-        awaitText("Everything You Need!")
+        awaitText("Register")
         capture("03-register")
 
         device.pressBack()

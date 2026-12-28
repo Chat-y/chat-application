@@ -52,7 +52,7 @@ private const val DECODED_CACHE_BYTES = 4 * 1024 * 1024
  *  downsampled on a decoded-pixel budget and max dimension
  *  (PreviewImagePolicy), so even a very wide/short panorama cannot decode
  *  anywhere near full size or block the UI thread. */
-private suspend fun decodePreviewThumbnail(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) {
+internal suspend fun decodePreviewThumbnail(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (!PreviewImagePolicy.accepts(bounds.outWidth, bounds.outHeight)) return@withContext null

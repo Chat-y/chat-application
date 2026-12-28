@@ -21,6 +21,8 @@ object LauncherIconAliasPlan {
     /** Dart LauncherIconVariant names in declaration order. */
     val ALIASES: List<String> = listOf(
         "bird", "warm", "outline", "obsidian", "glass", "signal", "fold",
+        // From the notification icon designs, with festival versions (owner, 2026-12-25).
+        "dots", "ring", "santa", "diya",
     )
 
     /** The variant the installed .MainActivity launcher entry represents. */

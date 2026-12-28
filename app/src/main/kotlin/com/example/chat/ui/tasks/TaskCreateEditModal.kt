@@ -1,8 +1,11 @@
 package com.example.chat.ui.tasks
 
+import com.example.chat.ui.kit.chatyBudReveal
 import androidx.compose.foundation.selection.selectableGroup
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -257,9 +260,17 @@ fun TaskCreateEditModal(
             initialValue = androidx.compose.material3.SheetValue.Expanded,
         )
     }
-    ModalBottomSheet(sheetState = sheetState, tonalElevation = 0.dp, containerColor = com.example.chat.ui.theme.LocalAppColors.current.surfaceElevated, dragHandle = null, shape = com.example.chat.ui.kit.ChatyModalShape, onDismissRequest = { if (!isSaving) onDismiss() }) {
+    // The sheet buds out of the button that opened it, at the lower right, and swells into place, like a cell dividing.
+    val sheetBud = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val sheetReduceMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (sheetReduceMotion) sheetBud.snapTo(1f) else sheetBud.animateTo(1f, androidx.compose.animation.core.spring(0.74f, 300f))
+    }
+    ModalBottomSheet(sheetState = sheetState, tonalElevation = 0.dp, containerColor = androidx.compose.ui.graphics.Color.Transparent, dragHandle = null, shape = com.example.chat.ui.kit.ChatyModalShape, onDismissRequest = { if (!isSaving) onDismiss() }) {
         Column(
             modifier = Modifier
+                .chatyBudReveal({ sheetBud.value }, androidx.compose.ui.graphics.TransformOrigin(0.88f, 1f), com.example.chat.ui.kit.ChatyModalShape)
+                .background(com.example.chat.ui.theme.LocalAppColors.current.surfaceElevated, com.example.chat.ui.kit.ChatyModalShape)
                 // One bottom inset owner: max(IME, nav bar, cutout). Applied outside the scroller so the last rows
                 // (Priority/Due/Save) can scroll fully clear of the OS nav bar; the sheet surface still extends behind it.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
@@ -337,48 +348,34 @@ fun TaskCreateEditModal(
             }
             Spacer(Modifier.height(16.dp))
             Text("Due Date", color = colors.foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            // api uses a Wrap here: at large font scale the tiles wrap to the next line instead of crushing "Next Week" to one letter per line.
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                com.example.chat.ui.kit.ChatyChoiceTile(
-                    label = "No due date", selected = dueDate == null, enabled = !isSaving,
-                    onClick = { dueDate = null },
-                )
-                com.example.chat.ui.kit.ChatyChoiceTile(
-                    label = "Today 6 PM", enabled = !isSaving,
-                    onClick = {
-                        // P3 (Bandi 2026-11-17): after 18:00 "Today 6 PM" would be in the past
-                        // (instantly overdue); roll to tomorrow like Todoist/TickTick.
-                        // Prior: val now = java.time.ZonedDateTime.now()
-                        val now0 = java.time.ZonedDateTime.now()
-                        val now = if (now0.hour >= 18) now0.plusDays(1) else now0
-                        dueDate = now.withHour(18).withMinute(0).withSecond(0).withNano(0).toInstant()
-                    },
-                )
-                com.example.chat.ui.kit.ChatyChoiceTile(
-                    label = "Tomorrow", enabled = !isSaving,
-                    onClick = {
-                        val t = java.time.ZonedDateTime.now().plusDays(1)
-                        dueDate = t.withHour(18).withMinute(0).withSecond(0).withNano(0).toInstant()
-                    },
-                )
-                com.example.chat.ui.kit.ChatyChoiceTile(
-                    label = "Next Week", enabled = !isSaving,
-                    onClick = {
-                        val t = java.time.ZonedDateTime.now().plusDays(7)
-                        dueDate = t.withHour(18).withMinute(0).withSecond(0).withNano(0).toInstant()
-                    },
-                )
-            }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
+            // One field: tap to pick the date and time in Chaty's own picker. No quick-pick chips.
             val zone = ZoneId.systemDefault()
             val due = dueDate?.atZone(zone)
-            com.example.chat.ui.kit.ChatyChoiceTile(
-                label = if (due == null) "Choose due date" else "Due ${due.dayOfMonth.toString().padStart(2, '0')}/" +
-                    "${due.monthValue.toString().padStart(2, '0')}/${due.year} at " +
-                    "${due.hour.toString().padStart(2, '0')}:${due.minute.toString().padStart(2, '0')}",
-                onClick = { showDatePicker = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth(),
-            )
+            val is24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
+            val dueLabel = due?.format(java.time.format.DateTimeFormatter.ofPattern(if (is24) "EEE d MMM yyyy, HH:mm" else "EEE d MMM yyyy, h:mm a"))
+            val fieldShape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(fieldShape)
+                    .background(colors.foreground.copy(alpha = if (colors.isDark) 0.06f else 0.045f))
+                    .clickable(enabled = !isSaving, role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = "Choose due date and time") { showDatePicker = true }
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.calendar, semanticLabel = null,
+                    color = if (due == null) colors.foregroundSecondary else colors.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(dueLabel ?: "Add a date and time", Modifier.weight(1f).padding(vertical = 10.dp),
+                    color = if (due == null) colors.foregroundSecondary else colors.foreground, fontSize = 14.5.sp,
+                    fontWeight = if (due == null) FontWeight.Normal else FontWeight.SemiBold)
+                if (due != null) {
+                    androidx.compose.material3.IconButton(onClick = { dueDate = null }, enabled = !isSaving, modifier = Modifier.size(44.dp)) {
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = "Remove due date",
+                            color = colors.foregroundSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
             errorMessage?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -405,7 +402,7 @@ fun TaskCreateEditModal(
     } // key(configuration)
 
     if (showDatePicker) {
-        com.example.chat.ui.kit.ChatyTaskCalendar(dueDate ?: Instant.now(), { showDatePicker = false }) { selected ->
+        com.example.chat.ui.kit.ChatyDueDateTimePicker(dueDate, { showDatePicker = false }) { selected ->
             dueDate = selected
             showDatePicker = false
         }

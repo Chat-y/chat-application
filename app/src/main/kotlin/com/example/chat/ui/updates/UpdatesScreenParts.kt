@@ -1109,7 +1109,7 @@ internal fun StatusAudioPlayer(url: String, name: String, colors: ChatyColors) {
                 )
                 ChatyTextButton(onClick = ::loadSource, icon = Icons.Rounded.Refresh, label = stringResource(R.string.social_status_audio_retry))
             } else {
-                Slider(
+                com.example.chat.ui.kit.ChatyFluidSlider(
                     value = (seekPreview ?: positionMs.toFloat()).coerceIn(0f, (if (durationMs > 0) durationMs else 1).toFloat()),
                     onValueChange = { value ->
                         if (!released && !loading && !failed && durationMs > 0 &&

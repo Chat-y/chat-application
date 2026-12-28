@@ -6,7 +6,8 @@ import java.util.Locale
 
 object AppLanguage {
     val language = kotlinx.coroutines.flow.MutableStateFlow("")
-    fun load(context: Context) { language.value = saved(context) }
+    /** The island now always follows the system and Chaty language; an older saved choice is cleared. */
+    fun load(context: Context) { if (saved(context) != SYSTEM) set(context, SYSTEM); language.value = SYSTEM }
     const val SYSTEM = ""
     const val ENGLISH = "en"
     const val HINDI = "hi"

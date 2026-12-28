@@ -1,5 +1,6 @@
 package com.example.chat.ui.camera
 
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.chat.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,6 +91,11 @@ fun CameraZoomControls(current:Float,min:Float,max:Float,enabled:Boolean,forceSl
                     )
                 }
             }
+        } else if (!forceSlider) {
+            // Zoom dial (owner, 2026-12-25): tapping the zoom pill opens a half circle of zoom marks. Drag sideways
+            // to turn it; the mark under the top centre is the zoom. Tap the value to close it.
+            CameraZoomDial(proposed, min, max, presets, enabled, onClose = { expanded = false },
+                onTurn = { next -> proposed = clampCameraZoom(next, min, max); onZoom(proposed) }, latest = { latestCurrent })
         } else {
             // Horizontal slider (reference): live value above the track.
             Text(
@@ -165,3 +172,78 @@ fun CameraZoomControls(current:Float,min:Float,max:Float,enabled:Boolean,forceSl
         if(current>=4f) Text(stringResource(R.string.camera_zoom_warning),color=rememberCameraOverlayColors().content)
     }
 }
+
+
+/** The half-circle zoom dial. Marks run from [min] to [max] along the arc; dragging turns the dial. */
+@Composable
+private fun CameraZoomDial(value: Float, min: Float, max: Float, presets: List<Float>, enabled: Boolean,
+                           onClose: () -> Unit, onTurn: (Float) -> Unit, latest: () -> Float) {
+    val overlay = rememberCameraOverlayColors()
+    val zoomLabel = stringResource(R.string.camera_zoom)
+    val zoomState = stringResource(R.string.camera_zoom_ratio, value)
+    val reveal = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { reveal.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 320f)) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lastTick by remember { mutableStateOf(-1) }
+    // Log scale, so 1x to 2x gets as much room as 4x to 8x.
+    fun toF(z: Float) = if (max <= min) 0f else (kotlin.math.ln(z / min) / kotlin.math.ln(max / min)).coerceIn(0f, 1f)
+    fun fromF(f: Float) = min * kotlin.math.exp(f * kotlin.math.ln(max / min))
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(String.format(java.util.Locale.ROOT, if (value % 1f == 0f) "%.0fx" else "%.1fx", value),
+            color = overlay.accent, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.W800,
+            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(overlay.scrim).cameraActionFocusRing()
+                .clickable(enabled = enabled, onClick = onClose).padding(horizontal = 12.dp, vertical = 6.dp))
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.foundation.Canvas(
+            Modifier.fillMaxWidth().height(64.dp).clipToBounds()
+                .graphicsLayerAlpha(reveal.value)
+                .semantics {
+                    contentDescription = zoomLabel; stateDescription = zoomState
+                    progressBarRangeInfo = ProgressBarRangeInfo(value, min..max)
+                    setProgress { requested -> if (enabled) { onTurn(requested); true } else false }
+                }
+                .pointerInput(min, max, enabled) {
+                    if (!enabled) return@pointerInput
+                    var f = toF(latest())
+                    detectHorizontalDragGestures(onDragStart = { f = toF(latest()) }) { change, amount ->
+                        change.consume()
+                        // Dragging left turns the dial towards more zoom, like turning a lens ring.
+                        f = (f - amount / (size.width * 0.9f)).coerceIn(0f, 1f)
+                        val next = fromF(f)
+                        val tick = (next * 2f).toInt()
+                        if (tick != lastTick) { lastTick = tick; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                        onTurn(next)
+                    }
+                },
+        ) {
+            // A gentle lens-ring arc: a wide circle of which only the top band shows, so the dial stays a slim
+            // strip above the mode switcher instead of a disc covering it (owner screenshot, 2026-12-25).
+            val r = size.width * 0.95f * (0.9f + 0.1f * reveal.value)
+            val c = androidx.compose.ui.geometry.Offset(size.width / 2f, r + 16.dp.toPx())
+            val band = 40.dp.toPx()
+            drawArc(overlay.scrim, 180f, 180f, false,
+                androidx.compose.ui.geometry.Offset(c.x - r + band / 2f - 4.dp.toPx(), c.y - r + band / 2f - 4.dp.toPx()),
+                androidx.compose.ui.geometry.Size((r - band / 2f + 4.dp.toPx()) * 2f, (r - band / 2f + 4.dp.toPx()) * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = band))
+            val cur = toF(value)
+            // Marks: the current zoom sits at the top centre; others fan out to the sides.
+            val steps = 60
+            for (i in 0..steps) {
+                val f = i / steps.toFloat()
+                val angle = -90f + (f - cur) * 70f
+                if (angle < -150f || angle > -30f) continue
+                val rad = Math.toRadians(angle.toDouble())
+                val z = fromF(f)
+                val major = presets.any { kotlin.math.abs(it - z) < (max - min) / steps / 1.5f }
+                val len = (if (major) 14 else 7).dp.toPx()
+                val outer = androidx.compose.ui.geometry.Offset(c.x + r * kotlin.math.cos(rad).toFloat(), c.y + r * kotlin.math.sin(rad).toFloat())
+                val inner = androidx.compose.ui.geometry.Offset(c.x + (r - len) * kotlin.math.cos(rad).toFloat(), c.y + (r - len) * kotlin.math.sin(rad).toFloat())
+                drawLine(if (major) overlay.content else overlay.content.copy(alpha = .45f), inner, outer, (if (major) 2.2f else 1.2f).dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            // The pointer at the top centre.
+            drawCircle(overlay.accent, 4.dp.toPx(), androidx.compose.ui.geometry.Offset(c.x, c.y - r - 8.dp.toPx()))
+        }
+    }
+}
+
+private fun Modifier.graphicsLayerAlpha(a: Float): Modifier = this.graphicsLayer { alpha = a }

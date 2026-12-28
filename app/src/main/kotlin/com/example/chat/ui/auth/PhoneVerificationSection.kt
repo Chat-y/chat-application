@@ -5,16 +5,9 @@ import com.example.chat.ui.core.components.auth.ChatyUiTokens
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.unit.dp
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.Modifier
 import com.example.chat.ServiceLocator
 import com.example.chat.data.api.PhoneVerificationChallenge
@@ -29,6 +22,7 @@ import kotlinx.coroutines.launch
 internal fun PhoneVerificationSection(number: String?, tenant: String?, useDefault: Boolean, enabled: Boolean,
     onProof: (PhoneVerificationProof?) -> Unit) {
     val authCopy=com.example.chat.core.i18n.rememberAuthCopy()
+    val theme=com.example.chat.ui.theme.LocalThemeConfig.current
     key(number, tenant, useDefault) {
         val api = ServiceLocator.apiBackend
         val owner = remember { api.authSnapshot() }
@@ -56,12 +50,15 @@ internal fun PhoneVerificationSection(number: String?, tenant: String?, useDefau
             (error as? PhoneVerificationFailure)?.retryAfterSeconds?.let { retryAt = Instant.now().plusSeconds(it.toLong()) }
         }
         if (number != null) Column(Modifier.fillMaxWidth(),verticalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(ChatyUiTokens.touchGap)) {
-            Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.auth_phone_verification_optional))
-            OutlinedButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2).fillMaxWidth().heightIn(min = 48.dp), shape = ChatyUiTokens.cardShape,
-                enabled = enabled && number != null && !busy && proof == null && retryAt?.isAfter(now) != true,
+            Text(androidx.compose.ui.res.stringResource(com.example.chat.R.string.auth_phone_verification_optional),
+                color = authReadable(theme, theme.secondaryTextColor), fontSize = ChatyUiTokens.text12_5)
+            AuthSecondaryButton(
+                text = if (busy) authCopy("Working...") else if (retryAt?.isAfter(now) == true) authCopy("Resend available shortly") else if (challenge == null) authCopy("Verify number by SMS") else authCopy("Resend code"),
+                theme = theme,
+                enabled = enabled && !busy && proof == null && retryAt?.isAfter(now) != true,
                 onClick = {
-                    val target = number ?: return@OutlinedButton
-                    if (busy || api.authSnapshot() !== owner) return@OutlinedButton
+                    val target = number
+                    if (busy || api.authSnapshot() !== owner) return@AuthSecondaryButton
                     busy = true; status = null; code = ""
                     scope.launch {
                         try {
@@ -71,12 +68,12 @@ internal fun PhoneVerificationSection(number: String?, tenant: String?, useDefau
                         catch (error: Exception) { failure(error) }
                         finally { busy = false }
                     }
-                }) { Text(if (busy) authCopy("Working...") else if (retryAt?.isAfter(now) == true) authCopy("Resend available shortly") else if (challenge == null) authCopy("Verify number by SMS") else authCopy("Resend code")) }
+                })
             challenge?.let { pending ->
                 if (proof == null) {
-                    OutlinedTextField(value = code, onValueChange = { code = it.filter { ch -> ch in '0'..'9' }.take(6) },
-                        label = { Text(authCopy("Six-digit SMS code")) }, singleLine = true, enabled = enabled && !busy,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    AuthTextField(label = authCopy("Six-digit SMS code"), hintText = "", theme = theme, capsule = true, value = code,
+                        onValueChange = { if (enabled && !busy) code = it.filter { ch -> ch in '0'..'9' }.take(6) },
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, autofillTypes = listOf("SmsOtpCode"))
                     TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), enabled = enabled && !busy && code.length == 6, onClick = {
                         if (busy || api.authSnapshot() !== owner) return@TextButton
                         busy = true; status = null
@@ -93,7 +90,7 @@ internal fun PhoneVerificationSection(number: String?, tenant: String?, useDefau
                 }
             }
             // Prior: status?.let { Text(authCopy(it)) }
-            status?.let { Text(authCopy(it), modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) } // A1-42
+            status?.let { AuthNotice(authCopy(it), theme, if (proof != null) AuthNoticeTone.Success else AuthNoticeTone.Neutral) } // A1-42
             if (proof != null) TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { proof = null; challenge = null; code = ""; latestProof(null); status = authCopy("Number will be stored as unverified.") }, enabled = !busy) { Text(authCopy("Continue unverified")) }
         }
     }

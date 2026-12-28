@@ -10,10 +10,12 @@ class CallsIntegratorSourceGapTest {
     private fun source(relative: String): String =
         listOf(java.io.File("src/main/$relative"), java.io.File("app/src/main/$relative")).first { it.isFile }.readText()
         .lineSequence().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
-    @Test fun iosDeclineAndNextcloudCopyMatchRealActions() {
+    // Owner's request (24 Dec): every incoming design answers and declines by gesture, never by a tap.
+    @Test fun slidesKeepDeclineAndCompactUsesLanes() {
         val body = source("kotlin/com/example/chat/ui/calls/bundles/BundleIncomingCallView.kt")
-        assertTrue(body.contains("onConfirmed, onDecline, Modifier.fillMaxWidth()"))
-        assertTrue(body.contains("text = \"Swipe up to answer\""))
+        assertTrue(body.contains("AnswerSlider(choice.palette, choice.enabled, choice.onAccept, choice.onDecline)"))
+        assertTrue(body.contains("private fun DeclineLane("))
+        assertTrue(body.contains("private fun CompactAnswer("))
         assertFalse(body.contains("color = Color.White"))
     }
     @Test fun keypadChecksSystemPolicyAtEachTapAndWaitsForInitiation() {

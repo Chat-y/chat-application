@@ -85,24 +85,8 @@ fun TaskPriorityBadge(priority: TaskPriority, colors: TaskColors) {
  *  the tasks surfaces never show it). */
 @Composable
 fun TaskAvatar(initials: String, colorHex: String?, size: Int, colors: TaskColors) {
-    // TAS-034: parse once per input instead of on every recomposition.
-    val parsed = androidx.compose.runtime.remember(colorHex, colors.primary) {
-        runCatching {
-            val clean = (colorHex ?: "").replace("#", "").replace("0x", "")
-            Color((if (clean.length == 6) "FF$clean" else clean).toLong(16))
-        }.getOrNull() ?: colors.primary
-    }
-    Box(
-        modifier = Modifier.size(size.dp).clip(CircleShape).background(parsed),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            initials,
-            color = Color.White,
-            fontSize = (size * 0.38).sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
+    com.example.chat.ui.chats.home.HomeAvatar(initials = initials,
+        color = com.example.chat.ui.chats.home.parseAvatarColorHex(colorHex, colors.primary), size = size.toFloat(), shape = "circle")
 }
 
 /** Exact port of the delete confirmation from task_detail_screen.dart. */

@@ -36,12 +36,11 @@ class NotificationToastCardGapTest {
                         model.value = withToastCardSlice(ToastCardType.online, model.value,
                             change(toastCardSlice(ToastCardType.online, model.value)))
                     },
-                    pickColor = { _, _, _, _ -> }, showRingtoneModal = { _, _ -> },
-// Previous implementation retained:                     showPositionModal = { _, _ -> }, ringtoneSubtitle = { it }, colorSubtitle = { _, fallback -> fallback })
+                    pickColor = { _, _, _, _ -> },
                     showPositionModal = { _, _ -> })
             }
         }
-        rule.onNodeWithText("Show online toasts").assertIsOn().performClick().assertIsOff()
+        rule.onNodeWithText("Show this alert").assertIsOn().performClick().assertIsOff()
         rule.runOnIdle {
             assertFalse(model.value.onlineToastEnabled)
             ToastCardType.entries.filter { it != ToastCardType.online }.forEach { type ->
@@ -53,15 +52,14 @@ class NotificationToastCardGapTest {
     @Test fun everyTypeElevationToggleHasOneConsistentStateSource() {
         val type = mutableStateOf(ToastCardType.online)
         val model = mutableStateOf(NotificationToastPreferences(storyToastEnabled = true, profileToastEnabled = true))
-        val titles = mapOf(ToastCardType.online to "Contact Online Toast", ToastCardType.story to "Viewed Story Toast",
-            ToastCardType.profile to "Profile Toast", ToastCardType.typing to "Typing Toast")
+        val titles = mapOf(ToastCardType.online to "Someone comes online", ToastCardType.story to "Viewed Story Toast",
+            ToastCardType.profile to "Profile Toast", ToastCardType.typing to "Someone is typing to you")
         rule.setContent {
             ChatyTheme(ThemePresets.getSystemDefaultTheme(true)) {
                 ToastCardBody(type = type.value, ui = toastCardSlice(type.value, model.value), radius = 8.0,
                     onRadiusChange = {}, onChanged = { change ->
                         model.value = withToastCardSlice(type.value, model.value, change(toastCardSlice(type.value, model.value)))
-                    }, pickColor = { _, _, _, _ -> }, showRingtoneModal = { _, _ -> },
-// Previous implementation retained:                     showPositionModal = { _, _ -> }, ringtoneSubtitle = { it }, colorSubtitle = { _, fallback -> fallback })
+                    }, pickColor = { _, _, _, _ -> },
                     showPositionModal = { _, _ -> })
             }
         }
@@ -76,7 +74,6 @@ class NotificationToastCardGapTest {
         var observedScale = 0f
         var observedDark = false
         rule.setContent {
-// Previous implementation retained:             ChatyTheme(ThemePresets.getSystemDefaultTheme(false)) {
             ChatyTheme(ThemePresets.getSystemDefaultTheme(true)) {
                 ToastPreviewFrame {
                     val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale

@@ -1,5 +1,8 @@
 package com.example.chat.ui.navigation
 
+import com.example.chat.ui.settings.appicon.drawChatyRootMark
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.example.chat.ui.kit.chatyPredictiveBack
 
 import com.example.chat.core.templates.ChatyNavigationDestinationIds
@@ -128,9 +131,6 @@ fun MainNavigationShell(
     rootHeaderExtension: (@Composable () -> Unit)? = null,
     homeHeaderController: HomeHeaderController? = null,
     accountSessionIdentity: Any? = null,
-    homeToolRequest: com.example.chat.ui.chats.home.HomeToolRequest? = null,
-    onHomeToolDestinationCancelled: (com.example.chat.ui.chats.home.HomeToolRequest) -> Unit = {},
-    onHomeToolDestinationReady: (com.example.chat.ui.chats.home.HomeToolRequest) -> Unit = {},
 ) {
     androidx.compose.runtime.key(accountSessionIdentity) {
     val scope = rememberCoroutineScope()
@@ -200,33 +200,6 @@ fun MainNavigationShell(
         requestPage(next)
     }
 
-    // Tools route through the same mutation owner; publication happens only on settle.
-    androidx.compose.runtime.LaunchedEffect(homeToolRequest, catalogRevision, accountSessionIdentity) {
-        val request = homeToolRequest ?: return@LaunchedEffect
-        var delivered = false
-        try {
-            val chatsIndex = allDestinationIds.indexOf(ChatyNavigationDestinationIds.chats)
-            if (chatsIndex >= 0 && !previewOnly && request.owner === accountSessionIdentity) {
-                requestPage(chatsIndex)
-                val toolRevision = navigationRevision
-                androidx.compose.runtime.snapshotFlow {
-                    navigationRevision != toolRevision ||
-                        (requestedPage == null && !pagerState.isScrollInProgress)
-                }.first { it }
-                if (navigationRevision == toolRevision &&
-                    allDestinationIds.getOrNull(pagerState.settledPage) == ChatyNavigationDestinationIds.chats) {
-                    delivered = true
-                    onHomeToolDestinationReady(request)
-                }
-            }
-        } finally {
-            // Key/account/unmount cancellation is not a user rejection. The successor
-            // effect retains the same request; only active-effect supersession reports it.
-            if (!delivered && kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true)
-                onHomeToolDestinationCancelled(request)
-        }
-    }
-
     fun handleRootBack() {
         if (requestedPage != null || pagerState.isScrollInProgress) {
             // Pending navigation never walks stale history. Supersede it with Home.
@@ -289,17 +262,41 @@ fun MainNavigationShell(
     // Keep header/FAB ownership steady throughout a gesture; settled-page publication
     // changes the active destination only after content lands.
     val presentationIndex = effectiveIndex
+    // Only the dock's moving mark follows the pager, and only while drawing. Selection, headers and
+    // the FAB still change when the page settles. Reduced motion rests on the settled destination.
+    val dockTravel: (() -> com.example.chat.ui.kit.LiquidTravel?)? =
+        if (previewOnly || reduceRootMotion) null else ({
+            com.example.chat.ui.kit.LiquidIndicatorPolicy.travel(
+                position = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                settled = pagerState.settledPage,
+                target = pagerState.targetPage,
+                count = allDestinationIds.size,
+            )
+        })
     val presentationDestinationId = allDestinationIds.getOrElse(presentationIndex) { activeDestinationId }
+
+    // ONE UI and Default carry the title inside each page, see ChatyPageFrame.
+    val framesPages = prefs.oneUiRaisedCenterDock ||
+        (prefs.homeStyle?.let(HomePresetNormalizer::presentationNavigationMode) ?: navigationMode) == AppNavigationMode.oneUi
+
+    @Composable
+    fun framedScreen(id: String) {
+        if (framesPages && chatyFramesDestination(id)) ChatyPageFrame(id, colors, rootHeaderActions) { screenContent(id) }
+        else screenContent(id)
+    }
 
     @Composable
     fun pageContent() {
+        // Owner's crash report, 2026-12-25 21:00 (ClassCastException in the Home shell's composition). An early
+        // return from this local composable is one known way to break Compose's bookkeeping, so both paths are now
+        // plain branches. Previous: if (previewOnly) { ...; return } followed by the pager.
         if (previewOnly) {
-            com.example.chat.ui.profile.ProfileBannerSelection(bannerPlaybackSelected) { screenContent(activeDestinationId) }
-            return
-        }
-        HorizontalPager(
+            com.example.chat.ui.profile.ProfileBannerSelection(bannerPlaybackSelected) { framedScreen(activeDestinationId) }
+        } else HorizontalPager(
             state = pagerState,
-            key = { index -> allDestinationIds[index] },
+            // Turning "Separate chats and groups" on or off changes the page list while the pager is laid out;
+            // a stale index must not throw.
+            key = { index -> allDestinationIds.getOrElse(index) { "destination-$index" } },
             userScrollEnabled = !previewOnly,
             modifier = Modifier.chatyPredictiveBack(predictiveBack, enabled = !reduceRootMotion).fillMaxSize(),
             // User directive ("smooth" tab swipes): precompose the adjacent page so a
@@ -327,7 +324,7 @@ fun MainNavigationShell(
                 pageStates.SaveableStateProvider(destinationId) {
                     com.example.chat.ui.profile.ProfileBannerSelection(
                         bannerPlaybackSelected && !pagerState.isScrollInProgress && index == pagerState.settledPage,
-                    ) { screenContent(destinationId) }
+                    ) { framedScreen(destinationId) }
                 }
             }
         }
@@ -446,6 +443,7 @@ fun MainNavigationShell(
                 rootHeaderActions = rootHeaderActions,
                 animationsDisabled = prefs.animationsDisabled,
                 mode = navMode,
+                dockTravel = dockTravel,
                 colors = colors,
                 navItemIds = allDestinationIds,
                 selectedIndex = presentationIndex,
@@ -476,6 +474,7 @@ fun MainNavigationShell(
                         colors = colors,
                         template = template,
                         styleName = prefs.bottomBarStyle,
+                        dockTravel = dockTravel,
                         navItemIds = navItemIds,
                         selectedIndex = bottomNavSelectedIndex,
                         primaryCount = primaryIds.size,
@@ -783,6 +782,14 @@ fun NavDestinationIcon(
     tint: Color = Color.Unspecified,
     selected: Boolean = false,
 ) {
+    // Chats uses Chaty's own outline mark (owner, 2026-12-25), the same bubble as the app icon.
+    if (id == com.example.chat.core.templates.ChatyNavigationDestinationIds.chats) {
+        val ink = if (tint != Color.Unspecified) tint else com.example.chat.ui.theme.LocalAppColors.current.foreground
+        androidx.compose.foundation.Canvas(modifier.size(size.dp).semantics { contentDescription = NavigationCatalog.labelFor(id) }) {
+            drawChatyRootMark(ink, this.size.width * (if (selected) 0.095f else 0.08f))
+        }
+        return
+    }
     val registryId = com.example.chat.ui.icons.chatyIconIdForNavDestination(id)
     if (registryId != null) {
         com.example.chat.ui.icons.ChatyIcon(

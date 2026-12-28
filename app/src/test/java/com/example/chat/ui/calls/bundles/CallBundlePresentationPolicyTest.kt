@@ -16,7 +16,7 @@ class CallBundlePresentationPolicyTest {
     }
     @Test fun unknownOrMissingBundleFallsBackWithoutLegacyTemplateInput() {
         for (raw in listOf(null, "", "corrupt", "sheet")) {
-            assertEquals(CallBundleId.APPLE_IOS, resolveCallBundlePresentation(raw, CallSessionState.connecting).bundleId)
+            assertEquals(CallBundleId.LIQUID_GLASS, resolveCallBundlePresentation(raw, CallSessionState.connecting).bundleId)
         }
     }
     @Test fun renamedOptionsPreserveStableIdsAndDistinctPresentation() {
@@ -25,9 +25,11 @@ class CallBundlePresentationPolicyTest {
         assertEquals(CallBundleId.CHATY_DEFAULT, old.bundleId)
         assertEquals(CallBundleId.APPLE_IOS, fresh.bundleId)
         assertNotEquals(old.template, fresh.template)
-        assertEquals("Apple iOS Call Experience", old.bundleId.displayName)
-        assertEquals("Chaty Default", fresh.bundleId.displayName)
-        assertEquals("Default", fresh.bundleId.badge)
+        assertEquals("Immersive", old.bundleId.displayName)
+        // The owner made Liquid Glass the Chaty default on Dec 24; apple_ios keeps its ID as the iOS design.
+        assertEquals("iOS", fresh.bundleId.displayName)
+        assertEquals("Chaty default", CallBundleId.LIQUID_GLASS.displayName)
+        assertEquals("Default", CallBundleId.LIQUID_GLASS.badge)
     }
     @Test fun outgoingStatesNeverOfferAnswerOrPrematureTimer() {
         for (state in listOf(CallSessionState.initiating, CallSessionState.ringing, CallSessionState.connecting, CallSessionState.reconnecting)) {
@@ -43,5 +45,12 @@ class CallBundlePresentationPolicyTest {
             assertFalse(spec.incoming)
             assertFalse(spec.showConnectedDuration)
         }
+    }
+    @Test fun tenDesignsAreOfferedAndEveryEarlierSavedIdStillResolves() {
+        assertEquals(10, CallBundleId.all.size)
+        assertEquals(CallBundleId.entries.toSet(), CallBundleId.all.toSet())
+        assertEquals(10, CallBundleId.all.map { it.displayName }.toSet().size)
+        for (id in listOf("chaty_default", "apple_ios", "samsung_one_ui", "google_phone_latest", "google_phone_classic", "vivo_iqoo",
+            "azure_ring_vertical", "mono_chevron_dark", "nextcloud_talk", "liquid_glass")) assertEquals(id, CallBundleId.fromId(id).id)
     }
 }

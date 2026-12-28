@@ -475,7 +475,7 @@ fun GbScreenScaffold(
                 .height(56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.padding(8.dp)) { ChatyBackButton(onPressed = onBack) }
+            Box(Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) { ChatyBackButton(onPressed = onBack) }
             Text(title, color = Color(config.primaryTextColor), fontSize = (titleSize * fs).sp, fontWeight = FontWeight.W700, letterSpacing = letterSpacing.sp)
         }
         Column(

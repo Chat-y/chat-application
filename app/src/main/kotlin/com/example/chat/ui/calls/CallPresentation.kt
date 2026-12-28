@@ -127,7 +127,7 @@ data class CallPresentationPreferences(
     /** Persisted CallScreenTemplate name for the ongoing call screen. */
     val ongoingCallTemplate: String = "chatyClassic",
     /** Persisted Call Experience Bundle identifier (atomic complete bundle). */
-    val callExperienceBundleId: String = "apple_ios",
+    val callExperienceBundleId: String = "liquid_glass",
     /** Empty means preserve existing message design until explicitly selected. */
     val messageExperienceBundleId: String = "",
 ) {
@@ -212,7 +212,7 @@ class CallPresentationPreferencesStore(
                 lowDataUsageEnabled = storage.getBool(LOW_DATA_USAGE_KEY) ?: false,
                 incomingCallTemplate = storage.getString(INCOMING_TEMPLATE_KEY) ?: "chatyClassic",
                 ongoingCallTemplate = storage.getString(ONGOING_TEMPLATE_KEY) ?: "chatyClassic",
-                callExperienceBundleId = pair?.get(0) ?: storage.getString(CALL_EXPERIENCE_BUNDLE_KEY) ?: "apple_ios",
+                callExperienceBundleId = pair?.get(0) ?: storage.getString(CALL_EXPERIENCE_BUNDLE_KEY) ?: "liquid_glass",
                 messageExperienceBundleId = pair?.get(1) ?: "",
             )
             isInitialized = true
@@ -264,7 +264,9 @@ class CallPresentationPreferencesStore(
     // Previous: Single storage commit and publication for Both. Cancellation writes nothing.
     /** Waiting is cancellable; an already-started commit and its publication finish together. */
     suspend fun applyExperienceBundle(bundleId: String, target: BundleApplyTarget) {
-        require(bundleId in setOf("chaty_default", "apple_ios", "samsung_one_ui", "google_phone_latest", "google_phone_classic", "vivo_iqoo", "azure_ring_vertical", "mono_chevron_dark", "nextcloud_talk"))
+        require(bundleId in setOf("chaty_default", "apple_ios", "samsung_one_ui", "google_phone_latest", "google_phone_classic", "vivo_iqoo", "azure_ring_vertical", "mono_chevron_dark", "nextcloud_talk", "liquid_glass"))
+        // There is no message layout under this name, so it may only be chosen for calls.
+        require(bundleId != "liquid_glass" || target == BundleApplyTarget.CALLS)
         initialize(); initializationComplete.await()
         writeMutex.withLock {
             val next = value.copy(

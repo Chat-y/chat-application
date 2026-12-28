@@ -38,7 +38,7 @@ class ComposerIconPreferenceProofTest {
                 scenario.onActivity { activity -> activity.setContent {
                     val theme = ThemePresets.getSystemDefaultTheme(false)
                     ChatyTheme(theme) {
-                        CompositionLocalProvider(LocalChatyIconTheme provides ChatyIconThemeId.chatySigil,
+                        CompositionLocalProvider(LocalChatyIconTheme provides ChatyIconThemeId.original,
                             LocalChatyIconVariants provides mapOf(ChatyIconId.send.name to variant.name)) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
                                 ChatEntryBar(entryStyle = com.example.chat.ui.chats.detail.STOCK_ENTRY_STYLE, colors = ComposerColors.resolve(theme),
@@ -61,8 +61,8 @@ class ComposerIconPreferenceProofTest {
                 screenshot.recycle()
                 return crop
             }
-            val first = show(ChatyIconThemeId.precisionContour)
-            val second = show(ChatyIconThemeId.monolithicCutout)
+            val first = show(ChatyIconThemeId.fineLine)
+            val second = show(ChatyIconThemeId.materialExpressive)
             try { assertFalse("Per-icon preference must affect actual composer pixels", first.sameAs(second)) }
             finally { first.recycle(); second.recycle() }
         }

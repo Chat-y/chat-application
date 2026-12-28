@@ -21,10 +21,11 @@ class HomePresentationPolicyTest {
             assertEquals("ONE UI", HomePresentationPolicy.navigationStyle(it))
         }
     }
+    // Owner, 2026-12-25: One UI looked the same as Chaty default; a saved One UI now shows Chaty default.
     @Test fun oneUiUsesOldDefaultPresentation() {
         listOf("ONE UI", "Cards").forEach {
-            assertEquals("Chaty Default", HomePresentationPolicy.listStyle(it))
-            assertEquals("WhatsApp UI Stock", HomePresentationPolicy.navigationStyle(it))
+            assertEquals(HomePresentationPolicy.listStyle("Chaty Default"), HomePresentationPolicy.listStyle(it))
+            assertEquals(HomePresentationPolicy.navigationStyle("Chaty Default"), HomePresentationPolicy.navigationStyle(it))
         }
     }
     @Test fun whatsappStockDoesNotFollowDefaultSwap() {

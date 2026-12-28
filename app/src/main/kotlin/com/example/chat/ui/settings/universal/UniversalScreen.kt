@@ -56,25 +56,10 @@ internal fun UniversalScaffold(
 ) {
     val config = LocalThemeConfig.current
     Column(Modifier.fillMaxSize().background(Color(config.backgroundColor))) {
-        Row(
-            Modifier.fillMaxWidth()
-                .background(Color(config.surfaceColor))
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .height(56.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.padding(8.dp)) { ChatyBackButton(onPressed = onBack) }
-            Text(
-                title,
-                color = Color(config.primaryTextColor),
-                fontSize = (19f * config.fontScale.toFloat()).sp,
-                fontWeight = FontWeight.W700,
-            )
-            if (actions != null) {
-                Spacer(Modifier.weight(1f))
-                actions()
-            }
-        }
+        com.example.chat.ui.kit.ChatyAppBar(
+            title = title, onBack = onBack,
+            actions = { if (actions != null) Row(verticalAlignment = Alignment.CenterVertically) { actions() } },
+        )
         Column(
             Modifier.weight(1f).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -98,50 +83,42 @@ fun UniversalScreen(
     onOpenStyles: () -> Unit,
     onOpenChatyIcons: () -> Unit,
     onOpenHideMedia: () -> Unit,
-    onOpenBackupRestore: () -> Unit,
     onOpenGeneralSettings: () -> Unit,
 ) {
-    UniversalScaffold(title = "Universal", onBack = onBack) {
+    UniversalScaffold(title = "Icons, fonts and emoji", onBack = onBack) {
         GbCardContainer {
             GbSettingRow(
                 icon = Icons.Rounded.Palette,
-                title = "Colors",
-                subtitle = "Universal Color, Actionbar, Background, Bars",
+                title = "Colours",
+                subtitle = "One colour for the whole app, bars and background",
                 hasSubScreen = true,
                 onTap = onOpenColors,
             )
             GbSettingRow(
                 icon = Icons.Rounded.Style,
-                title = "Styles (Look and feel)",
-                subtitle = "Launcher icons, Emoji variant, Notification icon, Font style",
+                title = "App icon, fonts and emoji",
+                subtitle = "How Chaty looks on your phone and in chats",
                 hasSubScreen = true,
                 onTap = onOpenStyles,
             )
             GbSettingRow(
                 icon = Icons.Rounded.AutoAwesomeMosaic,
-                title = "Universal Chaty Icons",
-                subtitle = "10 custom icon themes, live preview, individual catalogue",
+                title = "Icon pack",
+                subtitle = "The symbols used across Chaty",
                 hasSubScreen = true,
                 onTap = onOpenChatyIcons,
             )
             GbSettingRow(
                 icon = Icons.Rounded.VisibilityOff,
-                title = "Hide Media from gallery",
-                subtitle = "Photos, Videos, GIFs",
+                title = "Hide media from the gallery",
+                subtitle = "Photos, videos and GIFs",
                 hasSubScreen = true,
                 onTap = onOpenHideMedia,
             )
             GbSettingRow(
-                icon = Icons.Rounded.SettingsBackupRestore,
-                title = "Backup and restore",
-                subtitle = "Chaty Data, Media, Clear cache",
-                hasSubScreen = true,
-                onTap = onOpenBackupRestore,
-            )
-            GbSettingRow(
                 icon = Icons.Rounded.Tune,
-                title = "Settings",
-                subtitle = "Translation, Cards, Audio notifications, Image mods",
+                title = "Chat behaviour",
+                subtitle = "Translation, forwarding and gestures",
                 hasSubScreen = true,
                 onTap = onOpenGeneralSettings,
             )

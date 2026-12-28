@@ -9,7 +9,10 @@ object SenderClusterPolicy {
     fun positions(items: List<Item>): List<SenderClusterPosition> {
         fun joins(a: Item?, b: Item?): Boolean = a != null && b != null && a.eligible && b.eligible &&
             a.sender == b.sender && a.conversation == b.conversation &&
-            b.millis >= a.millis && b.millis - a.millis <= 120_000L &&
+            // Owner, 2026-12-28: like WhatsApp, a run of messages from one person stays one group all day, so the
+            // first has the rounded top, the last has the tail, and it closes the moment the other side writes.
+            // Previous rule: b.millis - a.millis <= 120_000L.
+            b.millis >= a.millis &&
             a.day == b.day
         return items.indices.map { i ->
             val before = joins(items.getOrNull(i - 1), items[i])
@@ -24,7 +27,7 @@ object SenderClusterPolicy {
         val m = row.anchor
         Item(m.senderId, m.conversationId, m.createdAt.toEpochMilli(),
             row.messages.size == 1 && m.type == MessageType.text && !m.isDeletedForEveryone &&
-                !m.isDeletedForMe && !m.isRevokedBySender && m.replyToMessageId == null,
+                !m.isDeletedForMe && !m.isRevokedBySender,
             m.createdAt.atZone(zone).toLocalDate().toString())
     })
 }

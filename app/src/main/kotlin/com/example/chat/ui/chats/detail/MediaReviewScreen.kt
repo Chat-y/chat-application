@@ -115,7 +115,7 @@ internal data class ReviewedMedia(
 /** MR-R4-048: the screen is a small state machine; mutation lives in the editor overlays. */
 private sealed interface ReviewState {
     data object Reviewing : ReviewState
-    data class Editing(val item: MediaReviewItem) : ReviewState
+    data class Editing(val item: MediaReviewItem, val tool: String? = null) : ReviewState
     data class Trimming(val item: MediaReviewItem) : ReviewState
 }
 
@@ -464,10 +464,10 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
         index = current.indexOfFirst { it.stableId == selectedId }.takeIf { it >= 0 } ?: to
     }
     /** MR-R5-010: a motion photo's edited copy keeps only the still frame; say so first. */
-    fun startEdit(media: MediaReviewItem) {
+    fun startEdit(media: MediaReviewItem, tool: String? = null) {
         scope.launch {
             if (isMotionPhoto(context, media)) snackbar.showSnackbar("Motion photo. The edited copy keeps the still frame; the motion part is not included.")
-            state = ReviewState.Editing(media)
+            state = ReviewState.Editing(media, tool)
         }
     }
     // MR-R5-002: restore a recent draft (captions + view-once) when the same items come back
@@ -513,7 +513,7 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
     )
     when (val active = state) {
         is ReviewState.Editing -> {
-            ImageEditorScreen(active.item.source,
+            ImageEditorScreen(active.item.source, initialTool = active.tool,
                 errorItemLabel = reviewItemErrorLabel(current.indexOfFirst { it.stableId == active.item.stableId }),
                 onCancel = { state = ReviewState.Reviewing },
                 onApply = { file ->
@@ -718,6 +718,7 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
                         onTap = { chromeVisible = true },
                         // MR-R3-045 original last argument: onEdit = if (pageItem.isCopyEditable()) ({ startEdit(pageItem) }) else null)
                         onEdit = if (pageItem.isCopyEditable()) ({ startEdit(pageItem) }) else null,
+                        onEditTool = if (pageItem.isCopyEditable()) ({ tool -> startEdit(pageItem, tool) }) else null,
                         onTrim = if (pageItem.mediaType == ReviewMediaType.VIDEO) ({ state = ReviewState.Trimming(pageItem) }) else null,
                         onSend = ::attemptSend,
                         actionsEnabled = page == index && !submitted,
@@ -759,7 +760,7 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
         val stripFling = if (reduceMotion) ReviewStripStopFlingBehavior else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
         // MR-R4-037 prior: LazyRow(Modifier.fillMaxWidth().height(64.dp).semantics { collectionInfo = CollectionInfo(1, current.size) }, contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         // Previous64dp strip clipped56dp preview +48dp Remove. No fixed max height.
-        LazyRow(Modifier.fillMaxWidth().heightIn(min = 112.dp).semantics { collectionInfo = CollectionInfo(1, current.size) }, contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), flingBehavior = stripFling) {
+        LazyRow(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(top = 6.dp).semantics { collectionInfo = CollectionInfo(1, current.size) }, contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), flingBehavior = stripFling) {
             itemsIndexed(current, key = { _, media -> media.stableId }) { i, media ->
                 // MR-R4-043 prior: val thumbnailDescription = stringResource(com.example.chat.R.string.media_released_review_thumbnail_description, i + 1, current.size, media.type, media.file.name)
                 val thumbnailDescription = stringResource(com.example.chat.R.string.media_released_review_thumbnail_description, i + 1, current.size, reviewTypeDisplayLabel(media.type), media.file.name)
@@ -767,7 +768,7 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
                     // MR-R4-038: keyboard focus gets a high-contrast ring on the black stage.
                     var thumbFocused by remember { mutableStateOf(false) }
                     var dragging by remember(media.stableId) { mutableStateOf(false) }
-                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
                         .background(if (i == index) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .onFocusChanged { thumbFocused = it.isFocused }
                         .graphicsLayer {
@@ -828,7 +829,13 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
                             modifier = Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                                 .padding(horizontal = 4.dp, vertical = 2.dp).clearAndSetSemantics {})
                     }
-                    TextButton(onClick = { removeItem(i) }, enabled = !sending, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(com.example.chat.R.string.media_released_review_remove_item, i + 1), color = MaterialTheme.colorScheme.error) }
+                    // Remove sits as a small badge on the thumbnail, not as a text button under it.
+                    val removeLabel = stringResource(com.example.chat.R.string.media_released_review_remove_item, i + 1)
+                    Box(Modifier.offset(x = 22.dp, y = (-66).dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
+                        .clickable(enabled = !sending, role = Role.Button) { removeItem(i) }.semantics { contentDescription = removeLabel },
+                        contentAlignment = Alignment.Center) {
+                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.close, semanticLabel = null, color = Color.White, modifier = Modifier.size(13.dp))
+                    }
                 }
             }
         }
@@ -838,11 +845,12 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
         // MR-R3-032: result feedback belongs immediately above caption, including wide controls rail.
         MediaReviewStatusHost(snackbar)
         // MR-R3-016: the caption row sits on a tonal surface, not raw media.
-        Surface(tonalElevation = 2.dp) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(color = Color.Transparent) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val itemCaption = captions[item.stableId].orEmpty()
             // MR-R4-043 prior: OutlinedTextField(itemCaption, { captions = captions + (item.stableId to it.take(1024)) }, modifier = Modifier.weight(1f), placeholder = { Text(if (current.size > 1) "Caption this item" else "Add a caption") }, label = { Text("Caption") }, supportingText = { Text("${1024 - itemCaption.length} characters remaining", modifier = Modifier.semantics { if (itemCaption.length > 974) liveRegion = LiveRegionMode.Polite }) }, maxLines = 5,
-            OutlinedTextField(itemCaption, { captions = captions + (item.stableId to it.take(1024)) }, modifier = Modifier.weight(1f), placeholder = { Text(if (current.size > 1) stringResource(com.example.chat.R.string.media_released_review_caption_item) else stringResource(com.example.chat.R.string.media_released_review_caption_add)) }, label = { Text(stringResource(com.example.chat.R.string.media_released_review_caption)) }, supportingText = { Text(stringResource(com.example.chat.R.string.media_released_review_caption_remaining, 1024 - itemCaption.length), modifier = Modifier.semantics { if (itemCaption.length > 974) liveRegion = LiveRegionMode.Polite }) }, maxLines = 5,
+            // A rounded message bar like the chat composer; the character count shows only near the limit.
+            androidx.compose.material3.TextField(itemCaption, { captions = captions + (item.stableId to it.take(1024)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(26.dp), placeholder = { Text(if (current.size > 1) stringResource(com.example.chat.R.string.media_released_review_caption_item) else stringResource(com.example.chat.R.string.media_released_review_caption_add)) }, supportingText = if (itemCaption.length > 900) ({ Text(stringResource(com.example.chat.R.string.media_released_review_caption_remaining, 1024 - itemCaption.length), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }) else null, maxLines = 5,
                 trailingIcon = {
                     // Per-item view-once toggle (MR-R1-003).
                     val itemViewOnce = item.stableId in viewOnceIds
@@ -874,14 +882,16 @@ internal fun MediaReviewScreen(items: List<MediaReviewItem>, conversationId: Str
                         )
                     }
                 },
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedContainerColor = com.example.chat.ui.kit.chatyTileColor(), unfocusedContainerColor = com.example.chat.ui.kit.chatyTileColor(),
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent),
             )
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
                 tooltip = { PlainTooltip { Text(stringResource(com.example.chat.R.string.media_released_review_send_tooltip)) } },
                 state = rememberTooltipState(),
             ) {
-            FilledIconButton(enabled = !sending && !submitted, onClick = { attemptSend() }, modifier = Modifier.padding(start = 8.dp).size(48.dp)) {
+            FilledIconButton(enabled = !sending && !submitted, onClick = { attemptSend() }, modifier = Modifier.padding(start = 8.dp).size(56.dp), shape = CircleShape) {
                 com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.send, semanticLabel = stringResource(com.example.chat.R.string.media_released_review_send_attachment_label))
             }
             }
@@ -920,6 +930,7 @@ private fun ReviewPreview(
     fullSizePreview: Boolean = true,
     accountGeneration: Long,
     onPlaybackChanged: (Boolean) -> Unit = {},
+    onEditTool: ((String) -> Unit)? = null,
 ) {
     // Read-only UI observation. Native MediaController owns play/pause; no new playback commands.
     var previewReader by remember(item.source, accountGeneration) { mutableStateOf<ArbitratedReviewVideoView?>(null) }
@@ -985,7 +996,7 @@ private fun ReviewPreview(
             // MR-R3-010 previous call: MediaReviewImage(item.source, "Photo ${position + 1} of $total: ${item.file.name}", Modifier.fillMaxSize())
             // MR-R4-043 prior: MediaReviewImage(item.source, "Photo ${position + 1} of $total: ${item.file.name}", Modifier.fillMaxSize(),
             MediaReviewImage(item.source, stringResource(com.example.chat.R.string.media_released_review_photo_description, position + 1, total, item.file.name), Modifier.fillMaxSize(),
-                itemActions = if (showCopyActions) ({ copyActions() }) else null,
+                itemActions = null, // tools moved to the side rail below
                 fullSizePreview = fullSizePreview)
         } else if ((item.mediaType == ReviewMediaType.VIDEO || item.mediaType == ReviewMediaType.AUDIO) && previewPlaybackAllowed) {
             // Only the visible/foreground page owns a native player. Adjacent pager pages dispose.
@@ -1023,6 +1034,30 @@ private fun ReviewPreview(
         }
         if (item.mediaType != ReviewMediaType.IMAGE && item.mediaType != ReviewMediaType.GIF && showCopyActions) {
             Box(Modifier.align(Alignment.BottomCenter).padding(12.dp)) { copyActions() }
+        }
+    
+        // Editing tools stand in a slim rail on the right edge of the photo, within thumb reach, instead of a bar.
+        androidx.compose.animation.AnimatedVisibility(showCopyActions, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInHorizontally { it / 2 },
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutHorizontally { it / 2 }) {
+            Column(Modifier.clip(RoundedCornerShape(28.dp)).background(Color.Black.copy(alpha = 0.42f)).padding(vertical = 6.dp, horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                @Composable fun tool(icon: com.example.chat.ui.icons.ChatyIconId, label: String, onClick: () -> Unit) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp).clip(RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp)) {
+                        com.example.chat.ui.icons.ChatyIcon(icon, semanticLabel = null, color = Color.White, modifier = Modifier.size(22.dp))
+                        Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+                if (onEditTool != null) {
+                    tool(com.example.chat.ui.icons.ChatyIconId.crop, "Crop") { onEditTool("crop") }
+                    tool(com.example.chat.ui.icons.ChatyIconId.tune, "Adjust") { onEditTool("adjust") }
+                    tool(com.example.chat.ui.icons.ChatyIconId.filter, "Filters") { onEditTool("filters") }
+                    tool(com.example.chat.ui.icons.ChatyIconId.editOutline, "Draw") { onEditTool("draw") }
+                    tool(com.example.chat.ui.icons.ChatyIconId.textFormat, "Text") { onEditTool("text") }
+                } else onEdit?.let { tool(com.example.chat.ui.icons.ChatyIconId.edit, "Edit", it) }
+                onTrim?.let { tool(com.example.chat.ui.icons.ChatyIconId.cut, "Trim", it) }
+            }
         }
     }
 }

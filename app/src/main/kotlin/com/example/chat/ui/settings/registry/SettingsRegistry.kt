@@ -1,5 +1,8 @@
 package com.example.chat.ui.settings.registry
 
+import com.example.chat.ReleaseFeatures
+import com.example.chat.ui.settings.SettingsDestination
+
 /** Port of lib/ui/core/settings/settings_models.dart + settings_registry.dart.
  *  iconName holds the Material icon identifier used by Dart (Icons.<name>); resolve via a icon-name map in UI. */
 enum class SettingsCategory(val id: String, val title: String, val subtitle: String, val iconName: String) {
@@ -48,7 +51,7 @@ object SettingsRegistry {
             category = SettingsCategory.account,
             settings = listOf(
             SettingDefinition(
-                id = "account_display_name", title = "Display Name", description = "Your visible full name shown across conversations",
+                id = "account_display_name", title = "Display name", description = "The name people see in chats",
                 category = SettingsCategory.account, subcategory = "Profile Details",
                 controlType = SettingControlType.action,
                 iconName = "badge_outlined",
@@ -56,7 +59,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/account", defaultValue = null,
             ),
             SettingDefinition(
-                id = "account_username", title = "Username", description = "Unique @handle used to find and message you",
+                id = "account_username", title = "Username", description = "The @name people use to find you",
                 category = SettingsCategory.account, subcategory = "Profile Details",
                 controlType = SettingControlType.action,
                 iconName = "alternate_email_rounded",
@@ -64,7 +67,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/account", defaultValue = null,
             ),
             SettingDefinition(
-                id = "account_bio", title = "About / Status Bio", description = "Brief text bio displayed on your profile card",
+                id = "account_bio", title = "About", description = "A short line on your profile",
                 category = SettingsCategory.account, subcategory = "Profile Details",
                 controlType = SettingControlType.action,
                 iconName = "info_outline_rounded",
@@ -78,15 +81,15 @@ object SettingsRegistry {
             category = SettingsCategory.privacy,
             settings = listOf(
             SettingDefinition(
-                id = "privacy_freeze_last_seen", title = "Freeze Last Seen", description = "Prevents the server from updating your last seen timestamp",
+                id = "privacy_freeze_last_seen", title = "Freeze last seen", description = "Stop sending your last seen time from this phone",
                 category = SettingsCategory.privacy, subcategory = "Presence & Online",
                 controlType = SettingControlType.toggle,
                 iconName = "ac_unit_rounded",
                 searchKeywords = listOf("freeze last seen", "last seen", "online timestamp", "hide online"),
-                canonicalRoute = "/settings/privacy", defaultValue = false,
+                canonicalRoute = "/settings/developer", defaultValue = false,
             ),
             SettingDefinition(
-                id = "privacy_who_can_see_last_seen", title = "Who Can See Last Seen", description = "Audience allowed to view your online presence",
+                id = "privacy_who_can_see_last_seen", title = "Last seen and online", description = "Who can see when you were last here",
                 category = SettingsCategory.privacy, subcategory = "Presence & Online",
                 controlType = SettingControlType.singleChoice,
                 iconName = "visibility_outlined",
@@ -100,7 +103,7 @@ object SettingsRegistry {
             category = SettingsCategory.privacy,
             settings = listOf(
             SettingDefinition(
-                id = "privacy_anti_delete_messages", title = "Anti-Delete Messages", description = "Retain deleted messages sent by others in conversations",
+                id = "privacy_anti_delete_messages", title = "Keep deleted messages", description = "Your copy stays when a sender deletes a message",
                 category = SettingsCategory.privacy, subcategory = "Message Protection",
                 controlType = SettingControlType.toggle,
                 iconName = "delete_forever_rounded",
@@ -108,7 +111,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/privacy", defaultValue = true,
             ),
             SettingDefinition(
-                id = "privacy_anti_delete_status", title = "Anti-Delete Updates", description = "Keep deleted status updates accessible until normal expiry",
+                id = "privacy_anti_delete_status", title = "Keep deleted updates", description = "Deleted stories stay visible to you until they expire",
                 category = SettingsCategory.privacy, subcategory = "Status Privacy",
                 controlType = SettingControlType.toggle,
                 iconName = "history_toggle_off_rounded",
@@ -116,7 +119,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/privacy", defaultValue = true,
             ),
             SettingDefinition(
-                id = "privacy_read_receipts", title = "Read Receipts", description = "Publish blue ticks when reading received messages",
+                id = "privacy_read_receipts", title = "Read receipts", description = "Let people know you read their message",
                 category = SettingsCategory.privacy, subcategory = "Receipts",
                 controlType = SettingControlType.toggle,
                 iconName = "done_all_rounded",
@@ -124,7 +127,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/privacy", defaultValue = true,
             ),
             SettingDefinition(
-                id = "privacy_blue_ticks_after_reply", title = "Blue Ticks After Reply", description = "Send read receipts only after you reply to a message",
+                id = "privacy_blue_ticks_after_reply", title = "Blue ticks only after I reply", description = "People see that you read a message once you answer",
                 category = SettingsCategory.privacy, subcategory = "Receipts",
                 controlType = SettingControlType.toggle,
                 iconName = "mark_chat_read_rounded",
@@ -132,7 +135,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/privacy", defaultValue = false,
             ),
             SettingDefinition(
-                id = "privacy_typing_indicators", title = "Typing Indicators", description = "Show when you are typing or recording audio",
+                id = "privacy_typing_indicators", title = "Typing", description = "Show others when you are typing",
                 category = SettingsCategory.privacy, subcategory = "Presence & Online",
                 controlType = SettingControlType.toggle,
                 iconName = "edit_note_rounded",
@@ -146,7 +149,7 @@ object SettingsRegistry {
             category = SettingsCategory.security,
             settings = listOf(
             SettingDefinition(
-                id = "security_app_lock_enabled", title = "App Lock", description = "Require authentication when opening Chaty",
+                id = "security_app_lock_enabled", title = "App lock", description = "Ask to unlock when Chaty opens",
                 category = SettingsCategory.security, subcategory = "Authentication",
                 controlType = SettingControlType.toggle,
                 iconName = "lock_outline_rounded",
@@ -154,7 +157,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/security", defaultValue = false,
             ),
             SettingDefinition(
-                id = "security_lock_method", title = "Lock Method", description = "Choose Biometric, PIN, Pattern, Password, or Device Credential",
+                id = "security_lock_method", title = "Unlock method", description = "PIN, pattern, password, fingerprint or face, or phone lock",
                 category = SettingsCategory.security, subcategory = "Authentication",
                 controlType = SettingControlType.singleChoice,
                 iconName = "fingerprint_rounded",
@@ -162,7 +165,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/security", defaultValue = "PIN",
             ),
             SettingDefinition(
-                id = "security_autolock_timeout", title = "Auto-Lock Timeout", description = "Time elapsed before Chaty requires unlock again",
+                id = "security_autolock_timeout", title = "Lock again after", description = "How long Chaty can be in the background",
                 category = SettingsCategory.security, subcategory = "Authentication",
                 controlType = SettingControlType.singleChoice,
                 iconName = "timer_outlined",
@@ -176,7 +179,7 @@ object SettingsRegistry {
             category = SettingsCategory.security,
             settings = listOf(
             SettingDefinition(
-                id = "security_hide_locked_chats", title = "Hide Locked Chats from List", description = "Remove locked conversations completely from the main chat list",
+                id = "security_hide_locked_chats", title = "Hide locked chats", description = "Keep them out of the chat list",
                 category = SettingsCategory.security, subcategory = "Chat Protection",
                 controlType = SettingControlType.toggle,
                 iconName = "visibility_off_rounded",
@@ -184,7 +187,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/security", defaultValue = false,
             ),
             SettingDefinition(
-                id = "security_protect_screenshots", title = "Protect From Screenshots", description = "Block screen capture and recents preview across the app",
+                id = "security_protect_screenshots", title = "Block screenshots", description = "Also blanks Chaty in recent apps",
                 category = SettingsCategory.security, subcategory = "Protection",
                 controlType = SettingControlType.toggle,
                 iconName = "screenshot_outlined",
@@ -198,7 +201,7 @@ object SettingsRegistry {
             category = SettingsCategory.chats,
             settings = listOf(
             SettingDefinition(
-                id = "chats_bubble_style", title = "Bubble Style", description = "Shape and contour treatment for incoming and outgoing messages",
+                id = "chats_bubble_style", title = "Bubble style", description = "The shape of messages",
                 category = SettingsCategory.chats, subcategory = "Visuals",
                 controlType = SettingControlType.previewSelector,
                 iconName = "chat_bubble_outline_rounded",
@@ -206,20 +209,12 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/conversation", defaultValue = "Stock",
             ),
             SettingDefinition(
-                id = "chats_tick_style", title = "Message Tick Style", description = "Icons used to render sent, delivered, and read status",
+                id = "chats_tick_style", title = "Tick style", description = "Symbols for sent, delivered and read",
                 category = SettingsCategory.chats, subcategory = "Visuals",
                 controlType = SettingControlType.previewSelector,
                 iconName = "done_all_rounded",
                 searchKeywords = listOf("ticks", "checkmarks", "delivery ticks", "blue tick icon"),
                 canonicalRoute = "/settings/conversation", defaultValue = "RC iOS 11",
-            ),
-            SettingDefinition(
-                id = "chats_wallpaper_type", title = "Chat Wallpaper", description = "Background styling behind active conversation threads",
-                category = SettingsCategory.chats, subcategory = "Visuals",
-                controlType = SettingControlType.singleChoice,
-                iconName = "wallpaper_rounded",
-                searchKeywords = listOf("wallpaper", "chat background", "gradient background", "solid color"),
-                canonicalRoute = "/settings/conversation", defaultValue = "Pattern",
             ),
             ),
         ),
@@ -228,36 +223,12 @@ object SettingsRegistry {
             category = SettingsCategory.chats,
             settings = listOf(
             SettingDefinition(
-                id = "chats_swipe_to_reply", title = "Swipe to Reply", description = "Swipe a message left or right to quote reply instantly",
-                category = SettingsCategory.chats, subcategory = "Interactions",
-                controlType = SettingControlType.toggle,
-                iconName = "reply_rounded",
-                searchKeywords = listOf("swipe to reply", "quote message", "quick reply"),
-                canonicalRoute = "/settings/conversation", defaultValue = true,
-            ),
-            SettingDefinition(
-                id = "chats_double_tap_emoji", title = "Double-Tap Reaction Emoji", description = "Quick emoji reaction placed on double-tapping a message",
-                category = SettingsCategory.chats, subcategory = "Interactions",
-                controlType = SettingControlType.singleChoice,
-                iconName = "favorite_outline_rounded",
-                searchKeywords = listOf("double tap", "quick reaction", "reaction emoji", "heart reaction"),
-                canonicalRoute = "/settings/conversation", defaultValue = "❤️",
-            ),
-            SettingDefinition(
-                id = "chats_enable_sidebar", title = "Quick Contact Sidebar", description = "Swipeable vertical avatar bar inside chat screens",
+                id = "chats_enable_sidebar", title = "Contact bar in chats", description = "Switch chats without going back, on wide screens",
                 category = SettingsCategory.chats, subcategory = "Interactions",
                 controlType = SettingControlType.toggle,
                 iconName = "view_sidebar_outlined",
                 searchKeywords = listOf("sidebar", "quick contact", "contact bar", "chat sidebar"),
                 canonicalRoute = "/settings/conversation", defaultValue = false,
-            ),
-            SettingDefinition(
-                id = "chats_enable_animated_emojis", title = "Animated Emojis", description = "Smooth SVG animations for standalone emoji messages",
-                category = SettingsCategory.chats, subcategory = "Interactions",
-                controlType = SettingControlType.toggle,
-                iconName = "emoji_emotions_outlined",
-                searchKeywords = listOf("animated emojis", "emoji animations", "svg emojis", "spring emoji"),
-                canonicalRoute = "/settings/conversation", defaultValue = true,
             ),
             ),
         ),
@@ -280,7 +251,7 @@ object SettingsRegistry {
             category = SettingsCategory.appearance,
             settings = listOf(
             SettingDefinition(
-                id = "appearance_ui_template", title = "Templates", description = "Apply complete UI archetypes or customize by individual component",
+                id = "appearance_ui_template", title = "Layout templates", description = "Change how whole screens are arranged",
                 category = SettingsCategory.appearance, subcategory = "Layout System",
                 controlType = SettingControlType.previewSelector,
                 iconName = "dashboard_customize_rounded",
@@ -294,7 +265,7 @@ object SettingsRegistry {
             category = SettingsCategory.appearance,
             settings = listOf(
             SettingDefinition(
-                id = "appearance_theme_preset", title = "Theme Presets", description = "Curated color themes including Warm Neutral, True Dark AMOLED and Cobalt",
+                id = "appearance_theme_preset", title = "Themes", description = "Ready-made colours, light and dark",
                 category = SettingsCategory.appearance, subcategory = "Color & Theme",
                 controlType = SettingControlType.previewSelector,
                 iconName = "palette_outlined",
@@ -302,7 +273,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/themes", defaultValue = null,
             ),
             SettingDefinition(
-                id = "appearance_app_icon", title = "App Launcher Icon", description = "Choose from 6 bundled 3D brand icons or custom image",
+                id = "appearance_app_icon", title = "App icon", description = "The icon on your phone, or your own picture",
                 category = SettingsCategory.appearance, subcategory = "Branding",
                 controlType = SettingControlType.previewSelector,
                 iconName = "apps_rounded",
@@ -316,7 +287,7 @@ object SettingsRegistry {
             category = SettingsCategory.appearance,
             settings = listOf(
             SettingDefinition(
-                id = "appearance_typography_style", title = "Typography Style", description = "Text scale and letter spacing density across the app",
+                id = "appearance_typography_style", title = "Text spacing", description = "How large and spaced out text is",
                 category = SettingsCategory.appearance, subcategory = "Typography",
                 controlType = SettingControlType.singleChoice,
                 iconName = "text_fields_rounded",
@@ -324,7 +295,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/universal_appearance", defaultValue = "Standard",
             ),
             SettingDefinition(
-                id = "appearance_entry_motion", title = "Screen Entry Animation", description = "Transition curve applied when opening screens",
+                id = "appearance_entry_motion", title = "Page opening animation", description = "How a page appears when you open it",
                 category = SettingsCategory.appearance, subcategory = "Motion",
                 controlType = SettingControlType.singleChoice,
                 iconName = "login_rounded",
@@ -338,7 +309,7 @@ object SettingsRegistry {
             category = SettingsCategory.homeAndNavigation,
             settings = listOf(
             SettingDefinition(
-                id = "home_style", title = "Home Screen Style", description = "Overall layout hierarchy for chats and stories",
+                id = "home_style", title = "Home style", description = "The layout of the home screen",
                 category = SettingsCategory.homeAndNavigation, subcategory = "Layout",
                 controlType = SettingControlType.singleChoice,
                 iconName = "dashboard_outlined",
@@ -346,7 +317,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/home", defaultValue = "Chaty Default",
             ),
             SettingDefinition(
-                id = "home_enable_stories_strip", title = "Updates / Stories Strip", description = "Display top stories rail on the main chats screen",
+                id = "home_enable_stories_strip", title = "People above chats", description = "A row of photos you can swipe",
                 category = SettingsCategory.homeAndNavigation, subcategory = "Stories",
                 controlType = SettingControlType.toggle,
                 iconName = "auto_stories_outlined",
@@ -354,7 +325,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/home", defaultValue = false,
             ),
             SettingDefinition(
-                id = "home_separate_chats_groups", title = "Separate Chats and Groups", description = "Provide dedicated tabs for direct messages and group conversations",
+                id = "home_separate_chats_groups", title = "Separate chats and groups", description = "Adds a Groups tab",
                 category = SettingsCategory.homeAndNavigation, subcategory = "Tabs",
                 controlType = SettingControlType.toggle,
                 iconName = "groups_outlined",
@@ -368,15 +339,15 @@ object SettingsRegistry {
             category = SettingsCategory.notifications,
             settings = listOf(
             SettingDefinition(
-                id = "notifications_toast_customization", title = "Toast notifications",
-                description = "Customize online, typing, story and profile toast appearance and options",
+                id = "notifications_toast_customization", title = "Online and typing alerts",
+                description = "Alerts when someone comes online or types, and how they look",
                 category = SettingsCategory.notifications, subcategory = "Toast appearance",
                 controlType = SettingControlType.navigationLink, iconName = "notifications_outlined",
                 searchKeywords = listOf("toast", "online toast", "typing toast", "toast colors", "toast radius", "toast position"),
                 canonicalRoute = "/settings/notifications/toasts",
             ),
             SettingDefinition(
-                id = "notifications_global_enabled", title = "Enable Notifications", description = "Receive push and in-app message alerts",
+                id = "notifications_global_enabled", title = "Message notifications", description = "Turn message and activity alerts on or off",
                 category = SettingsCategory.notifications, subcategory = "Global",
                 controlType = SettingControlType.toggle,
                 iconName = "notifications_active_outlined",
@@ -384,7 +355,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/notifications", defaultValue = true,
             ),
             SettingDefinition(
-                id = "notifications_show_preview", title = "Message Preview", description = "Show message body text in push notification banners",
+                id = "notifications_show_preview", title = "Show message text", description = "What a notification reveals",
                 category = SettingsCategory.notifications, subcategory = "Content",
                 controlType = SettingControlType.toggle,
                 iconName = "preview_outlined",
@@ -392,7 +363,7 @@ object SettingsRegistry {
                 canonicalRoute = "/settings/notifications", defaultValue = true,
             ),
             SettingDefinition(
-                id = "notifications_contact_online", title = "Contact Online Alert", description = "Toast alert when selected contacts become active",
+                id = "notifications_contact_online", title = "Online alert", description = "When a contact comes online",
                 category = SettingsCategory.notifications, subcategory = "Presence Alerts",
                 controlType = SettingControlType.toggle,
                 iconName = "online_prediction_rounded",
@@ -406,7 +377,7 @@ object SettingsRegistry {
             category = SettingsCategory.calls,
             settings = listOf(
             SettingDefinition(
-                id = "calls_who_can_call_me", title = "Who Can Call Me", description = "Audience permitted to initiate voice and video calls with you",
+                id = "calls_who_can_call_me", title = "Who can call me", description = "Choose who can call you",
                 category = SettingsCategory.calls, subcategory = "Privacy",
                 controlType = SettingControlType.singleChoice,
                 iconName = "ring_volume_rounded",
@@ -416,25 +387,11 @@ object SettingsRegistry {
             ),
         ),
         SettingsCluster(
-            id = "cluster_storage_media", title = "Storage & Media Quality", description = "High-res image sending, upload limits & disk cache cleaner",
-            category = SettingsCategory.storageAndMedia,
-            settings = listOf(
-            SettingDefinition(
-                id = "storage_high_res_images", title = "High Resolution Media", description = "Send images without aggressive downscaling",
-                category = SettingsCategory.storageAndMedia, subcategory = "Quality",
-                controlType = SettingControlType.toggle,
-                iconName = "hd_rounded",
-                searchKeywords = listOf("high res images", "hd photos", "upload quality", "image resolution"),
-                canonicalRoute = "/settings/storage", defaultValue = true,
-            ),
-            ),
-        ),
-        SettingsCluster(
             id = "cluster_devices", title = "Linked Devices & Sessions", description = "Manage active sessions, scan QR code, and desktop link",
             category = SettingsCategory.devices,
             settings = listOf(
             SettingDefinition(
-                id = "devices_qr_scan", title = "Link a New Device", description = "Scan QR code from Chaty Web or Desktop client",
+                id = "devices_qr_scan", title = "Link a device", description = "Scan a code to use Chaty on a computer",
                 category = SettingsCategory.devices, subcategory = "Linking",
                 controlType = SettingControlType.action,
                 iconName = "qr_code_scanner_rounded",
@@ -448,7 +405,7 @@ object SettingsRegistry {
             category = SettingsCategory.effects,
             settings = listOf(
             SettingDefinition(
-                id = "effects_touch_particles", title = "Touch Particle Animation", description = "Sparks and particle bursts when tapping the screen",
+                id = "effects_touch_particles", title = "Tap particles", description = "A small burst where your finger lands",
                 category = SettingsCategory.effects, subcategory = "Touch Effects",
                 controlType = SettingControlType.toggle,
                 iconName = "auto_fix_high_rounded",
@@ -462,7 +419,7 @@ object SettingsRegistry {
             category = SettingsCategory.permissions,
             settings = listOf(
             SettingDefinition(
-                id = "permissions_manage", title = "Permission Center", description = "Review and request OS hardware and storage permissions",
+                id = "permissions_manage", title = "App permissions", description = "Camera, microphone, contacts and battery",
                 category = SettingsCategory.permissions, subcategory = "Permissions",
                 controlType = SettingControlType.navigationLink,
                 iconName = "admin_panel_settings_outlined",
@@ -475,6 +432,16 @@ object SettingsRegistry {
 
     val allSettings: List<SettingDefinition> get() = clusters.flatMap { it.settings }
 
+    /** What settings search may show now: nothing from a hidden page or an unreleased feature. */
+    fun searchable(developerMode: Boolean): List<SettingDefinition> = allSettings.filter { setting ->
+        when (setting.canonicalRoute) {
+            "/settings/developer" -> developerMode
+            "/settings/message_management" -> ReleaseFeatures.MESSAGE_AUTOMATION
+            "/settings/devices" -> ReleaseFeatures.LINKED_DEVICES
+            else -> setting.id != "privacy_anti_delete_status" || ReleaseFeatures.STATUS_UPDATES
+        }
+    }
+
     fun clustersForCategory(category: SettingsCategory): List<SettingsCluster> =
         clusters.filter { it.category == category }
 
@@ -486,4 +453,32 @@ object SettingsRegistry {
         }
         return true
     }
+}
+
+/** Settings page behind a search result, or null for the few routes the host opens itself. */
+fun settingsDestinationForRoute(route: String): SettingsDestination? = when (route) {
+    "/settings/account" -> SettingsDestination.Account
+    "/settings/privacy" -> SettingsDestination.Privacy
+    "/settings/security" -> SettingsDestination.Security
+    "/settings/conversation" -> SettingsDestination.Conversation
+    "/settings/themes" -> SettingsDestination.ThemeEngine
+    "/settings/templates" -> SettingsDestination.TemplateStudio
+    "/settings/universal" -> SettingsDestination.Universal
+    "/settings/home" -> SettingsDestination.HomeScreen
+    "/settings/effects" -> SettingsDestination.Effects
+    "/settings/notifications" -> SettingsDestination.Notifications
+    "/settings/notifications/toasts" -> SettingsDestination.ToastNotifications
+    "/settings/calls" -> SettingsDestination.Calls
+    "/settings/dynamic_island" -> SettingsDestination.DynamicIsland
+    "/settings/storage" -> SettingsDestination.StorageMedia
+    "/settings/data_usage" -> SettingsDestination.DataUsage
+    "/settings/network" -> SettingsDestination.NetworkUsage
+    "/settings/backup" -> SettingsDestination.BackupRestore
+    "/settings/permissions" -> SettingsDestination.Permissions
+    "/settings/devices" -> SettingsDestination.LinkedDevices
+    "/settings/message_management" -> SettingsDestination.Automation
+    "/settings/about" -> SettingsDestination.About
+    "/settings/privacy_policy" -> SettingsDestination.PrivacyPolicy
+    "/settings/developer" -> SettingsDestination.Developer
+    else -> null
 }

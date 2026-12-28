@@ -111,7 +111,7 @@ class GeoLibreLocationMapView(
                 val json = runCatching { JSONObject(text) }.getOrNull() ?: return@addWebMessageListener
                 val fields = json.keys().asSequence().associateWith { json.opt(it) }
                 when (val event = bridge.validate(origin.toString(), mainFrame, text.length, fields)) {
-                    LocationMapEvent.Ready -> { if (ready) return@addWebMessageListener; ready = true; pendingPin?.let { showPin(it) }; onMapReady() }
+                    LocationMapEvent.Ready -> { if (ready) return@addWebMessageListener; ready = true; pendingPin?.let { showPin(it) }; pendingMyLocation?.let { showMyLocation(it) }; onMapReady() }
                     is LocationMapEvent.ViewChanged -> onViewChanged(event.buildings)
                     is LocationMapEvent.StyleChanged -> { currentStyle = event.style; onStyleChanged(event.style) }
                     is LocationMapEvent.StyleLoaded -> {
@@ -150,6 +150,22 @@ class GeoLibreLocationMapView(
             pendingPinPost = post
             cleanupHandler.post(post)
         }
+    }
+
+    private var pendingMyLocation: LocationCoordinate? = null
+
+    /** Your own position as a blue dot with a halo, separate from the dropped pin (owner, 2026-12-25). */
+    fun showMyLocation(coordinate: LocationCoordinate) {
+        if (disposed) return
+        pendingMyLocation = coordinate
+        if (ready) evaluateJavascript("window.ChatyGeoLibre.setMyLocation(${coordinate.latitude},${coordinate.longitude},'${bridge.session}')", null)
+    }
+
+    /** Removes the dropped pin; your blue dot stays. */
+    fun clearPin() {
+        if (disposed) return
+        pendingPin = null
+        if (ready) evaluateJavascript("window.ChatyGeoLibre.clearPin('${bridge.session}')", null)
     }
 
     fun setTheme(dark: Boolean) {

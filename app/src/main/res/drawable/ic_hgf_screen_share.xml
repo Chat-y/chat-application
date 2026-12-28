@@ -1,8 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:name="ScreenShare"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M13.9922 21H15.9922M9.99219 21C10.8206 21 11.4922 20.3284 11.4922 19.5V17L11.9922 17L12.4922 17V19.5C12.4922 20.3284 13.1638 21 13.9922 21M13.9922 21H9.99219M9.99219 21H7.99219M11.9922 17V21" android:strokeColor="#FF000000" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M15.9922 3H7.99219C5.16376 3 3.74955 3 2.87087 3.87868C1.99219 4.75736 1.99219 6.17157 1.99219 9V11C1.99219 13.8284 1.99219 15.2426 2.87087 16.1213C3.74955 17 5.16376 17 7.99219 17H15.9922C18.8206 17 20.2348 17 21.1135 16.1213C21.9922 15.2426 21.9922 13.8284 21.9922 11V9C21.9922 6.17157 21.9922 4.75736 21.1135 3.87868C20.2348 3 18.8206 3 15.9922 3Z" android:strokeColor="#FF000000" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M13.4922 12C13.4922 12 15.9922 10.1588 15.9922 9.49998C15.9922 8.84118 13.4922 7 13.4922 7M15.4922 9.49998H12.4922C11.0877 9.49998 10.3855 9.49998 9.88103 9.83705C9.66266 9.98296 9.47517 10.1705 9.32926 10.3888C8.99219 10.8933 8.99219 11.5955 8.99219 13" android:strokeColor="#FF000000" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+<!-- Share screen: a rounded screen on a short stand with an arrow rising out of it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M5.5,4 H18.5 Q21,4 21,6.5 V14.5 Q21,17 18.5,17 H5.5 Q3,17 3,14.5 V6.5 Q3,4 5.5,4 Z" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineJoin="round" />
+    <path android:pathData="M12,13.5 V7.8 M9.4,10.2 L12,7.6 L14.6,10.2 M9,20.5 H15 M12,17 V20.5" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

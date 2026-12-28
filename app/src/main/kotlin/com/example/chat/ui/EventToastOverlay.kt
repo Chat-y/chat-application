@@ -88,6 +88,7 @@ fun ChatyEventToastOverlay(
         concealWhileLocked || routeSuppressed, preferences.security.hideLockNotificationContent,
         preferences.security.lockedConversationIds.isNotEmpty(),
     )
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var visible by remember { mutableStateOf<ChatyEventNotification?>(null) }
     var lastId by remember { mutableStateOf<String?>(null) }
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -122,6 +123,8 @@ fun ChatyEventToastOverlay(
                     senderInitials = latest.avatarInitials,
                     canQuickReply = true,
                     iconData = com.example.chat.ui.island.IslandIconMapper.map(latest.icon),
+                    // A tap opens the chat the message came from, the same way its notification does.
+                    onTap = latest.roomId?.let { room -> { com.example.chat.notifications.ChatyNotifications.openRoom(appContext, room); Unit } },
                 ),
             )
         }
@@ -142,7 +145,8 @@ fun ChatyEventToastOverlay(
             visible = null
         }
     }
-    val seconds = preferences.gbInt("event_toast_duration_seconds", 3).coerceIn(2, 8)
+    // Owner, 2026-12-28: pop-ups stay three seconds. Previous: the saved duration, 2 to 8 seconds.
+    val seconds = 3
     LaunchedEffect(visible?.id) {
         val id = visible?.id ?: return@LaunchedEffect
         delay(seconds * 1000L)
@@ -172,8 +176,19 @@ fun ChatyEventToastOverlay(
             visible = n != null && eventEnabled(n) && !routeSuppressed &&
                 preferences.notification.enableGlobalNotifications && !preferences.universal.disableHeadsUpNotification,
             modifier = Modifier.align(if (islandMode) Alignment.TopCenter else align),
-            enter = fadeIn(),
-            exit = fadeOut(),
+            // Owner, 2026-12-25: alerts at the top grow down out of the island (camera cut-out) and shrink back into it,
+            // starting narrow and pill shaped. Previous: a plain fade.
+            enter = if (position == "top" || position.isBlank()) androidx.compose.animation.scaleIn(
+                    androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.35f,
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)) +
+                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 420f)) { -it / 2 } +
+                fadeIn(androidx.compose.animation.core.tween(120))
+                else fadeIn(),
+            exit = if (position == "top" || position.isBlank()) androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(200),
+                    targetScale = 0.3f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)) +
+                androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(200)) { -it / 2 } +
+                fadeOut(androidx.compose.animation.core.tween(160))
+                else fadeOut(),
         ) {
             val shown = n ?: return@AnimatedVisibility
             val colors = LocalAppColors.current
@@ -223,6 +238,20 @@ fun ChatyEventToastOverlay(
                             showPreview = preferences.notification.showMessagePreview && !concealProtected,
                         )
                     } else {
+                    // Owner, 2026-12-28: every other alert now matches the presence pill family and widens into
+                    // place, instead of the plain grey-bordered card kept below.
+                    val showTitle = preferences.notification.showSenderName
+                    MessageToastCard(
+                        event = shown,
+                        title = if (showTitle) shown.title else "Chaty",
+                        body = if (preferences.notification.showMessagePreview) body else null,
+                        background = bg, titleTint = titleTint, bodyTint = bodyTint,
+                        accent = messageToastAccent(shown, presetColor),
+                        avatarSize = avatarSize, elevation = elevation,
+                        showAvatar = preferences.notification.showSenderAvatar && typedStyle?.showAvatar != false,
+                        icon = toastIconFor(shown.icon),
+                    )
+                    if (false) {
                     // Original generic event card remains unchanged for non-presence notifications.
                     Surface(
                         shape = RoundedCornerShape(corner),
@@ -247,7 +276,8 @@ fun ChatyEventToastOverlay(
                                 Box(Modifier.size(avatarSize).clip(CircleShape)
                                     .background(presetColor.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center) {
-                                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chats, semanticLabel = null,
+                                    // Owner, 2026-12-25: every alert showed the same chat bubble. Each kind has its own icon again.
+                                    com.example.chat.ui.icons.ChatyIcon(toastIconFor(shown.icon), semanticLabel = null,
                                         color = presetColor, modifier = Modifier.size(21.dp))
                                 }
                             }
@@ -269,18 +299,14 @@ fun ChatyEventToastOverlay(
                             }
                         }
                     }
+                    }
                     } // Generic event card; online/typing use compact pill above.
                 }
             }
         }
         // Dart _buildDynamicIsland -> DynamicIslandOverlayHost(controller: locator<DynamicIslandController>()),
         // shown only while heads-up is enabled and the island preference is on.
-        if (n != null && eventEnabled(n) && preferences.gbBool("dynamic_island_notifications", false) &&
-            preferences.notification.enableGlobalNotifications &&
-// Superseded source retained below per additive-only review rule.
-//             !preferences.universal.disableHeadsUpNotification
-            !preferences.universal.disableHeadsUpNotification && !routeSuppressed
-        ) {
+        if (!routeSuppressed) {
             val density = androidx.compose.ui.platform.LocalDensity.current
             val config = androidx.compose.ui.platform.LocalConfiguration.current
             val view = androidx.compose.ui.platform.LocalView.current
@@ -314,4 +340,27 @@ private fun avatarColor(n: ChatyEventNotification): Color {
     val norm = raw.removePrefix("0x").removePrefix("#")
     val parsed = norm.toLongOrNull(16) ?: return fallback
     return Color((if (norm.length <= 6) 0xFF000000 or parsed else parsed).toInt())
+}
+
+
+/** One distinct icon per kind of in-app alert. */
+internal fun toastIconFor(icon: com.example.chat.data.realtime.EventNotificationIcon): com.example.chat.ui.icons.ChatyIconId {
+    return when (icon) {
+        com.example.chat.data.realtime.EventNotificationIcon.notifications -> com.example.chat.ui.icons.ChatyIconId.notifications
+        com.example.chat.data.realtime.EventNotificationIcon.image -> com.example.chat.ui.icons.ChatyIconId.gallery
+        com.example.chat.data.realtime.EventNotificationIcon.videocam -> com.example.chat.ui.icons.ChatyIconId.videoCam
+        com.example.chat.data.realtime.EventNotificationIcon.mic -> com.example.chat.ui.icons.ChatyIconId.microphone
+        com.example.chat.data.realtime.EventNotificationIcon.micNone -> com.example.chat.ui.icons.ChatyIconId.waveform
+        com.example.chat.data.realtime.EventNotificationIcon.attachFile -> com.example.chat.ui.icons.ChatyIconId.attachment
+        com.example.chat.data.realtime.EventNotificationIcon.locationOn -> com.example.chat.ui.icons.ChatyIconId.location
+        com.example.chat.data.realtime.EventNotificationIcon.person -> com.example.chat.ui.icons.ChatyIconId.profile
+        com.example.chat.data.realtime.EventNotificationIcon.personOutline -> com.example.chat.ui.icons.ChatyIconId.personAdd
+        com.example.chat.data.realtime.EventNotificationIcon.checkCircleOutline -> com.example.chat.ui.icons.ChatyIconId.checkCircle
+        com.example.chat.data.realtime.EventNotificationIcon.chatBubble -> com.example.chat.ui.icons.ChatyIconId.chats
+        com.example.chat.data.realtime.EventNotificationIcon.onlinePrediction -> com.example.chat.ui.icons.ChatyIconId.online
+        com.example.chat.data.realtime.EventNotificationIcon.keyboardAlt -> com.example.chat.ui.icons.ChatyIconId.keyboard
+        com.example.chat.data.realtime.EventNotificationIcon.undo -> com.example.chat.ui.icons.ChatyIconId.undo
+        com.example.chat.data.realtime.EventNotificationIcon.autoAwesome -> com.example.chat.ui.icons.ChatyIconId.autoAwesome
+        com.example.chat.data.realtime.EventNotificationIcon.historyToggleOff -> com.example.chat.ui.icons.ChatyIconId.history
+    }
 }

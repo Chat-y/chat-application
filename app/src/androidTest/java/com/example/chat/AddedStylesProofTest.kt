@@ -581,8 +581,8 @@ class AddedStylesProofTest {
 
                 // Entrance selection through the real route.
                 openSettings()
-                clickAndWait("Navigation & Touch Effects", "Chats List Animation")
-                clickAndWait("Chats List Animation", "Select Chats List Animation")
+                clickAndWait("Touch effects", "Chat list")
+                clickAndWait("Chat list", "Apply")
                 clickText("Wave")
                 // DIAGNOSTIC ONLY: record whether Apply ever appeared, whether the click
                 // cleared it, and the controller value right after - distinguishes
@@ -600,9 +600,9 @@ class AddedStylesProofTest {
                 // guaranteed - capture 40820379447 :368 evidence).
                 returnToSettingsRoot()
                 assertTrue("settings root not re-established", device.wait(Until.hasObject(By.desc("Edit profile")), 15000))
-                clickAndWait("Universal", "Styles (Look and feel)")
-                clickAndWait("Styles (Look and feel)", "Font Style")
-                clickAndWait("Font Style", "Select font style")
+                clickAndWait("Icons, fonts and emoji", "App icon, fonts and emoji")
+                clickAndWait("App icon, fonts and emoji", "Font")
+                clickAndWait("Font", "Select font style")
                 clickText("BEBASNEUE")
                 device.wait(Until.findObject(By.text("Apply")), 5000)?.click()
                 device.waitForIdle(2000)
@@ -636,14 +636,14 @@ class AddedStylesProofTest {
                 assertEquals("Wave must survive recreate", "Wave", ctl.effects.homeListAnimation)
                 assertEquals("BEBASNEUE must survive recreate", "BEBASNEUE", ctl.universal.fontStyle)
                 openSettings()
-                clickAndWait("Navigation & Touch Effects", "Chats List Animation")
+                clickAndWait("Touch effects", "Chat list")
                 assertTrue("Wave not shown as selected after recreate",
-                    device.wait(Until.hasObject(By.textContains("Selected: Wave")), 10000))
+                    device.wait(Until.hasObject(By.text("Wave")), 10000))
                 returnToSettingsRoot()
-                clickAndWait("Universal", "Styles (Look and feel)")
-                clickAndWait("Styles (Look and feel)", "Font Style")
+                clickAndWait("Icons, fonts and emoji", "App icon, fonts and emoji")
+                clickAndWait("App icon, fonts and emoji", "Font")
                 assertTrue("BEBASNEUE not shown as selected after recreate",
-                    device.wait(Until.hasObject(By.textContains("Selected: BEBASNEUE")), 10000))
+                    device.wait(Until.hasObject(By.text("BEBASNEUE")), 10000))
                 device.pressBack()
                 device.pressBack()
                 device.pressBack()

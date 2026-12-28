@@ -276,7 +276,10 @@ class WebRtcCallMediaController(
             callFocus = focus
 // Previous implementation retained:             check(focus.acquire()) { "Call audio focus is unavailable. Try again from the call screen." }
             val focusGranted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { focus.acquire() }
-            check(focusGranted) { "Call audio focus is unavailable. Try again from the call screen." }
+            // Owner, 2026-12-28: calls stopped working during a SIM call. Android refuses the sound to other apps while a
+            // phone call is going, and this check then failed the whole call. The call now connects, and its sound
+            // follows as soon as the SIM call lets go. Previous: check(focusGranted) { "Call audio focus is unavailable..." }
+            if (!focusGranted) focus.retryUntilGranted()
 
         setupStage = CallFailureStage.NATIVE_FACTORY
         PeerConnectionFactory.initialize(
@@ -675,7 +678,7 @@ class WebRtcCallMediaController(
         if (offer.description.isEmpty()) {
             throw IllegalStateException("WebRTC did not produce an SDP offer.")
         }
-        return offer.description
+        return descriptionWithGatheredCandidates(peer, offer.description)
     }
 
     override suspend fun createAnswer(isVideo: Boolean): String {
@@ -689,7 +692,27 @@ class WebRtcCallMediaController(
         if (answer.description.isEmpty()) {
             throw IllegalStateException("WebRTC did not produce an SDP answer.")
         }
-        return answer.description
+        return descriptionWithGatheredCandidates(peer, answer.description)
+    }
+
+    /**
+     * Owner, 2026-12-28: calls failed to connect where they once worked. The owner's earlier React app sends the
+     * whole description only after the phone has found its addresses (simple-peer with trickle off), so one message
+     * carries everything. Chaty sent the description at once and each address as its own message afterwards; when
+     * those later messages were lost (the other phone asleep or its app closed, so only the push with the call
+     * arrived), the phones never found each other. The description now waits briefly for the addresses, the call
+     * session's relay first, so the call message alone is enough. Addresses are still sent one by one as well.
+     */
+    private suspend fun descriptionWithGatheredCandidates(peer: PeerConnection, fallback: String): String {
+        val started = android.os.SystemClock.elapsedRealtime()
+        var latest = fallback
+        while (true) {
+            latest = runCatching { peer.localDescription?.description }.getOrNull()?.takeIf { it.isNotEmpty() } ?: latest
+            val waited = android.os.SystemClock.elapsedRealtime() - started
+            val gathered = runCatching { peer.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE }.getOrDefault(false)
+            if (gathered || latest.contains(" typ relay") || (waited >= 900 && latest.contains(" typ srflx")) || waited >= 2200) return latest
+            kotlinx.coroutines.delay(100)
+        }
     }
 
     override suspend fun setRemoteDescription(sdp: String, type: String) {
@@ -872,6 +895,10 @@ class WebRtcCallMediaController(
         }
     }
 
+    @Volatile private var initialRouteApplied = false
+    /** The connected Bluetooth or wired headset, if any. */
+    fun headsetRoute(): AudioRouteType? = CallHeadsetProbe.connected(appContext)
+
     override suspend fun setSpeakerphoneOn(on: Boolean) {
 // Previous implementation retained:         audioManager.isSpeakerphoneOn = on
         val sessions = audioSessions
@@ -880,6 +907,9 @@ class WebRtcCallMediaController(
         val preparedDefault = preparedInitialSpeakerMode
         preparedInitialSpeakerMode = null
         if (sessions != null && preparedDefault == on) return
+        // The first route of a call: with a headset connected, leave the sound on it instead of the speaker.
+        if (on && !initialRouteApplied && CallHeadsetProbe.connected(appContext) != null) { initialRouteApplied = true; return }
+        initialRouteApplied = true
         if (sessions == null) {
             audioManager.isSpeakerphoneOn = on
         } else {
@@ -1363,7 +1393,7 @@ class WebRtcCallMediaController(
         val observer = object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription?) {
                 complete(if (description == null) Result.failure(IllegalStateException("WebRTC returned no SDP."))
-                    else Result.success(description))
+                    else Result.success(SessionDescription(description.type, OpusResilience.apply(description.description))))
             }
             override fun onCreateFailure(error: String?) { complete(Result.failure(IllegalStateException("WebRTC SDP creation failed."))) }
             override fun onSetSuccess() {}
@@ -1383,4 +1413,31 @@ class WebRtcCallMediaController(
         }
     }
 
+}
+
+
+/**
+ * Owner, 2026-12-25: calls must hold up on very weak connections. Opus voice gets in-band error correction (a lost
+ * packet is rebuilt from the next one), silence suppression (no data sent while nobody speaks) and mono, the same
+ * settings the big calling apps use. Only the Opus format line changes; everything else in the SDP is kept.
+ */
+internal object OpusResilience {
+    fun apply(sdp: String): String {
+        val payload = Regex("a=rtpmap:(\\d+) opus/48000", RegexOption.IGNORE_CASE).find(sdp)?.groupValues?.get(1) ?: return sdp
+        val lines = sdp.split("\r\n").toMutableList()
+        val idx = lines.indexOfFirst { it.startsWith("a=fmtp:$payload ") }
+        val wanted = linkedMapOf("useinbandfec" to "1", "usedtx" to "1", "stereo" to "0", "sprop-stereo" to "0")
+        if (idx >= 0) {
+            val head = "a=fmtp:$payload "
+            val params = lines[idx].removePrefix(head).split(';').filter { it.isNotBlank() }
+                .associate { p -> p.substringBefore('=').trim() to p.substringAfter('=', "").trim() }.toMutableMap()
+            wanted.forEach { (k, v) -> params.putIfAbsent(k, v) }
+            lines[idx] = head + params.entries.joinToString(";") { "${it.key}=${it.value}" }
+        } else {
+            val rtpmap = lines.indexOfFirst { it.startsWith("a=rtpmap:$payload ") }
+            if (rtpmap < 0) return sdp
+            lines.add(rtpmap + 1, "a=fmtp:$payload " + wanted.entries.joinToString(";") { "${it.key}=${it.value}" })
+        }
+        return lines.joinToString("\r\n")
+    }
 }

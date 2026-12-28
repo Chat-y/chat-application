@@ -21,6 +21,22 @@ class GTranslateClient(
 
     private val cache = ConcurrentHashMap<String, String>()
 
+    /** The translated text and the language it was translated from, as the service reports it. */
+    data class Translation(val text: String, val source: String?)
+
+    suspend fun translateFrom(text: String, target: String, source: String): Translation = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(ChatTranslationPolicy.endpoint(text, target, source)).get()
+            .header("User-Agent", "Chaty/1.0 (Android)")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Translation failed (HTTP ${response.code})")
+            val body = response.body?.string() ?: throw IOException("Translation failed (empty response)")
+            val translated = ChatTranslationPolicy.parseResponse(body)
+                ?: throw IOException("Translation failed (unexpected response)")
+            Translation(translated, if (source == ChatTranslationPolicy.DETECT) ChatTranslationPolicy.parseDetectedSource(body) else source)
+        }
+    }
+
     suspend fun translate(text: String, target: String): String = withContext(Dispatchers.IO) {
         val key = target + "" + text
         cache[key]?.let { return@withContext it }

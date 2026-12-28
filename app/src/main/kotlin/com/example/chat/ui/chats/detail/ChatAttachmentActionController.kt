@@ -579,6 +579,31 @@ class ChatAttachmentActionController(
         }
     }
 
+    /** Sends a location the person chose on the map (owner, 2026-12-25), over the normal message send. */
+    suspend fun sendLocation(latitude: Double, longitude: Double, accuracyMeters: Double?): Boolean {
+        return try {
+            val lat = "%.6f".format(java.util.Locale.US, latitude)
+            val lng = "%.6f".format(java.util.Locale.US, longitude)
+            val mapsUrl = "https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=17/$lat/$lng"
+            backend.sendMessage(
+                "📍 Location\n$mapsUrl",
+                MessageType.location,
+                null,
+                buildMap {
+                    put("latitude", latitude); put("longitude", longitude); put("maps_url", mapsUrl)
+                    accuracyMeters?.let { put("accuracy_meters", it) }
+                },
+            )
+            backend.reloadConversation()
+            true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            toast("Location could not be sent. Please try again.")
+            false
+        }
+    }
+
     /** Dart sendDemoLocation(). */
     suspend fun sendDemoLocation() {
         try {

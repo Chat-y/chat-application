@@ -5,7 +5,7 @@ object ChatyNotificationPolicy {
     const val CH_MESSAGES = "chaty_messages_v1"
     const val CH_INCOMING_CALL = "chaty_incoming_call_v1"
     /** Existing ongoing-call channel (IMPORTANCE_LOW, quiet by design). */
-    const val CH_ACTIVE_CALL = "chaty_active_call"
+    const val CH_ACTIVE_CALL = "chaty_active_call_v2"
     const val ACTION_REPLY = "com.example.chat.notif.REPLY"
     const val ACTION_DISMISS = "com.example.chat.notif.DISMISS"
     const val ACTION_HANGUP = "com.example.chat.notif.CALL_HANGUP"

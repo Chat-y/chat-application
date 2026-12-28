@@ -379,7 +379,7 @@ private fun MessageFirstLayout(template: ChatyTemplateDefinition, colors: AppCol
         Modifier.padding(start = 11.dp, top = 8.dp, end = 11.dp, bottom = 7.dp),
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-        MessageLine(template, colors, accent, "Alex Rivera", "Are we still on for 6?", "12:45")
+        MessageLine(template, colors, accent, com.example.chat.ui.kit.chatyPreviewName(), "Are we still on for 6?", "12:45")
         MessageLine(template, colors, accent, "Design Team", "The new build is ready", "12:30", group = true)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Row(
@@ -425,7 +425,7 @@ private fun PowerChatLayout(colors: AppColors, accent: Color) {
             Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
                 MiniDenseRow(colors, accent, "Operations")
-                MiniDenseRow(colors, accent, "Maya")
+                MiniDenseRow(colors, accent, com.example.chat.ui.kit.chatyPreviewName())
                 MiniDenseRow(colors, accent, "Project group")
             }
         }
@@ -490,7 +490,7 @@ private fun PreviewNavigation(template: ChatyTemplateDefinition, colors: AppColo
     val isFloating = layout == NavigationLayoutType.floatingPill
     val isIdentity = layout == NavigationLayoutType.identityBar
     val isUtility = layout == NavigationLayoutType.utilityBar
-    val hasCenter = template.navigation.hasCenterAction || layout == NavigationLayoutType.centerActionDock
+    val hasCenter = false // The dock has no centre button in any layout.
     Row(
         Modifier
             .fillMaxWidth()

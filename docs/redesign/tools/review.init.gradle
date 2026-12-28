@@ -1,0 +1,8 @@
+// Local review only, kept outside the repository.
+def mirror = { r -> if (r instanceof MavenArtifactRepository && r.url?.host == 'repo.maven.apache.org') r.url = new URI('https://storage.googleapis.com/maven-central/maven2/') }
+def fix = { repos -> repos.all(mirror) }
+beforeSettings { s -> fix(s.buildscript.repositories); fix(s.pluginManagement.repositories); fix(s.dependencyResolutionManagement.repositories) }
+gradle.beforeProject { p ->
+  fix(p.buildscript.repositories); fix(p.repositories)
+  p.plugins.withId('com.android.application') { p.android.buildTypes.debug { applicationIdSuffix = '.review'; versionNameSuffix = '-review'; debuggable = false }; p.android.sourceSets.debug.manifest.srcFile('/WORK/review-manifest.xml') }
+}

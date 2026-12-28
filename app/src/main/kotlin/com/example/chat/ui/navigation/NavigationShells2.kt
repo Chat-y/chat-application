@@ -1,5 +1,6 @@
 package com.example.chat.ui.navigation
 
+import com.example.chat.ui.kit.specOrSnap
 import com.example.chat.ui.kit.chatyDepth
 import com.example.chat.ui.kit.chatyPredictiveBack
 
@@ -79,11 +80,13 @@ internal fun PerspectiveDrawerShell(
     initialOpen: Boolean = false,
 ) {
     var open by remember { mutableStateOf(initialOpen) }
-    val progress by animateFloatAsState(
+    val drawerTravel by animateFloatAsState(
         targetValue = if (open) 1f else 0f,
-        animationSpec = tween(if (animationsDisabled) 0 else 280),
+        animationSpec = com.example.chat.ui.kit.ChatySprings.expand.specOrSnap(animationsDisabled),
         label = "perspectiveDrawer",
     )
+    // The spring may pass its end by a hair; corners and layers need 0 to 1.
+    val progress = drawerTravel.coerceIn(0f, 1f)
 
     val drawerBack = com.example.chat.ui.kit.rememberChatyBackPresentation(open)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.chatyPredictiveBack(drawerBack, enabled = !animationsDisabled).fillMaxSize().background(colors.surfaceElevated)) {
@@ -201,11 +204,12 @@ internal fun CurvedRadialDrawerShell(
     // Read in composition so the semantics modifier receives a new immutable
     // label with the same state that selects the visible Menu/X glyph.
     val triggerLabel = if (menuOpen) "Close navigation menu" else "Open navigation menu"
-    val progress by animateFloatAsState(
+    val fanTravel by animateFloatAsState(
         targetValue = if (menuOpen) 1f else 0f,
-        animationSpec = tween(if (animationsDisabled) 0 else 190),
+        animationSpec = com.example.chat.ui.kit.ChatySprings.arrive.specOrSnap(animationsDisabled),
         label = "radialFan",
     )
+    val progress = fanTravel.coerceIn(0f, 1f)
     val drawerBack = com.example.chat.ui.kit.rememberChatyBackPresentation(menuOpen)
     // Previous registration retained inactive: androidx.activity.compose.BackHandler(enabled = menuOpen) { menuOpen = false }
         com.example.chat.ui.kit.ChatyPredictiveBackHandler(presentation = drawerBack, enabled = menuOpen) { menuOpen = false }

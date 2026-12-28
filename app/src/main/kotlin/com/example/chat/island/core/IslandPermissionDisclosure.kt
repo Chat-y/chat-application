@@ -1,34 +1,39 @@
 package com.example.chat.island.core
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.compose.material3.AlertDialog
+import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.example.chat.R
+import com.example.chat.ui.kit.ChatyActionButton
+import com.example.chat.ui.kit.ChatyConfirmationDialog
+import com.example.chat.ui.kit.ChatyTextButton
+import com.example.chat.ui.theme.LocalAppColors
 
-/** Each access is a separate, optional choice. A settings visit never counts as a grant. */
-enum class IslandPermissionAccess(val title: String, val explanation: String) {
-    Overlay("Draw over other apps", "Overlay access lets the optional cross-app island float above other apps. Without it, use Chaty's in-app features or the optional accessibility host. You can revoke access in Android Settings."),
-    Accessibility("Optional accessibility host", "This host places a tappable island above other apps. Its configuration does not retrieve screen content or inject gestures. You can use ordinary overlay access instead, or keep the cross-app island off. Revoke this access in Android Settings."),
-    Notifications("Other apps' notifications", "Notification access lets Chaty read notification text and actions and media-session information to show the cross-app island and perform actions you choose. Without it, cross-app notification and media features stay off. Ordinary Chaty messaging still works. Revoke access in Android Settings.");
+/** Sensitive access that is explained in full before Android's own settings open. */
+enum class IslandPermissionAccess(@StringRes val title: Int, @StringRes val explanation: Int) {
+    Accessibility(R.string.isl_perm_a11y_title, R.string.isl_perm_a11y_disclosure),
+    Notifications(R.string.isl_perm_listener_title, R.string.isl_perm_listener_disclosure);
+
     fun open(context: Context) {
-        val intent = when (this) {
-            Overlay -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-            Accessibility -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            Notifications -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }.onFailure {
-            android.widget.Toast.makeText(context, "Could not open Android Settings. Open this permission manually in Settings.", android.widget.Toast.LENGTH_LONG).show()
+        val opened = when (this) {
+            Accessibility -> Perms.openAccessibilitySettings(context)
+            Notifications -> Perms.openListenerSettings(context)
         }
+        if (!opened) Toast.makeText(context, R.string.isl_settings_unavailable, Toast.LENGTH_LONG).show()
     }
 }
 
 @Composable
 fun IslandPermissionDisclosure(access: IslandPermissionAccess, onContinue: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(access.title) }, text = { Text(access.explanation) },
-        confirmButton = { TextButton(onClick = onContinue) { Text("Continue to Android Settings") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } })
+    val colors = LocalAppColors.current
+    ChatyConfirmationDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(access.title), color = colors.foreground) },
+        text = { Text(stringResource(access.explanation), color = colors.foregroundSecondary) },
+        confirmButton = { ChatyActionButton(onClick = onContinue, label = stringResource(R.string.isl_open_settings)) },
+        dismissButton = { ChatyTextButton(onClick = onDismiss, label = stringResource(R.string.isl_not_now)) },
+    )
 }

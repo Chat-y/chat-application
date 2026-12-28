@@ -1,41 +1,40 @@
 package com.example.chat.ui.calls
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.chat.ui.kit.ChatyConfirmationDialog
+import com.example.chat.ui.theme.LocalAppColors
 
-/** No recorder is started here. Record explains the consent and capture gates. */
+/** Reactions during a call. Hold is its own control on the call screen. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CallToolsDialog(
-    held: Boolean, canHold: Boolean, canNotifyHold: Boolean,
-    onHold: () -> Unit, onReaction: (String) -> Unit, onDismiss: () -> Unit,
-) {
-    var detail by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Call tools") },
+internal fun CallToolsDialog(onReaction: (String) -> Unit, onDismiss: () -> Unit) {
+    val colors = LocalAppColors.current
+    ChatyConfirmationDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Send a reaction", color = colors.foreground) },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = {
-                    if (canHold) onHold() else detail = "Local hold is unavailable on this call's audio provider. Audio has not been changed."
-                }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (held) "Resume audio" else "Hold audio") }
-                Text(if (canNotifyHold) "Pause your microphone, camera and what you hear. A hold notice is attempted; sending does not confirm the other person received it." else "Local pause only: pauses your microphone, camera and what you hear. The other person will not receive a hold notice until server and peer support is verified.")
-                TextButton(onClick = { detail = "Add call is pending multi-call support. The current call stays connected. Starting the existing new-call flow would replace this call, so it is not used here." }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add call - pending") }
-                TextButton(onClick = { detail = "Recording needs both people's agreement, a visible recording indicator and a verified capture of both sides. Ask to record will be available only when those checks and server/peer support are ready. Nothing is recording now. A microphone-only voice recorder is not call recording." }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Record - consent and capture pending") }
-                Text("Reactions")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("👍", "❤️", "😂", "👏", "🎉", "👋").forEach { emoji ->
-                        TextButton(onClick = { onReaction(emoji) }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Text(emoji) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("\uD83D\uDC4D", "\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDC4F", "\uD83C\uDF89", "\uD83D\uDC4B").forEach { emoji ->
+                        TextButton(onClick = { onReaction(emoji) }, modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 56.dp)) { Text(emoji, fontSize = 26.sp) }
                     }
                 }
-                Text("If the other person cannot receive reactions, yours is shown only on this device. Reactions disappear after a few seconds.")
-                detail?.let { Text(it) }
+                Text("It shows for a few seconds. If their app cannot receive reactions, only you see it.", color = colors.foregroundSecondary, fontSize = 14.sp)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close", color = colors.primary) }
+        },
     )
 }

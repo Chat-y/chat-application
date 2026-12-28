@@ -6,14 +6,13 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -33,10 +32,11 @@ val ElasticOutEasing = Easing { t ->
 private val EaseOutCubic = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 
 /** Pointer feedback only: nested clickables keep ownership of action semantics.
- * Physical-time spring is interruptible; no per-frame movement or refresh-rate forcing.
+ * A press shrinks the drawing over 80 ms and one spring releases it. The scale is read in the layer
+ * phase, so a press never recomposes its content, and the touch target keeps its full size.
  */
 fun Modifier.springInteractiveScale(
-    scaleDownFactor: Float = 0.95f,
+    scaleDownFactor: Float = 0.97f,
     enableHaptic: Boolean = true,
 ): Modifier = composed {
     val view = androidx.compose.ui.platform.LocalView.current
@@ -55,13 +55,15 @@ fun Modifier.springInteractiveScale(
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (enableHaptic) ChatyHapticsPort.selection(view)
                     animation?.cancel()
-                    if (!reduceMotion) animation = scope.launch {
-                        scale.animateTo(pressedScale, spring(dampingRatio = 0.82f, stiffness = 380f))
+                    val press = if (reduceMotion) null else scope.launch {
+                        scale.animateTo(pressedScale, tween(ChatyMotion.instantMs, easing = ChatyMotion.microPress))
                     }
-                    waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                    animation?.cancel()
+                    animation = press
+                    val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
                     if (!reduceMotion) animation = scope.launch {
-                        scale.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f))
+                        // A quick tap still shows its press. Dragging away cancels it at once.
+                        if (up != null) press?.join() else press?.cancel()
+                        scale.animateTo(1f, ChatySprings.release.spec(0.0005f))
                     }
                 }
             } finally {
@@ -69,5 +71,9 @@ fun Modifier.springInteractiveScale(
                 scope.launch { scale.snapTo(1f) }
             }
         }
-        .scale(if (reduceMotion) 1f else scale.value)
+        .graphicsLayer {
+            val s = if (reduceMotion) 1f else scale.value
+            scaleX = s
+            scaleY = s
+        }
 }

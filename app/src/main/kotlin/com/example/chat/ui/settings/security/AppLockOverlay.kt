@@ -1,5 +1,8 @@
 package com.example.chat.ui.settings.security
 
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.chat.ui.kit.springInteractiveScale
+import com.example.chat.ui.kit.chatyGlassWash
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.automirrored.rounded.Backspace
@@ -132,28 +135,39 @@ fun AppLockOverlay(
         }
     }
     LaunchedEffect(ui.errorMessage) { if (ui.errorMessage.isNotEmpty() && method == "Password") password = "" }
+    // A wrong try shakes the dots or the pattern sideways, the way a head shakes no.
+    val shake = remember { androidx.compose.animation.core.Animatable(0f) }
+    val stillLock = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    LaunchedEffect(ui.errorMessage) {
+        if (ui.errorMessage.isNotEmpty() && !stillLock) {
+            for (x in listOf(14f, -12f, 9f, -6f, 3f, 0f)) shake.animateTo(x, androidx.compose.animation.core.tween(45))
+        }
+    }
+    val dark = com.example.chat.ui.theme.LocalThemeConfig.current.isDark
 
-    Box(Modifier.fillMaxSize().semantics { paneTitle = title; isTraversalGroup = true }.background(cs.background), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().semantics { paneTitle = title; isTraversalGroup = true }
+        .chatyLockBackdrop(cs.background, cs.primary, dark), contentAlignment = Alignment.Center) {
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().widthIn(max = 430.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Box(Modifier.size(74.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                // Former Unicode glyph varied by system font and could be announced as a symbol.
-                com.example.chat.ui.icons.ChatyIcon(
-                    com.example.chat.ui.icons.ChatyIconId.lock,
-                    semanticLabel = null,
-                    modifier = Modifier.size(32.dp),
-                    color = cs.primary,
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(title, modifier = Modifier.semantics { heading() }, color = cs.onBackground, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            // Owner, 2026-12-25: lock screen redesigned in the clean style of phone lock screens (iQOO, Moto): a small
+            // lock glyph, a light title, small dots and plain light numerals. Previous: a large tinted icon disc,
+            // heavy title, big outlined dots and frosted keys with letters.
+            com.example.chat.ui.icons.ChatyIcon(
+                com.example.chat.ui.icons.ChatyIconId.lock,
+                semanticLabel = null,
+                modifier = Modifier.size(24.dp),
+                color = cs.onBackground.copy(alpha = 0.85f),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(when (method) { "PIN" -> "Enter PIN"; "Pattern" -> "Draw your pattern"; "Password" -> "Enter password"; else -> title },
+                modifier = Modifier.semantics { heading() }, color = cs.onBackground, fontSize = 22.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             Text(
-                if (method == "Device Credential") "Use your device screen lock to continue" else "Use $method to continue",
-                color = cs.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center,
+                if (method == "Device Credential") "Use your device screen lock to continue" else "to open $title".removePrefix("to open ").let { "Unlock $it" },
+                color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(22.dp))
             if (ui.errorMessage.isNotEmpty()) {
@@ -185,7 +199,9 @@ fun AppLockOverlay(
                 }) { Text("Set up $method") }
             } else when (method) {
                 "PIN" -> {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { PinDots(ui.pinLength, ui.enteredPin.length) }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Box(Modifier.graphicsLayer { translationX = shake.value * density }) { PinDots(ui.pinLength, ui.enteredPin.length) }
+                    }
                     if (ui.cooldownSeconds > 0) Text("Try again in ${ui.cooldownSeconds / 60}:${(ui.cooldownSeconds % 60).toString().padStart(2, '0')}", modifier = Modifier.semantics { stateDescription = "Retry available in ${ui.cooldownSeconds} seconds" })
                     Spacer(Modifier.height(24.dp))
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -204,19 +220,35 @@ fun AppLockOverlay(
                 }
                 "Pattern" -> {
                     PatternLockPad(
+                        modifier = Modifier.graphicsLayer { translationX = shake.value * density },
                         hideTrace = security.makePatternInvisible,
                         enableHaptics = !security.disablePatternVibration,
                         onPatternComplete = { p -> scope.launch { controller.verifySecret("Pattern", p) } },
                     )
                     Spacer(Modifier.height(14.dp))
-                    Text("Cannot draw a pattern? Use device screen lock below.", color = cs.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
                     NativeFallbacks(ui.biometricAvailable, ui.busy, controller, scope, "Use fingerprint / Face unlock")
                 }
                 "Password" -> {
-                    OutlinedTextField(
+                    // Owner, 2026-12-25: password entry in the same clean style as the PIN and pattern screens: a soft
+                    // filled field with no label box, the dots spaced like a phone's lock screen, and an eye to check it.
+                    var reveal by remember(controller) { mutableStateOf(false) }
+                    androidx.compose.material3.TextField(
                         value = password, onValueChange = { password = it },
-                        enabled = !locked, singleLine = true, label = { Text("Password") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        enabled = !locked, singleLine = true,
+                        placeholder = { Text("Password", color = cs.onSurfaceVariant) },
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 20.sp, letterSpacing = if (reveal) 0.5.sp else 4.sp, textAlign = TextAlign.Center),
+                        trailingIcon = {
+                            androidx.compose.material3.IconButton(onClick = { reveal = !reveal }) {
+                                com.example.chat.ui.icons.ChatyIcon(if (reveal) com.example.chat.ui.icons.ChatyIconId.eyeOff else com.example.chat.ui.icons.ChatyIconId.eye,
+                                    semanticLabel = if (reveal) "Hide password" else "Show password", color = cs.onSurfaceVariant, size = 22.dp)
+                            }
+                        },
+                        colors = androidx.compose.material3.TextFieldDefaults.colors(
+                            focusedContainerColor = cs.onBackground.copy(alpha = 0.06f), unfocusedContainerColor = cs.onBackground.copy(alpha = 0.045f),
+                            disabledContainerColor = cs.onBackground.copy(alpha = 0.03f),
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                        ),
+                        visualTransformation = if (reveal) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
                             if (!locked) {
@@ -225,7 +257,7 @@ fun AppLockOverlay(
                                 scope.launch { controller.verifySecret("Password", submitted) }
                             }
                         }),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                     )
                     Spacer(Modifier.height(14.dp))
                     Button(
@@ -234,8 +266,8 @@ fun AppLockOverlay(
                             password = ""
                             scope.launch { controller.verifySecret("Password", submitted) }
                         },
-                        enabled = !locked, shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = !locked, shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
                     ) {
                         if (ui.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Unlock")
                     }
@@ -275,13 +307,17 @@ private fun NativeFallbacks(
 @Composable
 private fun PinDots(length: Int, filledCount: Int) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.semantics { stateDescription = "$filledCount of $length digits entered"; liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    val still = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    Row(Modifier.semantics { stateDescription = "$filledCount of $length digits entered"; liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         repeat(length) { i ->
-            Box(
-                Modifier.size(16.dp).clip(CircleShape)
-                    .background(if (i < filledCount) cs.primary else Color.Transparent)
-                    .border(2.dp, cs.primary, CircleShape),
-            )
+            val on = i < filledCount
+            // Each dot fills with a small pop as its digit goes in.
+            val scale by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0.62f,
+                if (still) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(0.42f, 520f), label = "pinDot")
+            Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(cs.onBackground.copy(alpha = 0.22f)))
+                Box(Modifier.size(12.dp).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (on) 1f else 0f }.clip(CircleShape).background(cs.onBackground))
+            }
         }
     }
 }
@@ -299,7 +335,7 @@ private fun PinKeypad(
     onDelete: () -> Unit,
 ) {
     val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"))
-    Column(Modifier.semantics { if (cooldownSeconds > 0) stateDescription = "Locked for $cooldownSeconds seconds" }.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.semantics { if (cooldownSeconds > 0) stateDescription = "Locked for $cooldownSeconds seconds" }.widthIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         rows.forEach { r ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 r.forEach { d -> Box(Modifier.weight(1f)) { NumberKey(d, keySub[d] ?: "", enabled) { onDigit(d) } } }
@@ -316,28 +352,35 @@ private fun PinKeypad(
 @Composable
 private fun NumberKey(label: String, sub: String, enabled: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).aspectRatio(1.3f).clip(RoundedCornerShape(28.dp))
-            .background(cs.surfaceVariant.copy(alpha = 0.55f))
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Digit $label", onClick = onTap),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        Text(label, color = cs.onSurface, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        if (sub.isNotEmpty()) Text(sub, modifier = Modifier.clearAndSetSemantics { }, color = cs.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+    val dark = com.example.chat.ui.theme.LocalThemeConfig.current.isDark
+    // Round frosted keys, like glass buttons resting on the colour behind.
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.size(72.dp).then(Modifier.springInteractiveScale(0.9f, enableHaptic = false)).clip(CircleShape)
+                .background(cs.onBackground.copy(alpha = if (dark) 0.07f else 0.045f))
+                .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Digit $label", onClick = onTap),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text(label, color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.Light)
+        }
     }
 }
 
 @Composable
 private fun ActionKey(icon: ImageVector, label: String, enabled: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).aspectRatio(1.3f).clip(RoundedCornerShape(28.dp))
-            .background(cs.surfaceVariant.copy(alpha = 0.4f))
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label, onClick = onTap),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Previously a Unicode glyph with no stable action name.
-        androidx.compose.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp),
-            tint = if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.3f))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(72.dp).clip(CircleShape)
+                .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label, onClick = onTap),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(26.dp),
+                tint = if (enabled) cs.onSurface.copy(alpha = 0.85f) else cs.onSurface.copy(alpha = 0.25f))
+        }
     }
 }
+
+/** The lock screen's own backdrop: soft pools of the accent over the page colour. */
+private fun Modifier.chatyLockBackdrop(page: Color, accent: Color, dark: Boolean): Modifier =
+    this.then(Modifier.chatyGlassWash(page, accent, dark))

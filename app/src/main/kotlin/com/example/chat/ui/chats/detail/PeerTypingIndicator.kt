@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -33,14 +32,14 @@ fun PeerTypingIndicator(
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = com.example.chat.ui.kit.rememberChatyReduceMotion()
-    val phase = if (reducedMotion) 0.5f else {
+    // Kept as State and read while drawing, so typing never recomposes the row on each frame.
+    val phase = if (reducedMotion) null else {
         val transition = rememberInfiniteTransition(label = "peer-typing")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
             label = "typing-dots",
         )
-        value
     }
     Row(
         modifier
@@ -56,13 +55,15 @@ fun PeerTypingIndicator(
         )
         Canvas(Modifier.size(width = 34.dp, height = 20.dp)) {
             repeat(3) { index ->
-                val alpha = if (reducedMotion) 0.8f else {
-                    val wave = kotlin.math.sin((phase * 2f - index * 0.4f) * kotlin.math.PI).toFloat()
-                    (0.45f + 0.5f * ((wave + 1f) / 2f)).coerceIn(0.45f, 0.95f)
+                // One hop per dot, one after another, then a rest.
+                val hop = if (phase == null) 0f else {
+                    val local = (phase.value - index * 0.14f) / 0.42f
+                    if (local in 0f..1f) kotlin.math.sin(local * kotlin.math.PI).toFloat() else 0f
                 }
+                val alpha = if (reducedMotion) 0.8f else 0.5f + 0.45f * hop
                 drawCircle(
                     Color(theme.primaryTextColor).copy(alpha = alpha), radius = 2.5.dp.toPx(),
-                    center = androidx.compose.ui.geometry.Offset((6f + index * 11f).dp.toPx(), size.height / 2),
+                    center = androidx.compose.ui.geometry.Offset((6f + index * 11f).dp.toPx(), size.height / 2 + (1.5f - 5f * hop).dp.toPx()),
                 )
             }
         }

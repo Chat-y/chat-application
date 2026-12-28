@@ -1,7 +1,6 @@
 package com.example.chat.ui.icons
 
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.exp
 
 /** How a [ChatyIcon] motion plays: Idle = static (default), Once = one shot on a real event, Loop = repeat while the real state lasts. */

@@ -376,17 +376,7 @@ fun PlanSubscriptionScreen(
     Scaffold(
         containerColor = Color(theme.backgroundColor),
         snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    // SUB-R1-040: was SuccessGreen (about 2.4:1 with white text).
-                    // SUB-R3-033: tinted from theme tokens (accent + onAccent keep a theme-safe pair).
-                    // containerColor = SuccessGreenAccessible,
-                    // contentColor = Color.White,
-                    containerColor = Color(theme.accentColor),
-                    contentColor = Color(theme.onAccentColor),
-                )
-            }
+            com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState)
         },
         bottomBar = {
             if (!isLoadingPlans) {

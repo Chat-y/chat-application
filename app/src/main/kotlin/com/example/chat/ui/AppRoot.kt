@@ -1,5 +1,7 @@
 package com.example.chat.ui
 
+import androidx.compose.animation.core.animateFloat
+import com.example.chat.ui.kit.chatyBudReveal
 import kotlinx.coroutines.ensureActive
 
 import com.example.chat.ui.split.forAccount
@@ -93,6 +95,7 @@ private var tasksCreateRestoreSanitized = false
 
 @Composable
 fun AppRoot() {
+    com.example.chat.ui.kit.ChatyCrashReportDialog()
     // Device-local recovery is available before login and after remote deletion.
     var savedDeletionOperations by remember { mutableStateOf<List<String>>(emptyList()) }
     var deletionRecoveryNotice by remember { mutableStateOf<String?>(null) }
@@ -179,6 +182,7 @@ fun AppRoot() {
     val resolvedTheme = com.example.chat.ui.theme.GbThemeOverrides.resolve(
         themeController.globalTheme, ServiceLocator.preferencesController,
     )
+    androidx.compose.runtime.CompositionLocalProvider(com.example.chat.ui.theme.LocalHomeStyle provides ServiceLocator.preferencesController.home.homeStyle) {
     ChatyTheme(config = resolvedTheme) {
     com.example.chat.ui.icons.ProvideChatyIconTheme(ServiceLocator.preferencesController) {
     val rootMode = com.example.chat.ui.navigation.HomePresetNormalizer.presentationNavigationMode(
@@ -414,15 +418,21 @@ fun AppRoot() {
             val roomId = request.roomId
             val api = ServiceLocator.apiBackend
             val owner = request.owner
-            if (api.authSnapshot() !== owner) {
+            // Owner, 2026-12-28: the account is matched by who is signed in, not by the in-memory session object,
+            // which a sign-in refresh replaces; and a tap opens the chat from any screen of the signed-in app.
+            // Previous: api.authSnapshot() !== owner, and only from Home or a chat.
+            if (api.authSnapshot().userId != owner.userId) {
                 com.example.chat.notifications.ChatyNotifications.consumeOpenRoom(request)
                 return@LaunchedEffect
             }
             val routeAtStart = route
-            fun mayOpen() = api.authSnapshot() === owner && api.isAuthenticated &&
+            val signedInRoutes = setOf(AuthRoute.Home, AuthRoute.ChatDetail, AuthRoute.Security, AuthRoute.LockedChats,
+                AuthRoute.MessageManagement, AuthRoute.LinkedDevices, AuthRoute.Starred, AuthRoute.NewChat,
+                AuthRoute.GlobalSearch, AuthRoute.Notifications)
+            fun mayOpen() = api.authSnapshot().userId == owner.userId && api.isAuthenticated &&
                 !initialAccessPending && ServiceLocator.preferencesController.preferencesReady &&
                 !ServiceLocator.appLock.lockRequired.value && route == routeAtStart &&
-                route in listOf(AuthRoute.Home, AuthRoute.ChatDetail) &&
+                route in signedInRoutes &&
                 com.example.chat.notifications.ChatyNotifications.pendingRoomOpen.value === request
             if (!mayOpen()) return@LaunchedEffect
             var conversation = api.conversations.firstOrNull { it.id == roomId }
@@ -1020,10 +1030,11 @@ fun AppRoot() {
                 }
             }
             AuthRoute.Home -> homeStateHolder.SaveableStateProvider("home") { run {
-                if (!lockRequired) ServiceLocator.apiBackend.currentUser?.let { user ->
-                    com.example.chat.ui.core.components.auth.AuthWelcomeTour(
-                        ServiceLocator.apiBackend.config.tenantId + ":" + user.id, user.displayName)
-                }
+                // The welcome tour after sign-in is removed (owner, 2026-12-25). Previous:
+                // if (!lockRequired) ServiceLocator.apiBackend.currentUser?.let { user ->
+                //     com.example.chat.ui.core.components.auth.AuthWelcomeTour(
+                //         ServiceLocator.apiBackend.config.tenantId + ":" + user.id, user.displayName)
+                // }
                 // R7 (responsive plan): at expanded width Home is list pane + open
                 // chat pane; a row tap keeps the app on Home and fills the pane.
                 val windowMetrics = com.example.chat.ui.kit.LocalChatyWindowMetrics.current
@@ -1076,6 +1087,7 @@ fun AppRoot() {
                 // TAS-SEARCH-1: top-bar search on the Tasks destination focuses the in-page task
                 // search instead of opening global chat search (Bandi 2026-11-17).
                 var taskSearchTick by remember { mutableIntStateOf(0) }
+                var callSearchTick by remember { mutableIntStateOf(0) }
                 // Last FAB tick already consumed; stops a stale tick reopening the modal when Tasks is re-entered.
                 var handledCreateTaskTick by remember { mutableIntStateOf(0) }
                 var shellRev by remember { mutableIntStateOf(0) }
@@ -1206,54 +1218,8 @@ fun AppRoot() {
                 var splitChatState by androidx.compose.runtime.saveable.rememberSaveable(ServiceLocator.apiBackend.currentAccountKey(), stateSaver = com.example.chat.ui.split.SplitChatSessionState.Saver) {
                     mutableStateOf(com.example.chat.ui.split.SplitChatSessionState())
                 }
-                var homeToolRequest by remember(rootAccount) {
-                    mutableStateOf<com.example.chat.ui.chats.home.HomeToolRequest?>(null)
-                }
-                var homeToolDestinationReady by remember(rootAccount) { mutableStateOf(false) }
-                val availableHomeTools = buildSet {
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeViewOptions)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeScratchpad)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeSavedViews)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeRecentViews)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeKeyboardShortcuts)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeAppearanceCheck)
-                    add(com.example.chat.ui.settings.SettingsDestination.HomeCatchUpGuide)
-                    val home = ServiceLocator.preferencesController.home
-                    if (home.menuShowNewActions) add(com.example.chat.ui.settings.SettingsDestination.HomeNewGroup)
-                    if (home.showCameraIcon) add(com.example.chat.ui.settings.SettingsDestination.HomeCameraEffects)
-                    if (home.showDesktopIcon) add(com.example.chat.ui.settings.SettingsDestination.HomeQrScan)
-                    if (home.showIconAddAccount) add(com.example.chat.ui.settings.SettingsDestination.HomeAccountSettings)
-                    if (home.themesEnabled) add(com.example.chat.ui.settings.SettingsDestination.HomeToggleBrightness)
-                }
-                val openHomeTool: (String) -> Unit = { destination ->
-                    if (ServiceLocator.apiBackend.authSnapshot() === rootAccount && availableHomeTools.any { it.name == destination }) {
-                        homeToolDestinationReady = false
-                        homeToolRequest = com.example.chat.ui.chats.home.HomeToolRequest(destination, rootAccount)
-                        settingsSub = null
-                        pushedSettings = false
-                        pushedSettingsSearch = false
-                        pushedProfile = false
-                    }
-                }
                 val settingsNavigate: (com.example.chat.ui.settings.SettingsDestination) -> Unit = { dest ->
-                    // Receiver is supplied by the paired Home-tool patch. These dispatch to
-                    // existing Home actions, keeping their session/account owner intact.
-                    if (dest in setOf(
-                        com.example.chat.ui.settings.SettingsDestination.HomeViewOptions,
-                        com.example.chat.ui.settings.SettingsDestination.HomeScratchpad,
-                        com.example.chat.ui.settings.SettingsDestination.HomeSavedViews,
-                        com.example.chat.ui.settings.SettingsDestination.HomeRecentViews,
-                        com.example.chat.ui.settings.SettingsDestination.HomeKeyboardShortcuts,
-                        com.example.chat.ui.settings.SettingsDestination.HomeAppearanceCheck,
-                        com.example.chat.ui.settings.SettingsDestination.HomeCatchUpGuide,
-                        com.example.chat.ui.settings.SettingsDestination.HomeNewGroup,
-                        com.example.chat.ui.settings.SettingsDestination.HomeCameraEffects,
-                        com.example.chat.ui.settings.SettingsDestination.HomeQrScan,
-                        com.example.chat.ui.settings.SettingsDestination.HomeAccountSettings,
-                        com.example.chat.ui.settings.SettingsDestination.HomeToggleBrightness,
-                    )) {
-                        openHomeTool(dest.name)
-                    } else if (dest == com.example.chat.ui.settings.SettingsDestination.NetworkUsage) {
+                    if (dest == com.example.chat.ui.settings.SettingsDestination.NetworkUsage) {
                         pushedNetworkUsage = true
                     } else if (dest == com.example.chat.ui.settings.SettingsDestination.DataUsage) {
                         pushedDataUsage = true
@@ -1272,6 +1238,8 @@ fun AppRoot() {
                         dest == com.example.chat.ui.settings.SettingsDestination.QrCode) {
                         linkedDevicesOnly = dest == com.example.chat.ui.settings.SettingsDestination.LinkedDevices
                         route = AuthRoute.LinkedDevices
+                    } else if (dest == com.example.chat.ui.settings.SettingsDestination.Account) {
+                        pushedAccount = true
                     } else if (dest in com.example.chat.ui.settings.hostedSettingsDestinations) {
                         settingsSub = dest
                     } else {
@@ -1473,17 +1441,6 @@ fun AppRoot() {
                     !pushedAccount && !pushedUniversalAppearance && !pushedComponentStyles && !pushedThemeStudio &&
                     !pushedAppIcon && !pushedNetworkUsage && !pushedDataUsage && !pushedTasks && !pushedUpdates &&
                     storyCapture == null && !showCenterEffects && !showCallPicker,
-                    homeToolRequest = homeToolRequest,
-                    onHomeToolDestinationCancelled = { request ->
-                        if (homeToolRequest === request && request.owner === ServiceLocator.apiBackend.authSnapshot()) {
-                            homeToolRequest = null
-                            homeToolDestinationReady = false
-                            android.widget.Toast.makeText(shellCtx, "Home tool navigation cancelled.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onHomeToolDestinationReady = { request ->
-                        if (homeToolRequest === request && request.owner === ServiceLocator.apiBackend.authSnapshot()) homeToolDestinationReady = true
-                    },
                     unreadCounts = ServiceLocator.apiBackend.conversations.filter { !it.isArchived }.let { conversations ->
                         mapOf("chats" to conversations.filter { !shellHome.separateChatsAndGroups || !it.isGroup }.sumOf { it.unreadCount },
                             "groups" to conversations.filter { it.isGroup }.sumOf { it.unreadCount })
@@ -1492,8 +1449,12 @@ fun AppRoot() {
                     // Prior: rootHeaderActions took no destination parameter.
                     rootHeaderActions = { headerDestinationId ->
                         com.example.chat.ui.navigation.ReferenceRootActions(
-                            showOverflow = true,
-                            colors = shellColors, user = ServiceLocator.apiBackend.currentUser?.let { u ->
+                            // The three-dot menu only held Settings, which the dock already has (owner, 2026-12-25).
+                            showOverflow = false,
+                            // Root cause of the letter showing instead of the photo (owner, 2026-12-25): this read the
+                            // signed-in user once, before the profile photo had loaded, and never updated. homeProfile is
+                            // the same observed profile Settings shows, so the photo appears here too.
+                            colors = shellColors, user = homeProfile ?: ServiceLocator.apiBackend.currentUser?.let { u ->
                                 com.example.chat.domain.models.UserProfile(
                                     id = u.id, displayName = u.displayName, username = u.username,
                                     avatarInitials = u.avatarInitials, avatarColorHex = u.avatarColorHex, avatarUrl = u.avatarUrl,
@@ -1509,11 +1470,12 @@ fun AppRoot() {
                                 val searchAccountKey = org.json.JSONArray(listOf(searchOwner.baseUrl.trimEnd('/'), searchOwner.tenantId, searchOwner.userId.orEmpty())).toString()
                                 if (detailTaskIds.containsKey(searchAccountKey)) detailTaskIds = detailTaskIds - searchAccountKey
                                 taskSearchTick++
-                            } else route = AuthRoute.GlobalSearch
+                            } else if (headerDestinationId == com.example.chat.core.templates.ChatyNavigationDestinationIds.calls) callSearchTick++
+                            else route = AuthRoute.GlobalSearch
                         },
                             onSettings = { pushedSettings = true },
                             onAccountSwitcher = { accountRecentsOpen = true },
-                            searchLabel = if (headerDestinationId == "tasks") "Search tasks" else "Search chats and messages",
+                            searchLabel = if (headerDestinationId == "tasks") "Search tasks" else if (headerDestinationId == com.example.chat.core.templates.ChatyNavigationDestinationIds.calls) "Search calls" else "Search chats and messages",
                         )
                     },
                     colors = shellColors,
@@ -1629,7 +1591,6 @@ fun AppRoot() {
                                 val destinationUser = homeProfile
                                 if (destinationUser != null) {
                                     com.example.chat.ui.settings.SettingsRootScreen(
-                                        availableHomeTools = availableHomeTools,
                                         preferences = ServiceLocator.preferencesController,
                                         themeController = themeController,
                                         // Previous conversion: user = toDomainUser(apiUser),
@@ -1647,8 +1608,6 @@ fun AppRoot() {
                             }
                             com.example.chat.core.templates.ChatyNavigationDestinationIds.chats -> {
                 com.example.chat.ui.ChatsHomeHost(
-                    homeToolRequest = homeToolRequest.takeIf { homeToolDestinationReady },
-                    onHomeToolConsumed = { request -> if (homeToolRequest === request) homeToolRequest = null },
                     forcedType = null, pageTitle = null, gate = gate,
                     onNewCall = { showCallPicker = true },
                     onOpenDestination = { id ->
@@ -1834,6 +1793,7 @@ fun AppRoot() {
                                 }
                                 @Suppress("UNUSED_EXPRESSION") callRev
                                 com.example.chat.ui.calls.CallsScreen(
+                                    searchTick = callSearchTick, onSearchTickConsumed = { callSearchTick = 0 },
                                     records = history.records,
                                     historyUnavailable = history.lastError != null,
                                     currentUserId = ServiceLocator.apiBackend.currentUser?.id ?: "",
@@ -1970,7 +1930,6 @@ fun AppRoot() {
                     if (pushedUser != null) {
                         Box(Modifier.fillMaxSize()) {
                             com.example.chat.ui.settings.SettingsRootScreen(
-                                        availableHomeTools = availableHomeTools,
                                 preferences = ServiceLocator.preferencesController,
                                 themeController = themeController,
                                 user = pushedUser,
@@ -1984,12 +1943,13 @@ fun AppRoot() {
                         }
                     }
                 }
-                ChatyPushedPage(pushedSettingsSearch) {
+                // Settings search buds out of the header's search button and fuses back into it (owner, 2026-12-25).
+                ChatyBudPage(pushedSettingsSearch, androidx.compose.ui.graphics.TransformOrigin(0.68f, 0.05f)) {
                     // Previous registration retained inactive: androidx.activity.compose.BackHandler
                     com.example.chat.ui.kit.ChatyPredictiveBackHandler { pushedSettingsSearch = false }
                     Box(Modifier.fillMaxSize()) {
                         com.example.chat.ui.settings.navigation.SettingsSearchScreen(
-                            allSettings = com.example.chat.ui.settings.registry.SettingsRegistry.allSettings,
+                            allSettings = com.example.chat.ui.settings.registry.SettingsRegistry.searchable(com.example.chat.ui.settings.developer.DeveloperMode.enabled),
                             title = { it.title },
                             category = { it.category.title },
                             description = { it.description },
@@ -2038,7 +1998,7 @@ fun AppRoot() {
                                     "/settings/customization" -> pushedComponentStyles = true
                                     "/settings/app_icon" -> pushedAppIcon = true
 
-                                    else -> settingsNotice = def.canonicalRoute
+                                    else -> com.example.chat.ui.settings.registry.settingsDestinationForRoute(def.canonicalRoute)?.let(settingsNavigate) ?: run { settingsNotice = def.canonicalRoute }
                                 }
                             },
                             onBack = { pushedSettingsSearch = false },
@@ -2634,7 +2594,7 @@ fun AppRoot() {
                     },
                 )
                 }
-                androidx.compose.material3.SnackbarHost(searchSnackbar, Modifier.align(Alignment.BottomCenter))
+                com.example.chat.ui.kit.ChatyNoticeHost(searchSnackbar)
                 }
             }
             AuthRoute.LockedChats -> {
@@ -2954,6 +2914,8 @@ fun AppRoot() {
                         conversation = conversation,
                         initialMessageId = selectedInitialMessageId,
                         onBack = {
+                            // The header's portrait and name fly back to the row.
+                            com.example.chat.ui.chats.detail.AvatarFlight.leave(conversation.id)
                             ServiceLocator.apiBackend.setActiveConversation(null)
                             selectedConversation = null
                             selectedInitialMessageId = null
@@ -2988,7 +2950,7 @@ fun AppRoot() {
         gate.Host()
         // Release notes must be dismissed before app-lock UI is presented.
         if (route == AuthRoute.Home) {
-            com.example.chat.ui.onboarding.NotificationPermissionSheetHost(modifier = Modifier.fillMaxSize())
+            com.example.chat.ui.onboarding.NotificationPermissionRequest(modifier = Modifier.fillMaxSize())
             com.example.chat.ui.updates.UpdateChangelogHost(onFinished = { releaseNotesFinished = true })
         } else {
             releaseNotesFinished = false
@@ -3019,7 +2981,8 @@ fun AppRoot() {
     }
     }
     }
-    } // app-wide reference layout, including pushed pages
+    }
+    } // Home template shapes // app-wide reference layout, including pushed pages
 }
 
 /** Honest work-in-progress destination for not-yet-ported auth screens. */
@@ -3195,6 +3158,26 @@ private fun PreAuthLayer(visible: Boolean, content: @Composable () -> Unit) {
  * style and pops with its reverse. DEVIATION: the covered page's secondaryAnimation (exit style on the page underneath)
  * is not reproduced; only the pushed page's own enter/pop animation is.
  */
+/** A page that buds out of a header button as a cell and fuses back into it (owner, 2026-12-25): Settings search. */
+@Composable
+private fun ChatyBudPage(visible: Boolean, origin: androidx.compose.ui.graphics.TransformOrigin, content: @Composable () -> Unit) {
+    val reduce = com.example.chat.ui.kit.rememberChatyReduceMotion()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (reduce) 0 else 90)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(if (reduce) 0 else 160, delayMillis = if (reduce) 0 else 90)),
+    ) {
+        val bud by transition.animateFloat(transitionSpec = {
+            if (reduce) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f)
+        }, label = "budPage") { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+        com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = visible) {
+            com.example.chat.ui.kit.PushedPageTouchGuard {
+                Box(Modifier.fillMaxSize().chatyBudReveal({ bud }, origin)) { content() }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatyPushedPage(visible: Boolean, bannerPlaybackSelected: Boolean = false, content: @Composable () -> Unit) {
     val appearance = ServiceLocator.appearanceVariantController

@@ -87,21 +87,24 @@ fun GlobalRouteLayers(content: @Composable () -> Unit) {
     @Suppress("UNUSED_EXPRESSION") rev
     // main.dart _buildMinimizedCallCapsule.
     val session = service.currentSession
+    com.example.chat.ui.calls.CallPeerReach.Watch(session)
     val live = session != null && ServiceLocator.apiBackend.isAuthenticated && when (session.state) {
         CallSessionState.initiating, CallSessionState.ringing, CallSessionState.connecting,
         CallSessionState.connected, CallSessionState.reconnecting -> true
         else -> false
     }
-    val islandEnabled = ServiceLocator.templateController.calls.enableFloatingIsland
+    // Server switch (owner, 2026-12-25): a paused island falls back to the call capsule.
+    val islandEnabled = ServiceLocator.templateController.calls.enableFloatingIsland && com.example.chat.data.api.RemoteFeatures.dynamicIsland
+    val islandCalls = com.example.chat.ui.island.rememberIslandShowsCalls()
     val capsule = if (live && session != null && !presentation.isFullScreen &&
-        !(presentation.isInAppVideoPip || (presentation.isInAppIsland && islandEnabled))
+        !(presentation.isInAppVideoPip || (presentation.isInAppIsland && islandEnabled && islandCalls))
     ) {
         ChatyActivity("call_capsule") {
             ChatyCallActivityCapsule(
                 contactName = session.remoteDisplayName,
                 status = when (session.state) {
-                    CallSessionState.initiating -> "Calling…"
-                    CallSessionState.ringing -> if (session.isOutgoing) "Ringing…" else "Connecting…"
+                    CallSessionState.initiating -> com.example.chat.ui.calls.CallPeerReach.waitingLabel(session, ellipsis = true)
+                    CallSessionState.ringing -> if (session.isOutgoing) com.example.chat.ui.calls.CallPeerReach.waitingLabel(session, ellipsis = true) else "Connecting…"
                     CallSessionState.connecting -> "Connecting…"
                     CallSessionState.reconnecting -> "Reconnecting…"
                     CallSessionState.connected -> if (session.isMuted) "Connected · muted" else "Connected"

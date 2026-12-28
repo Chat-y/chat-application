@@ -55,8 +55,14 @@ object FallingSim {
         "Hearts" -> "\u2764\uFE0F"
         "Leaves" -> "\uD83C\uDF42"
         "None" -> ""
-        else -> "\u2B50" // 'Stars' and default
+        "Stars" -> "\u2B50"
+        // An emoji picked from the full picker is stored as itself.
+        else -> objectName.takeIf { isCustomSymbol(it) } ?: "\u2B50"
     }
+
+    /** True for an emoji the person picked themselves, rather than one of the named shapes. */
+    fun isCustomSymbol(value: String): Boolean =
+        value.isNotBlank() && value.length <= 16 && !value.first().isLetterOrDigit()
 
     /** Dart build() `active`. */
     fun active(enabled: Boolean, scope: String, currentScope: String): Boolean =

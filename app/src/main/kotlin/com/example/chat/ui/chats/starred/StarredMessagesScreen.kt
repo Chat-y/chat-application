@@ -407,6 +407,7 @@ fun StarredMessagesScreen(
                 androidx.compose.material3.SmallFloatingActionButton(
                     onClick = { scope.launch { if (reduceStarredMotion) starredListState.scrollToItem(0) else starredListState.animateScrollToItem(0) } },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     containerColor = colors.secondaryContainer,
                     contentColor = colors.onSecondaryContainer,
                 ) {

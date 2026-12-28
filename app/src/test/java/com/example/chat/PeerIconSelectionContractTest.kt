@@ -1,157 +1,13 @@
 package com.example.chat
 
-import com.example.chat.ui.icons.ChatyIconPackCatalog
 import com.example.chat.ui.icons.ChatyIconId
-import com.example.chat.ui.icons.ChatyIconThemeId
 import com.example.chat.ui.settings.universal.UniversalIconsLogic
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Peer Cluster A contract tests: icon identity and selection.
- *
- * Scope notes (source-verified at baseline 744ba4c0, overlay 320/320 hash-verified):
- * - The single resolver is ChatyIconThemeId.fromString (ChatyIconPainter.kt, read-only).
- *   Both the settings chooser (UniversalChatyIconsScreen.kt: `ChatyIconThemeId.fromString(prefs.iconTheme)`)
- *   and the consumer provider (ChatyIcon.kt: `ProvideChatyIconTheme` -> `ChatyIconThemeId.fromString(
- *   preferences.universal.iconTheme)`) call that one function, so chooser and consumer cannot diverge
- *   in resolution. Compose wiring itself is not exercised here (no runtime claim).
- * - Apply persists the existing display-title string: UniversalChatyIconsScreen.kt writes
- *   `preferences.universal.copy(iconTheme = theme.title)`, matching Dart `_applyTheme`
- *   (`iconTheme: theme.title`). No new ID format is introduced.
- * - Only JVM-pure files are referenced (ChatyIconPainter.kt / IconPrimitives.kt /
- *   UniversalIconsLogic.kt have no androidx imports), so these tests run on the plain
- *   JVM unit-test path without Compose or an Android runtime.
- */
+/** Icon ids keep their order, because per-icon choices are saved by name. Pack choices are in IconPackContractTest. */
 class PeerIconSelectionContractTest {
-
-    private val expectedNamesInOrder = listOf(
-        "chatySigil", "precisionContour", "monolithicCutout", "origamiGeometry",
-        "organicMotion", "pixelPrecision", "technicalBlueprint", "sculptedVolume",
-        "expressiveInk", "signalLanguage",
-    )
-
-    private val expectedTitlesInOrder = listOf(
-        "Chaty Sigil", "Precision Contour", "Monolithic Cutout", "Origami Geometry",
-        "Organic Motion", "Pixel Precision", "Technical Blueprint", "Sculpted Volume",
-        "Expressive Ink", "Signal Language",
-    )
-
-    /** Check 1: all ten canonical IDs stay identical and in the same order,
-     *  including the persisted display-title strings. */
-    @Test
-    fun tenCanonicalIdsIdenticalAndOrdered() {
-        assertTrue(ChatyIconThemeId.entries.take(10).all(ChatyIconPackCatalog::isSelectable))
-        assertEquals(expectedNamesInOrder, ChatyIconThemeId.entries.take(10).map { it.name })
-        assertEquals(expectedTitlesInOrder, ChatyIconThemeId.entries.take(10).map { it.title })
-        // Default theme is the first canonical entry.
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.entries.first())
-    }
-
-    /** Check 2: every enum name resolves to that same entry. */
-    @Test
-    fun everyEnumNameResolvesToSameEntry() {
-        for (theme in ChatyIconThemeId.entries.filter(ChatyIconPackCatalog::isSelectable)) {
-            assertEquals(theme, ChatyIconThemeId.fromString(theme.name))
-        }
-    }
-
-    /** Check 3: every persisted display title resolves to that same entry. */
-    @Test
-    fun everyPersistedDisplayTitleResolvesToSameEntry() {
-        for (theme in ChatyIconThemeId.entries.filter(ChatyIconPackCatalog::isSelectable)) {
-            assertEquals(theme, ChatyIconThemeId.fromString(theme.title))
-        }
-    }
-
-    /** Check 4: existing supported aliases retain their exact mapping. */
-    @Test
-    fun legacyAliasesRetainExactMapping() {
-        val aliases = mapOf(
-            "chatyOrbit" to ChatyIconThemeId.chatySigil,
-            "chatyorbit" to ChatyIconThemeId.chatySigil,
-            "orbit" to ChatyIconThemeId.chatySigil,
-            "precisionLine" to ChatyIconThemeId.precisionContour,
-            "softGeometry" to ChatyIconThemeId.monolithicCutout,
-            "liquidMotion" to ChatyIconThemeId.organicMotion,
-            "sculptedDuotone" to ChatyIconThemeId.sculptedVolume,
-            "signalPulse" to ChatyIconThemeId.signalLanguage,
-            "neoMinimal" to ChatyIconThemeId.technicalBlueprint,
-            "inkFlow" to ChatyIconThemeId.expressiveInk,
-            "prismEdge" to ChatyIconThemeId.origamiGeometry,
-        )
-        for ((alias, expected) in aliases) {
-            assertEquals("alias '$alias'", expected, ChatyIconThemeId.fromString(alias))
-        }
-    }
-
-    /** Check 5: whitespace/underscore/hyphen and case normalization remains deterministic. */
-    @Test
-    fun normalizationIsWhitespaceSeparatorAndCaseInsensitive() {
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("  Chaty Sigil  "))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("chaty_sigil"))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("chaty-sigil"))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("CHATYSIGIL"))
-        assertEquals(ChatyIconThemeId.pixelPrecision, ChatyIconThemeId.fromString(" Pixel_Precision "))
-        assertEquals(ChatyIconThemeId.pixelPrecision, ChatyIconThemeId.fromString("pixel-precision"))
-        assertEquals(ChatyIconThemeId.pixelPrecision, ChatyIconThemeId.fromString("PIXELPRECISION"))
-        assertEquals(ChatyIconThemeId.technicalBlueprint, ChatyIconThemeId.fromString("technical___blueprint"))
-        assertEquals(ChatyIconThemeId.organicMotion, ChatyIconThemeId.fromString("Organic  Motion"))
-        assertEquals(ChatyIconThemeId.signalLanguage, ChatyIconThemeId.fromString("SIGNAL-LANGUAGE"))
-        // Determinism: identical input resolves identically on repeated calls.
-        assertEquals(
-            ChatyIconThemeId.fromString("Precision Contour"),
-            ChatyIconThemeId.fromString("Precision Contour"),
-        )
-    }
-
-    /** Check 6: null/unknown/empty input retains the current fallback default. */
-    @Test
-    fun nullUnknownAndEmptyInputsFallBackToDefault() {
-        assertEquals(ChatyIconThemeId.hugeiconsFree, ChatyIconThemeId.fromString(null))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString(""))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("   "))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("___"))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("no-such-theme"))
-        assertEquals(ChatyIconThemeId.chatySigil, ChatyIconThemeId.fromString("sigil-2"))
-    }
-
-    /** Checks 8+9: the string apply persists (theme.title) re-resolves to the selected
-     *  entry for every theme, with no cross-theme collision. Because the alias branch
-     *  runs before the name/title scan, these assertions also prove no alias shadows
-     *  another theme's name or title. */
-    @Test
-    fun appliedTitlesRoundTripWithoutCrossThemeCollision() {
-        val strip = Regex("[\\s_\\-]+")
-        fun norm(s: String) = s.trim().lowercase().replace(strip, "")
-
-        for (theme in ChatyIconThemeId.entries.filter(ChatyIconPackCatalog::isSelectable)) {
-            // Re-resolving the exact persisted string returns the same selection.
-            assertEquals(theme, ChatyIconThemeId.fromString(theme.title))
-        }
-        val nameNorms = ChatyIconThemeId.entries.map { norm(it.name) }
-        val titleNorms = ChatyIconThemeId.entries.map { norm(it.title) }
-        assertEquals("normalized names must be unique", ChatyIconThemeId.entries.size, nameNorms.toSet().size)
-        assertEquals("normalized titles must be unique", ChatyIconThemeId.entries.size, titleNorms.toSet().size)
-        // No name normalizes to a different theme's title (and vice versa).
-        for (i in ChatyIconThemeId.entries.indices) {
-            for (j in ChatyIconThemeId.entries.indices) {
-                if (i != j) {
-                    assertTrue(
-                        "name ${nameNorms[i]} collides with title ${titleNorms[j]}",
-                        nameNorms[i] != titleNorms[j],
-                    )
-                }
-            }
-        }
-        // Old and new alternatives remain simultaneously available and distinct.
-        assertNotSame(
-            ChatyIconThemeId.fromString("chatyOrbit"),
-            ChatyIconThemeId.fromString("precisionContour"),
-        )
-    }
 
     /** Check 10: real catalog/filter/preview IDs remain mapped to canonical semantic IDs,
      *  and the catalog order stays exactly the Dart port's. */
@@ -192,7 +48,7 @@ class PeerIconSelectionContractTest {
     }
 
     /** New icon ids append after musicNote without disturbing existing ids, and every
-     *  saved pack preference (persisted title string) still resolves to a selectable pack. */
+     *  id keeps its place. */
     @Test
     fun newIdsAppendInOrderAndSavedPacksStaySelectable() {
         assertEquals(
@@ -217,10 +73,5 @@ class PeerIconSelectionContractTest {
         assertEquals(listOf("appearancePreview", "conversationActionBar", "conversationFontSize", "profileWallpaper", "proximitySensor"), ChatyIconId.entries.drop(282).take(5).map { it.name })
         assertEquals(listOf("cameraNone", "cameraFaceDogFilter", "cameraBeautySoftSmooth", "cameraBeautyPorcelain", "cameraBeautyWarmBlush", "cameraBeautyRadiant", "cameraBeautyGoldenHour", "cameraBeautyIvory", "cameraBeautyDewy", "cameraBeautySunsetGlow", "cameraBeautyCleanLook", "cameraBeautyPeachy", "cameraCineTealOrange", "cameraCineNoir", "cameraCineHollywood", "cameraCineDystopia", "cameraCineMoodyBlue", "cameraCineMatrixGreen", "cameraCineWarmVintage", "cameraCineColdThriller", "cameraCineSepiaDrama", "cameraCineBlockbuster", "cameraCineIndiePastel", "cameraCineDesertDune", "cameraRetroVhsTape", "cameraRetroPolaroid600", "cameraRetroKodakPortra", "cameraRetroFujiVelvia", "cameraRetroSuper8", "cameraRetroMonochromeHighContrast", "cameraRetroCyanotype", "cameraRetroVaporwave80s", "cameraRetroDuotoneMagenta", "cameraRetroKodachrome", "cameraRetroLomoVignette", "cameraRetroBleachBypass", "cameraRetroCrossProcess", "cameraRetroSilverGelatin", "cameraRetroWarmAmber", "cameraCyberNeonGlow", "cameraCyberLaserCyan", "cameraCyberGlitchFlux", "cameraCyberHoloGrid", "cameraCyberSynthwave", "cameraCyberEmeraldCore", "cameraCyberSolarFlare", "cameraCyberAuroraBorealis", "cameraCyberPlasmaPink", "cameraCyberDeepVoid", "cameraFaceSparkles", "cameraFaceHeartsFloat", "cameraFacePartyConfetti", "cameraFaceNeonCrown", "cameraFaceComicSketch", "cameraFacePixelRetro", "cameraFaceAngelHalo", "cameraFaceSunglassesAviator", "cameraBgPortraitBlur", "cameraBgVirtualOffice", "cameraBgGradientStudio", "cameraBeautyRoseGlow", "cameraBeautySilk", "cameraBeautyBronze", "cameraBeautyPearl", "cameraBeautyVelvet", "cameraBeautyHoney", "cameraCineEmeraldCity", "cameraCineRoyalPurple", "cameraCineSteelBlue", "cameraCineMidnightSun", "cameraRetroSeventies", "cameraRetroNewspaper", "cameraRetroSeaside", "cameraRetroFadedDenim", "cameraFilmEktar", "cameraFilmCinestill", "cameraFilmDeltaMono", "cameraFilmSlideChrome", "cameraGlowCherry", "cameraGlowLime", "cameraGlowIce", "cameraGlowEmber", "cameraCyberPurpleRain", "cameraCyberInfrared", "cameraCyberArcade", "cameraGlowRainbowSheen", "cameraBeautyGoldenVeil", "cameraBeautySunkissed", "cameraCelebrationFireworks", "cameraCelebrationBalloons", "cameraCelebrationGoldConfetti", "cameraColorBoost", "cameraColorMuted", "cameraColorVividPop", "cameraColorMonoCool", "cameraColorWarmSoft", "cameraPortraitSoftFocus", "cameraPortraitContour", "cameraGlowSunsetHaze", "cameraGlowForestMist", "cameraLensGlassesClassic", "cameraLensCrownGold", "cameraLensDogEars", "cameraLensBlushGlow", "cameraLensSunglassesAviator", "cameraLensSparkles", "cameraLensHeartsFloat", "cameraLensAngelHalo", "cameraLensNeonCrown", "cameraLensCatEars", "cameraLensBunnyEars", "cameraLensRoundShades", "cameraLensHeartShades", "cameraLensStarEyes", "cameraLensMonocle", "cameraLensFlowerCrown", "cameraLensTiara", "cameraLensWizardHat", "cameraLensHeadphones", "cameraLensDevilHorns", "cameraLensRainbowArc", "cameraLensButterflies", "cameraLensFreckles", "cameraLensMustache", "cameraLensLipGloss", "cameraLensClownNose", "cameraLensPiratePatch", "cameraLensSnowDrift", "cameraLensMusicNotes", "cameraLensStarCrown"), ChatyIconId.entries.drop(287).take(130).map { it.name })
         assertEquals(listOf("documentScan"), ChatyIconId.entries.drop(417).map { it.name })
-        for (theme in ChatyIconThemeId.entries.filter(ChatyIconPackCatalog::isAssetPack)) {
-            assertTrue("${theme.title} must stay selectable", ChatyIconPackCatalog.isSelectable(theme))
-            assertEquals(theme, ChatyIconThemeId.fromString(theme.title))
-            assertEquals(theme, ChatyIconThemeId.fromString(theme.name))
-        }
     }
 }

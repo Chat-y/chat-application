@@ -50,7 +50,7 @@ class ChatAttachmentsBindings(
     val onLocation: () -> Unit,
     val controller: com.example.chat.ui.chats.detail.ChatAttachmentActionController,
     val onReviewImages: (List<Uri>) -> Unit,
-    val onDirectSendImages: (List<Uri>) -> Unit,
+    val onDirectSendImages: (List<Uri>, String, Boolean) -> Unit,
     /** Capture sessions for voice/camera video: open at the ORIGINAL record/entry start (null if signed out). */
     val openCaptureSession: ((onCancel: () -> Unit) -> com.example.chat.ui.AttachFlow?) = { null },
     val closeCaptureSession: (com.example.chat.ui.AttachFlow) -> Unit = {},
@@ -98,6 +98,23 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
     // overwrite an in-flight deferred and orphan or misroute the first flow's picker result, so a
     // new flow is refused while one is running (GalleryLeaseRegistry.begin parity: never overwrite).
     val pickerFlowLock = remember { kotlinx.coroutines.sync.Mutex() }
+    // Root cause of "Finish the current attachment first" (owner video, 2026-12-25): a picker that was closed
+    // without a result (system back on the in-app file list, a lost activity result) left its deferred waiting,
+    // so the lock was never released and every later attachment, poll or file was refused. A new attachment
+    // action now cancels the stale flow and takes over, since the user can only tap it once the old picker is gone.
+    val pickerFlowJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    suspend fun takePickerLock(): Boolean {
+        if (pickerFlowLock.tryLock()) { pickerFlowJob[0] = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]; return true }
+        val stale = pickerFlowJob[0]
+        if (stale != null && stale != kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]) {
+            pending?.cancel(); pending = null
+            docPickerPending?.complete(null); docPickerPending = null
+            stale.cancel(); runCatching { stale.join() }
+        }
+        val ok = kotlinx.coroutines.withTimeoutOrNull(1500) { pickerFlowLock.lock(); true } ?: false
+        if (ok) pickerFlowJob[0] = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        return ok
+    }
     // Dart custom_file_picker_screen.dart:33 `final _libraryService = MediaLibraryService();`
     // with path_provider sources (media_library_service.dart:48-51): app documents dir + temp dir.
     val mediaLibrary = remember {
@@ -482,17 +499,21 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                 // Prior: context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
             },
+            onSend = { d ->
+                if (controller.sendLocation(d.coordinate.latitude, d.coordinate.longitude, d.accuracyMeters)) afterSend()
+                else error("Location could not be sent.")
+            },
         )
     }
     val onContact: () -> Unit = { scope.launch {
-        if (!pickerFlowLock.tryLock()) { toast("Finish the current attachment first."); return@launch }
+        if (!takePickerLock()) { toast("Finish the current attachment first."); return@launch }
         // Previous unlocked call: controller.shareContact(contactsPort); afterSend()
         try { controller.shareContact(contactsPort); afterSend() }
         finally { pickerFlowLock.unlock() }
     } }
     val onMedia: (String) -> Unit = { type ->
         scope.launch {
-            if (!pickerFlowLock.tryLock()) { toast("Finish the current attachment first."); return@launch }
+            if (!takePickerLock()) { toast("Finish the current attachment first."); return@launch }
             val flowStaged = mutableListOf<java.io.File>()
             try {
             requireAttachmentOwner()
@@ -522,9 +543,9 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
             controller.shareMedia(
                 type = type,
                 pickFiles = { multiple, maxFiles ->
-                    if (type == "document") {
-                        // Dart shareMedia('document'): Navigator.push -> CustomFilePickerScreen(
-                        // initialCategory: document, title: 'Documents & Files'), multi-pick.
+                    if (type == "document" && false) {
+                        // Previously the in-app CustomFilePickerScreen, which only listed Chaty's own folders and
+                        // showed an empty page (owner video, 2026-12-25). Documents now open the system file picker.
                         val d = CompletableDeferred<List<MediaFileDescriptor>?>()
                         docPickerPending = d
                         return@shareMedia d.await()?.map {
@@ -602,7 +623,7 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
     // fed by the sheet's own MediaStore grid instead of the system picker.
     val onReviewImages: (List<Uri>) -> Unit = { uris ->
         scope.launch {
-            if (!pickerFlowLock.tryLock()) { toast("Finish the current attachment first."); return@launch }
+            if (!takePickerLock()) { toast("Finish the current attachment first."); return@launch }
             val flowStaged = mutableListOf<java.io.File>()
             try {
                 requireAttachmentOwner()
@@ -624,9 +645,9 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
         }
     }
     // Gallery-sheet direct send: stage and send immediately, no review step.
-    val onDirectSendImages: (List<Uri>) -> Unit = { uris ->
+    val onDirectSendImages: (List<Uri>, String, Boolean) -> Unit = { uris, caption, viewOnce ->
         scope.launch {
-            if (!pickerFlowLock.tryLock()) { toast("Finish the current attachment first."); return@launch }
+            if (!takePickerLock()) { toast("Finish the current attachment first."); return@launch }
             val flowStaged = mutableListOf<java.io.File>()
             try {
                 requireAttachmentOwner()
@@ -634,7 +655,10 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                 val limit = ServiceLocator.preferencesController.gbDouble("Img_share_limit", 30.0).toInt().coerceIn(1, 100)
                 check(uris.size <= limit) { "Your configured send limit is $limit." }
                 val files = uris.map { uri -> read(uri, "image", flowStaged) }
-                controller.sendReviewedMedia(files, "image", "", false)
+                // The message typed under the picked photos goes with them, on the last photo, as other apps do.
+                controller.sendReviewedMedia(files, "image", caption.trim(), viewOnce,
+                    perItemCaptions = files.indices.map { i -> if (i == files.lastIndex) caption.trim() else "" },
+                    perItemViewOnce = files.map { viewOnce })
                 afterSend()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { toast(e.message ?: "Unable to send") }

@@ -1,6 +1,7 @@
 package com.example.chat.ui.settings
 
 import androidx.compose.ui.semantics.liveRegion
+import com.example.chat.ui.kit.chatyGlassWash
 import androidx.compose.ui.semantics.LiveRegionMode
 
 import androidx.compose.ui.semantics.error
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,7 +115,9 @@ fun ChatySettingsPage(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalAppColors.current
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    // Liquid Glass: a soft accent wash behind the page, so its frosted tiles have light to show.
+    val glass = com.example.chat.ui.kit.chatyGlassOn()
+    Column(Modifier.fillMaxSize().then(if (glass) Modifier.chatyGlassWash(colors.background, colors.primary, com.example.chat.ui.theme.LocalThemeConfig.current.isDark) else Modifier.background(colors.background))) {
         ChatyAppBar(
             title = title,
             subtitle = subtitle,
@@ -140,24 +144,17 @@ fun ChatySettingsSection(
     val colors = LocalAppColors.current
     Column(Modifier.fillMaxWidth()) {
         if (title != null) {
-            Text(
-                title.uppercase(),
-                // CS4-30: section titles are headings for TalkBack navigation.
-                modifier = Modifier.semantics { heading() }.padding(start = 12.dp, bottom = 6.dp, top = 12.dp),
-                color = colors.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.W700,
-                letterSpacing = 1.1.sp,
-            )
+            // CS4-30: section titles are headings for TalkBack navigation.
+            com.example.chat.ui.kit.ConnectedGroupHeading(title)
         }
         ChatySettingsCard(content = content)
         if (description != null) {
             Text(
                 description,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp),
-                color = colors.foregroundSecondary.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-                lineHeight = 16.2.sp,
+                color = colors.foregroundSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
             )
         } else {
             Spacer(Modifier.height(12.dp))
@@ -174,15 +171,11 @@ fun ChatySettingsCard(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalAppColors.current
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(backgroundColor ?: colors.surfaceSecondary, shape)
-            .border(1.dp, colors.foregroundSecondary.copy(alpha = 0.12f), shape)
-            .padding(padding),
-    ) { content() }
+    val fill = backgroundColor ?: com.example.chat.ui.kit.chatyTileColor()
+    val freeForm = padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) > 0.dp
+    if (!freeForm) com.example.chat.ui.kit.ConnectedGroup(modifier, fill, content)
+    else Column(modifier.fillMaxWidth().clip(com.example.chat.ui.theme.LocalChatyForm.current.tileShape(true, true))
+        .background(fill).padding(padding)) { content() }
 }
 
 /** Separator between rows (Divider 1 / thickness 0.7 / indent 52 / endIndent 12 / @0.15). Call between rows. */
@@ -253,7 +246,7 @@ fun ChatySwitch(
 @Composable
 fun ChatySlider(value: Float, onChanged: (Float) -> Unit, min: Float = 0f, max: Float = 1f, divisions: Int? = null) {
     val colors = LocalAppColors.current
-    Slider(
+    com.example.chat.ui.kit.ChatyFluidSlider(
         value = value.coerceIn(min, max),
         onValueChange = onChanged,
         valueRange = min..max,
@@ -296,18 +289,18 @@ fun ChatySettingsTile(
                 stateDescription = errorMessage
                 liveRegion = LiveRegionMode.Polite
             } else statusText?.let { stateDescription = it; liveRegion = LiveRegionMode.Polite }
-        } else Modifier).fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp).defaultMinSize(minHeight = 56.dp),
+        } else Modifier).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).defaultMinSize(minHeight = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
             leading()
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
         } else if (icon != null) {
             Box(
-                Modifier.size(34.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+                Modifier.size(42.dp).background(tint.copy(alpha = 0.15f), com.example.chat.ui.theme.LocalChatyForm.current.wellShape(42.dp)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp)) }
-            Spacer(Modifier.width(16.dp))
+            ) { Icon(icon, null, tint = if (enabled) tint else tint.copy(alpha = 0.5f), modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,7 +308,8 @@ fun ChatySettingsTile(
                     title,
                     modifier = Modifier.weight(1f, fill = false),
                     color = if (enabled) colors.foreground else colors.foreground.copy(alpha = 0.38f),
-                    fontSize = 14.5.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
                     fontWeight = FontWeight.W600,
                 )
                 if (badgeText != null) {
@@ -324,11 +318,11 @@ fun ChatySettingsTile(
                 }
             }
             if (subtitle != null) {
-                Text(subtitle, color = colors.foregroundSecondary.copy(alpha = 0.7f), fontSize = 12.5.sp)
+                Text(subtitle, Modifier.padding(top = 2.dp), color = colors.foregroundSecondary.copy(alpha = if (enabled) 1f else 0.6f), fontSize = 13.sp, lineHeight = 17.sp)
             }
             (errorMessage ?: statusText)?.let {
                 Text(it, color = if (errorMessage != null) colors.error else colors.foregroundSecondary,
-                    fontSize = 12.5.sp)
+                    fontSize = 13.sp)
             }
         }
         val trail = trailing
@@ -339,6 +333,23 @@ fun ChatySettingsTile(
             Spacer(Modifier.width(16.dp))
             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = colors.foreground.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
         }
+    }
+}
+
+/** Plain explanatory text as a tile of its own, padded to line up with the rows around it. */
+@Composable
+fun ChatySettingsNote(text: String, color: Color? = null) {
+    Text(text, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), color = color ?: LocalAppColors.current.foregroundSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+}
+
+/** Current value of a row that opens something, followed by the chevron. Use as [ChatySettingsTile] trailing. */
+@Composable
+fun ChatyTileValue(value: String) {
+    val colors = LocalAppColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(value, Modifier.widthIn(max = 120.dp), color = colors.foregroundSecondary, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Spacer(Modifier.width(4.dp))
+        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, size = 18.dp, color = colors.foregroundSecondary)
     }
 }
 
@@ -493,21 +504,18 @@ fun <T> ChatyChoiceTile(
     Row(
         Modifier.fillMaxWidth().clickable {
             if (requireApply && onOpenModal != null) onOpenModal() else showChoices = true
-        }.padding(horizontal = 14.dp, vertical = 4.dp),
+        }.defaultMinSize(minHeight = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(title, color = colors.foreground, fontSize = 14.5.sp, fontWeight = FontWeight.W600)
-            Text(
-                if (subtitle == null) "Selected: ${optionLabel(selectedOption)}"
-                else "$subtitle\nSelected: ${optionLabel(selectedOption)}",
-                color = colors.foregroundSecondary, fontSize = 14.sp,
-            )
+            Text(title, color = colors.foreground, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.W600)
+            if (subtitle != null) Text(subtitle, Modifier.padding(top = 2.dp), color = colors.foregroundSecondary, fontSize = 13.sp, lineHeight = 17.sp)
         }
-        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.chevronRight, semanticLabel = null, color = colors.foreground.copy(alpha = 0.6f))
+        Spacer(Modifier.width(12.dp))
+        ChatyTileValue(optionLabel(selectedOption))
     }
     if (showChoices) com.example.chat.ui.kit.ChatySingleChoiceModal(
-        title = "Select $title", value = selectedOption, options = options, labelBuilder = optionLabel,
+        title = title, value = selectedOption, options = options, labelBuilder = optionLabel,
         onApply = { choice -> onSelected(choice); showChoices = false },
         onDismiss = { showChoices = false },
     )

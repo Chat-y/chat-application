@@ -11,5 +11,5 @@ import androidx.compose.ui.semantics.semantics
 /** MR-R3-043: status updates are polite without creating another focus target. */
 @Composable
 internal fun MediaReviewStatusHost(state: SnackbarHostState) {
-    SnackbarHost(hostState = state, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    com.example.chat.ui.kit.ChatyNoticeHost(state)
 }

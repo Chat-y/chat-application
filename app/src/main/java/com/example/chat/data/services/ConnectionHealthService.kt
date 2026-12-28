@@ -130,9 +130,27 @@ class ConnectionHealthService(
     }
 
     /** Lightweight multi-signal health check; exact port of probeConnection. */
+    /**
+     * Test again (owner, 2026-12-25): forget the earlier ping samples so an old slow reading no longer drags the
+     * bars down, and start the readout fresh. The caller reconnects the live connection and then probes.
+     */
+    fun resetHistory() {
+        synchronized(recentLatenciesMs) { recentLatenciesMs.clear() }
+        // Owner, 2026-12-25: Test connection first showed "No internet", and a second tap showed the real result.
+        // Root cause: this put the readout back to its starting value (offline) and the test then returned that value
+        // because another check was already running. The readout now stays as it is until the new check finishes.
+        // Previous: state = ConnectionHealthState.initial(); notifyChanged()
+    }
+
     suspend fun probeConnection(): ConnectionHealthState {
         if (disposed) return state
-        if (!probing.compareAndSet(false, true)) return state
+        // A check already running: wait for its result instead of returning the old readout (see resetHistory).
+        // Previous: if (!probing.compareAndSet(false, true)) return state
+        if (!probing.compareAndSet(false, true)) {
+            val waitedFrom = System.currentTimeMillis()
+            while (probing.get() && System.currentTimeMillis() - waitedFrom < 8_000) kotlinx.coroutines.delay(100)
+            return state
+        }
         try {
             val probeStartMs = System.currentTimeMillis()
             // 1. Detect network interfaces (same name heuristics as Dart).
@@ -198,6 +216,12 @@ class ConnectionHealthService(
                 failureType = NetworkFailureType.unknown
             }
 
+            // A blocked or slow public DNS name is not "no internet" when the Chaty server answers (owner, 2026-12-25).
+            val fallbackPing = backendPing
+            if (!internetReachable && fallbackPing != null) {
+                internetReachable = runCatching { withTimeout(3_000) { fallbackPing() }; true }.getOrDefault(false)
+                if (internetReachable) failureType = NetworkFailureType.none
+            }
             if (!internetReachable) {
                 val elapsedMs = System.currentTimeMillis() - probeStartMs
                 state = ConnectionHealthClassifier.evaluate(

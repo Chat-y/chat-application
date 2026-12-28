@@ -237,7 +237,7 @@ private fun AnchoredContextSurface(
             )
         val transition = updateTransition(state, label = "contextSurface")
         val curved by transition.animateFloat(
-            transitionSpec = { tween(presentation.menuEnterMs, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)) }, label = "t",
+            transitionSpec = { ChatySprings.arrive.specOrSnap(presentation.menuEnterMs == 0) }, label = "t",
         ) { if (it) 1f else 0f }
         Box(
             Modifier.fillMaxSize().background(Color(0x33000000))
@@ -251,8 +251,8 @@ private fun AnchoredContextSurface(
                     .requiredWidth(res.targetRect.width.dp)
                     .heightIn(max = res.maxHeight.dp)
                     .graphicsLayer {
-                        alpha = curved
-                        val sc = 0.92f + 0.08f * curved
+                        alpha = curved.coerceIn(0f, 1f)
+                        val sc = 0.88f + 0.12f * curved
                         scaleX = sc; scaleY = sc
                         transformOrigin = TransformOrigin((o.x + 1f) / 2f, (o.y + 1f) / 2f)
                     }

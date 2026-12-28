@@ -747,7 +747,7 @@ fun AudioSettingsScreen(
         }
         }
     }
-    SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+    com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState)
     }
 
     if (showExperimentalConfirm) {

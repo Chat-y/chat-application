@@ -33,7 +33,16 @@ fun ChatyAsyncImage(
     val resolvedUrl = androidx.compose.runtime.remember(url, profileMediaBase) {
         // Local drafts remain local; only remote profile references use HTTP validation.
         val localScheme = runCatching { java.net.URI(url.trim()).scheme?.lowercase(java.util.Locale.ROOT) }.getOrNull()
-        if (profileMediaBase == null) url
+        // Root-cause fix (owner, 2026-12-25: photo and banner saved by the server but never shown): avatars on
+        // Home, chat headers and lists passed a server-relative address such as "/uploads/x.jpg" straight to the
+        // image loader, which cannot open it. Relative addresses now resolve against Chaty's own server.
+        // Owner, 2026-12-28 (recording: the photo showed in contact info but Home kept the letters): a full photo address
+        // skipped this step, so one saved over plain http, which Android refuses to load, or under another name of
+        // Chaty's server, which got no sign-in, never loaded on Home. Full web addresses now go through the same
+        // step that contact info uses. Previous condition: localScheme == null only.
+        if (profileMediaBase == null && (localScheme == null || localScheme == "http" || localScheme == "https") && !url.trim().startsWith("data:")) {
+            com.example.chat.data.remote.ProfileMediaUrl.resolve(url, chatyMediaBase()) ?: url
+        } else if (profileMediaBase == null) url
         else if (localScheme == "file" || localScheme == "content") url.trim()
         else com.example.chat.data.remote.ProfileMediaUrl.resolve(url, profileMediaBase)
     }
@@ -54,9 +63,19 @@ fun ChatyAsyncImage(
     val fadeMillis = if (mayAnimate) crossfadeMillis.coerceAtLeast(0) else 0
     val model = androidx.compose.runtime.remember(resolvedUrl, requestSize, fadeMillis, context) {
         // Previous model: if (requestSize == null && fadeMillis == 0) url else ImageRequest.Builder(context).data(url)
-        if (requestSize == null && fadeMillis == 0) resolvedUrl else coil.request.ImageRequest.Builder(context)
+        // Images on Chaty's own server are sent with the signed-in account's token, so media that the server
+        // keeps behind sign-in (profile photos, banners) loads instead of falling back to initials.
+        val auth = chatyMediaAuth(resolvedUrl)
+        // Owner, 2026-12-28 (Home kept showing letters while Settings and contact info showed the photo): a request
+        // without a size waits until its image is drawn to learn the size, but while it loads only the placeholder is
+        // drawn, so it never started. Settings and contact info always passed a size. Every request now carries one;
+        // a missing size asks for at most 512 pixels, plenty for avatars and still sharp elsewhere.
+        // Previous: if (requestSize == null && fadeMillis == 0 && auth == null) resolvedUrl else ImageRequest...size(requestSize)
+        coil.request.ImageRequest.Builder(context)
             .data(resolvedUrl)
-            .apply { if (requestSize != null) size(requestSize) }
+            .size(requestSize ?: coil.size.Size(512, 512))
+            .precision(coil.size.Precision.INEXACT)
+            .apply { auth?.forEach { (k, v) -> addHeader(k, v) } }
             .crossfade(fadeMillis)
             .build()
     }
@@ -87,3 +106,22 @@ fun ChatyAsyncImage(
         )
     }
 }
+
+
+/** Chaty's own server root (the REST base without its /api/vN suffix). */
+internal fun chatyMediaBase(): String = runCatching {
+    com.example.chat.ServiceLocator.apiBackend.config.restApiBaseUrl.trimEnd('/').replace(Regex("/api/v[0-9]+$"), "")
+}.getOrDefault("")
+
+/** Auth headers for an image on Chaty's own host only; never sent to any other site. */
+internal fun chatyMediaAuth(url: String): Map<String, String>? = runCatching {
+    val host = java.net.URI(url).host ?: return null
+    val apiHost = java.net.URI(chatyMediaBase()).host ?: return null
+    if (!host.equals(apiHost, ignoreCase = true)) return null
+    val snap = com.example.chat.ServiceLocator.apiBackend.authSnapshot()
+    val token = snap.token?.takeIf { it.isNotBlank() } ?: return null
+    buildMap {
+        put("Authorization", "Bearer $token")
+        snap.tenantId?.takeIf { it.isNotBlank() }?.let { put("x-tenant-id", it) }
+    }
+}.getOrNull()

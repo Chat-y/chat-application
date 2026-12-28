@@ -136,27 +136,21 @@ fun HomeHeaderTabsBar(
         }
         val share = if (ids.isEmpty()) maxWidth else maxWidth / ids.size
         val targetSpan = tabSpan[selectedIndex]
-        val indicatorLeft by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetSpan?.first?.toFloat() ?: 0f,
-            animationSpec = androidx.compose.animation.core.tween(
-                if (reduceMotion) 0 else com.example.chat.ui.kit.ChatyMotionTokens.BASE_MS,
-                easing = com.example.chat.ui.kit.ChatyMotionTokens.enter), label = "tab-indicator-left")
-        val indicatorRight by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetSpan?.last?.toFloat() ?: 0f,
-            animationSpec = androidx.compose.animation.core.tween(
-                if (reduceMotion) 0 else com.example.chat.ui.kit.ChatyMotionTokens.BASE_MS,
-                easing = com.example.chat.ui.kit.ChatyMotionTokens.enter), label = "tab-indicator-right")
+        val indicatorTarget = targetSpan?.let { com.example.chat.ui.kit.LiquidSpan(it.first.toFloat(), it.last.toFloat()) }
+        val indicator = com.example.chat.ui.kit.rememberLiquidSpan(indicatorTarget, reduceMotion)
         Row(
             modifier = Modifier
                 .testTag("home-tabs-scroll")
                 .horizontalScroll(scroll)
                 .drawWithContent {
                     drawContent()
-                    if (targetSpan != null) {
+                    val span = indicator.value
+                    if (span != null) {
                         val thickness = ReferenceLayoutMetrics.homeTabIndicatorDp.dp.toPx()
-                        drawRect(colors.primary,
-                            topLeft = androidx.compose.ui.geometry.Offset(indicatorLeft, size.height - thickness),
-                            size = androidx.compose.ui.geometry.Size((indicatorRight - indicatorLeft).coerceAtLeast(0f), thickness))
+                        drawRoundRect(colors.primary,
+                            topLeft = androidx.compose.ui.geometry.Offset(span.left, size.height - thickness),
+                            size = androidx.compose.ui.geometry.Size(span.width, thickness),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(thickness / 2f))
                     }
                 }
                 .height(IntrinsicSize.Min)

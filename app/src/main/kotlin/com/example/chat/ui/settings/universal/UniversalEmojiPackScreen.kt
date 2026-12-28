@@ -49,15 +49,31 @@ fun UniversalEmojiPackScreen(
     onBack: () -> Unit,
     onMessage: (String) -> Unit = {},
 ) {
-    // Custom chooser and download controls removed from display; assets are retained, not deleted.
+    // Owner, 2026-12-25: animated emoji by default, with the phone's own emoji as the one other choice.
+    rememberPreferencesVersion(preferences)
     val config = LocalThemeConfig.current
+    val accent = Color(config.accentColor)
+    val active = ChatyEmojiPack.normalize(preferences.universal.emojiStyle)
+    val canAnimate = ChatyEmojiPack.iosSupported()
     UniversalScaffold(title = "Emoji", onBack = onBack) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Android system emoji", color = Color(config.primaryTextColor), fontSize = 16.sp)
-            Text("Only this device's Android emoji are displayed. Typed, pasted and inserted emoji remain Unicode text.",
-                color = Color(config.secondaryTextColor), fontSize = 12.sp)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(
+                Triple(ChatyEmojiPack.MICROSOFT, "Chaty Animated", if (canAnimate) "Faces move in a gentle loop in chats, reactions and the picker. Emoji without animation use your phone's own." else "Needs Android 9 or newer, so your phone's own emoji are used."),
+                // Previous: Triple(ChatyEmojiPack.SYSTEM_STATIC, "Phone emoji", "Your phone's own emoji, never animated."),
+                // Removed on the owner's ask (2026-12-25): Chaty Animated is the only set.
+            ).forEach { (id, title, note) ->
+                val selected = if (id == ChatyEmojiPack.MICROSOFT) active == ChatyEmojiPack.MICROSOFT else active == ChatyEmojiPack.SYSTEM
+                val enabled = id != ChatyEmojiPack.MICROSOFT || canAnimate
+                PackCard(title = title, subtitle = note, enabled = enabled, pack = if (id == ChatyEmojiPack.MICROSOFT) id else ChatyEmojiPack.SYSTEM, selected = selected,
+                    accent = accent, surface = Color(config.cardColor), primaryText = Color(config.primaryTextColor), secondaryText = Color(config.secondaryTextColor),
+                    onClick = {
+                        preferences.updateUniversal(preferences.universal.copy(emojiStyle = id), logTitle = "Emoji pack", prevVal = active, newVal = id)
+                        onMessage("$title selected")
+                    })
+            }
         }
     }
+    /* Previous: a single "Android system emoji" note with no choice. */
 }
 
 /* Removed custom pack chooser retained for rollback.
@@ -91,7 +107,7 @@ fun UniversalEmojiPackScreen(
         else -> ChatyEmojiPack.IosState.Ready
     }
     val sdkOk = ChatyEmojiPack.iosSupported()
-    val msBundled = remoteCounts["fluent_animated"] ?: 0
+    val msBundled = remoteCounts["chaty_animated"] ?: 0
     val driveBundled = remoteCounts["drive_mov132"] ?: 0
     val lottieBundled = remoteCounts["telegram_lottie"] ?: 0
     val telegramBundled = remoteCounts["telegram19"] ?: 0

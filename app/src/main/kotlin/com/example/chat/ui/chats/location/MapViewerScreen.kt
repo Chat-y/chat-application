@@ -14,6 +14,11 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
@@ -79,6 +84,8 @@ fun MapViewerScreen(
     initialCoordinate: LocationCoordinate? = null,
     currentLocationEnabled: Boolean = true,
     onMapReady: () -> Unit = {},
+    /** Sends the chosen pin into the chat. Null keeps the map view-only. */
+    onSend: (suspend (LocationDraft) -> Unit)? = null,
 ) {
     // Landscape: keep the Locate button left of the 56dp-wide map controls column so they never overlap.
     val isLandscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -149,6 +156,7 @@ fun MapViewerScreen(
     val activity = remember(context) { context.findMapActivity() }
     val manager = remember(context) { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
     fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    var myFix by remember { mutableStateOf<LocationCoordinate?>(null) }
     fun select(value: LocationDraft) { gate.select(value); draft = value }
     fun stopLocate() { locateJob?.cancel(); locateJob = null; locating = false }
     fun acquireCurrentFix() {
@@ -179,7 +187,11 @@ fun MapViewerScreen(
                     fix.accuracy.toDouble(), if (precise) LocationPrecision.precise else LocationPrecision.approximate)
                 check(liveScope() == capturedScope) { "Account or conversation changed." }
                 select(value)
-                mapView?.showPin(value.coordinate)
+                // Owner, 2026-12-25: your location and a dropped pin looked the same. Your position is now a blue dot;
+                // the red pin appears only where you tap. Previous: mapView?.showPin(value.coordinate)
+                myFix = value.coordinate
+                mapView?.clearPin()
+                mapView?.showMyLocation(value.coordinate)
                 // MAP-R2-078: show the measured accuracy radius instead of equating a fresh fix with a
                 // precise one; a very poor radius (> 1000 m) is labeled approximate. Display-only policy:
                 // no fix is rejected or hidden based on accuracy.
@@ -234,6 +246,11 @@ fun MapViewerScreen(
             }
         }
     }
+    // Open on the person's own area when location access is already granted, instead of the whole world.
+    LaunchedEffect(rendererReady) {
+        if (rendererReady && initialCoordinate == null && draft == null && currentLocationEnabled &&
+            (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION))) locate()
+    }
     val currentFriendsMapOpen by rememberUpdatedState(friendsMapOpen)
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -262,6 +279,193 @@ fun MapViewerScreen(
     MaterialTheme(colorScheme = mapColors) {
     Dialog(onDismissRequest = { stopLocate(); gate.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     Surface(modifier = Modifier.fillMaxSize(), color = mapColors.background, contentColor = mapColors.onBackground) {
+        // Map screen redesign (owner, 2026-12-25): the map fills the screen edge to edge; a frosted top bar,
+        // one stacked control pill on the right, a locate button, and a bottom card with the chosen place
+        // and a large Send button. All map logic is unchanged.
+        val glass = if (systemDark) androidx.compose.ui.graphics.Color(0xE61A1C20) else androidx.compose.ui.graphics.Color(0xF2FFFFFF)
+        val onGlass = if (systemDark) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF111316)
+        val hairline = onGlass.copy(alpha = 0.10f)
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().semantics { paneTitle = "Map" }) {
+            if (mapActive) {
+                // MAP-R1-045: keying on mapGeneration lets the Retry action recreate a failed renderer.
+                key(mapGeneration) {
+                AndroidView(
+                    factory = { viewContext -> GeoLibreLocationMapView(viewContext,
+                        onPinSelected = { point ->
+                            stopLocate()
+                            // MAP-R1-028: drop a redundant pin message for the coordinate already selected.
+                            if (draft?.coordinate != point) {
+                                select(LocationDraft(point, LocationSource.manualPin))
+                                locationStatus = "Pin selected locally. Nothing is sent."
+                            }
+                        },
+                        onUnavailable = { rendererStatus = it; rendererFailed = true }, onAttributionLink = onAttributionLink,
+                        onMapReady = {
+                            rendererReady = true
+                            mapView?.selectStyle(selectedStyle)
+                            if (buildingsEnabled) mapView?.control("toggleBuildings")
+                            // MAP-R1-001: restore the last camera snapshot after the page is ready.
+                            mapView?.restoreCamera(cameraSnapshot)
+                            if (rendererStatus == "Loading map...") rendererStatus = ""
+                            onMapReady()
+                        }, nativeLayers = true,
+                        // MAP-R5-233: stylePending now clears when the style load reaches idle (onStyleLoading),
+                        // not on the immediate page ack, so a slow network keeps the switching status visible.
+                        // Prior: onStyleChanged = { selectedStyle = it; styleChosenByUser = true; stylePending = null }
+                        systemDark = systemDark, onStyleChanged = { selectedStyle = it; styleChosenByUser = true },
+                        onStyleLoading = { loading -> if (!loading) stylePending = null }, onViewChanged = { enabled ->
+                            buildingsEnabled = enabled
+                            // MAP-R1-047: say what 3D means here; missing building data is not an error.
+                            rendererStatus = if (enabled) "3D buildings show where height data exists. Not satellite imagery." else ""
+                        },
+                    ).also { mapView = it
+                        myFix?.let { fix -> it.showMyLocation(fix) }
+                        draft?.takeIf { d -> d.source == LocationSource.manualPin }?.let { selected -> it.showPin(selected.coordinate) } } },
+                    modifier = Modifier.fillMaxSize(),
+                    update = { it.setTheme(systemDark) },
+                )
+                }
+            }
+            }
+            // Top bar: back, title with the state of the pin, friends map.
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapGlassCircle(glass, hairline, "Back", onClick = { stopLocate(); gate.cancel(); onDismiss() }) {
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = null, color = onGlass)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(glass)
+                        .border(0.8.dp, hairline, androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(if (onSend != null) "Send location" else "Map", color = onGlass, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        when { locating -> "Finding you…"; draft != null -> "Pin ready"; else -> "Tap the map to drop a pin" },
+                        color = onGlass.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                MapGlassCircle(glass, hairline, "Friends map", onClick = { friendsMapOpen = true }) {
+                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.groups, semanticLabel = null, color = onGlass)
+                }
+            }
+            // One control pill: zoom in, zoom out, 3D, layers, pin at centre.
+            Column(
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).background(glass)
+                    .border(0.8.dp, hairline, androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                MapPillButton("Zoom in", rendererReady, { mapView?.control("zoomIn") }) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.add, semanticLabel = null, color = onGlass) }
+                MapPillButton("Zoom out", rendererReady, { mapView?.control("zoomOut") }) { com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.minus, Icons.Rounded.Remove, contentDescription = null, tint = onGlass) }
+                Box(Modifier.padding(vertical = 2.dp).width(24.dp).height(0.8.dp).background(hairline))
+                MapPillButton("Toggle 3D buildings", rendererReady, { mapView?.control("toggleBuildings") }, state = buildingsStateDescription) {
+                    Text(if (buildingsEnabled) "2D" else "3D", color = onGlass, fontWeight = FontWeight.W700, fontSize = 13.sp, modifier = Modifier.clearAndSetSemantics { })
+                }
+                Box {
+                    MapPillButton("Map layers", rendererReady, { layersOpen = true }) { com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.layers, Icons.Rounded.Layers, contentDescription = null, tint = onGlass) }
+                    ChatyDropdownMenu(expanded = layersOpen, onDismissRequest = { layersOpen = false }, containerColor = mapColors.surfaceContainerHigh) {
+                        listOf("liberty" to "Streets", "positron" to "Light", "dark" to "Dark") /* previous also: Bright, Fiord */.forEach { (style, label) ->
+                            ChatyDropdownMenuItem(
+                                text = { Text(label, color = mapColors.onSurface, fontSize = 15.5.sp, fontWeight = FontWeight.W600) },
+                                trailingIcon = { if (selectedStyle == style) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = "Selected") },
+                                onClick = {
+                                    layersOpen = false
+                                    if (style != selectedStyle) { stylePending = style; mapView?.selectStyle(style) }
+                                },
+                            )
+                        }
+                    }
+                }
+                MapPillButton("Drop pin at map center", rendererReady, { mapView?.dropPinAtCenter() }) { com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.location, Icons.Rounded.Place, contentDescription = null, tint = onGlass) }
+            }
+            // Bottom: locate button floats above the card.
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 12.dp), contentAlignment = Alignment.CenterEnd) {
+                    val locateEnabled = currentLocationEnabled && !locating
+                    Box(
+                        Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (locateEnabled) mapColors.primary else glass)
+                            .border(0.8.dp, hairline, androidx.compose.foundation.shape.CircleShape)
+                            .clickable(enabled = locateEnabled) { locate() }.semantics { contentDescription = "Locate current location" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (locating) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = mapColors.onPrimary)
+                        else com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.locate, Icons.Rounded.MyLocation, contentDescription = null,
+                            tint = if (locateEnabled) mapColors.onPrimary else onGlass.copy(alpha = 0.5f))
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(glass)
+                        .border(0.8.dp, hairline, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                ) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).background(onGlass.copy(alpha = 0.2f)))
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(mapColors.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.location, Icons.Rounded.Place, contentDescription = null, tint = mapColors.primary)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            val selected = draft
+                            Text(
+                                when { selected == null -> "No place chosen yet"; selected.source == LocationSource.manualPin -> "Dropped pin"; else -> "Your current location" },
+                                color = onGlass, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                selected?.let { "%.5f, %.5f".format(java.util.Locale.US, it.coordinate.latitude, it.coordinate.longitude) + (it.accuracyMeters?.let { a -> " · ±${a.toInt()} m" } ?: "") +
+                                    // A dropped pin says how far it is from you.
+                                    (myFix?.takeIf { _ -> it.source == LocationSource.manualPin }?.let { me ->
+                                        val d = FloatArray(1); android.location.Location.distanceBetween(me.latitude, me.longitude, it.coordinate.latitude, it.coordinate.longitude, d)
+                                        " · " + (if (d[0] >= 1000f) "%.1f km".format(java.util.Locale.US, d[0] / 1000f) else "${d[0].toInt()} m") + " from you"
+                                    } ?: "") }
+                                    ?: "Tap anywhere on the map, or use your location",
+                                color = onGlass.copy(alpha = 0.6f), fontSize = 12.5.sp,
+                                modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                            )
+                        }
+                    }
+                    val note = listOfNotNull(
+                        rendererStatus.takeIf { it.isNotBlank() },
+                        locationStatus.takeIf { it.isNotBlank() && it != "Pin selected locally. Nothing is sent." },
+                        if (stylePending != null) "Switching map style…" else null,
+                    ).joinToString(" ")
+                    if (note.isNotBlank()) Text(note, color = onGlass.copy(alpha = 0.55f), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                    if (rendererFailed) TextButton(onClick = {
+                        mapView?.disposeMap(); mapView = null; rendererReady = false; rendererFailed = false
+                        rendererStatus = "Loading map..."; mapGeneration += 1
+                    }) { Text("Retry map") }
+                    if (onSend != null) {
+                        var sending by remember { mutableStateOf(false) }
+                        Spacer(Modifier.height(12.dp))
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                if (sending || draft == null) return@Button
+                                sending = true
+                                scope.launch {
+                                    try {
+                                        gate.confirmSend()
+                                        ConfirmedLocationSender(LocationSendScope(accountId, conversationId), liveScope, onSend).submit(gate)
+                                        stopLocate(); onDismiss()
+                                    } catch (cancelled: CancellationException) { throw cancelled
+                                    } catch (error: Exception) { locationStatus = error.message ?: "Location could not be sent."; sending = false }
+                                }
+                            },
+                            enabled = !sending && draft != null,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                        ) { Text(if (sending) "Sending…" else if (draft == null) "Choose a place to send" else "Send this location", fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+    }
+    }
+    /* Previous map screen layout retained:
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = { stopLocate(); gate.cancel(); onDismiss() }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = null) }
@@ -302,7 +506,9 @@ fun MapViewerScreen(
                             // MAP-R1-047: say what 3D means here; missing building data is not an error.
                             rendererStatus = if (enabled) "3D buildings show where height data exists. Not satellite imagery." else ""
                         },
-                    ).also { mapView = it; draft?.let { selected -> it.showPin(selected.coordinate) } } },
+                    ).also { mapView = it
+                        myFix?.let { fix -> it.showMyLocation(fix) }
+                        draft?.takeIf { d -> d.source == LocationSource.manualPin }?.let { selected -> it.showPin(selected.coordinate) } } },
                     modifier = Modifier.fillMaxSize(),
                     update = { it.setTheme(systemDark) },
                 )
@@ -322,7 +528,7 @@ fun MapViewerScreen(
                     com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.layers, Icons.Rounded.Layers, contentDescription = null)
                 }
                 ChatyDropdownMenu(expanded = layersOpen, onDismissRequest = { layersOpen = false }, containerColor = mapColors.surfaceContainerHigh) {
-                    listOf("liberty" to "Streets", "positron" to "Light", "dark" to "Dark", "bright" to "Bright", "fiord" to "Fiord").forEach { (style, label) ->
+                    listOf("liberty" to "Streets", "positron" to "Light", "dark" to "Dark") /* previous also: Bright, Fiord */.forEach { (style, label) ->
                         ChatyDropdownMenuItem(
                             text = { Text(label, color = mapColors.onSurface, fontSize = 15.5.sp, fontWeight = FontWeight.W600) },
                             trailingIcon = { if (selectedStyle == style) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.check, semanticLabel = "Selected") },
@@ -362,6 +568,27 @@ fun MapViewerScreen(
             if (stylePending != null) Text("Switching map style...", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
             // MAP-R1-035: textual coordinate summary; the pin is inspectable without reading the map.
             draft?.let { selected -> Text("Pin: ${"%.5f".format(java.util.Locale.US, selected.coordinate.latitude)}, ${"%.5f".format(java.util.Locale.US, selected.coordinate.longitude)}", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall) }
+            // Send the chosen pin (owner, 2026-12-25). One tap, once; a stale account or chat is refused.
+            if (onSend != null && draft != null) {
+                var sending by remember { mutableStateOf(false) }
+                androidx.compose.material3.Button(
+                    onClick = {
+                        if (sending) return@Button
+                        sending = true
+                        scope.launch {
+                            try {
+                                gate.confirmSend()
+                                ConfirmedLocationSender(LocationSendScope(accountId, conversationId), liveScope, onSend).submit(gate)
+                                stopLocate(); onDismiss()
+                            } catch (cancelled: CancellationException) { throw cancelled
+                            } catch (error: Exception) { locationStatus = error.message ?: "Location could not be sent."; sending = false }
+                        }
+                    },
+                    enabled = !sending,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(52.dp),
+                ) { Text(if (sending) "Sending…" else "Send this location") }
+            }
             // MAP-R1-045: explicit local retry when the renderer reports unavailable.
             if (rendererFailed) TextButton(onClick = {
                 mapView?.disposeMap()
@@ -372,8 +599,7 @@ fun MapViewerScreen(
                 mapGeneration += 1
             }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Retry map") }
         }
-    }
-    }
+    */
     if (friendsMapOpen) {
         // Global friends map (frontend-only): honest not-connected preview, no friend
         // data and no sharing. Opened from this map's toolbar; per-chat send flow is untouched.
@@ -407,3 +633,26 @@ private suspend fun mapCurrentLocationFix(context: Context, manager: LocationMan
         }
     }
 
+
+
+@androidx.compose.runtime.Composable
+private fun MapGlassCircle(glass: androidx.compose.ui.graphics.Color, hairline: androidx.compose.ui.graphics.Color, label: String,
+                           onClick: () -> Unit, content: @androidx.compose.runtime.Composable () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(glass)
+            .border(0.8.dp, hairline, androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@androidx.compose.runtime.Composable
+private fun MapPillButton(label: String, enabled: Boolean, onClick: () -> Unit, state: String? = null,
+                          content: @androidx.compose.runtime.Composable () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = label; state?.let { stateDescription = it } }
+            .then(if (enabled) Modifier else Modifier.alpha(0.4f)),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}

@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.chat.data.services.ChatMediaService
 import com.example.chat.core.preferences.ChatyPreferencesController
 import com.example.chat.data.local.MediaCacheSettings
@@ -78,7 +79,7 @@ fun StorageMediaScreen(
     val selectedFlow = remember(preferences, scope) {
         com.example.chat.ui.settings.state.settingsSnapshotFlow(
             scope,
-            { preferences.universal.sendImagesFullResolutionMb.coerceIn(1, 6) to preferences.gbInt("Img_share_limit", 30).coerceIn(1, 100) },
+            { preferences.gbInt("Img_share_limit", 30).coerceIn(1, 100) },
             preferences::addListener, preferences::removeListener,
         )
     }
@@ -114,142 +115,68 @@ fun StorageMediaScreen(
     // @Suppress("UNUSED_EXPRESSION") revision
     //
     val serverLimitMb = ChatMediaService.STORAGE_LIMIT_MB
-    val fullResolutionMb = selected.first // prior inline controller read
-    val highResolutionEnabled = fullResolutionMb >= 4
-    val imageShareLimit = selected.second // prior inline controller read
+    val imageShareLimit = selected
     val batchShareEnabled = imageShareLimit >= 100
 
-    ChatySettingsPage("Storage & Data", "Upload preferences and local media retention", onBack = onBack) {
-        ChatySettingsSection(
-            "Media upload & quality",
-            "These controls update the limits used when you send media.",
-        ) {
+    ChatySettingsPage("Storage and media", "Sending limits and media saved on this phone", onBack = onBack) {
+        ChatySettingsSection("Sending") {
             ChatySwitchTile(
-                icon = Icons.Rounded.Hd,
-                iconColor = colors.primary,
-                title = "High-resolution images",
-                // ST1-04: pipeline trace - the 1/6 MB value only feeds a fallback in
-                // ChatMediaService.maxBytes("image") that never applies, because gbFeatures always
-                // carries "Up_size_limit" (catalog default 50); the picker (ChatAttachmentsBinding)
-                // and the service both gate images at the client's 50 MB storage limit
-                // (ChatMediaService.STORAGE_LIMIT_MB; no server-side enforcement is visible in
-                // source, so the UI must not call it a server limit). "Up to" stays truthful as an
-                // upper bound when a lower stored Up_size_limit applies. State the true limit
-                // instead of implying this switch sets it.
-                subtitle = "Per-image upload limit: up to $serverLimitMb MB. This switch does not change that limit.",
-                // Superseded subtitle retained per owner convention (commented out, not deleted):
-                // subtitle = "Image allowance: up to $fullResolutionMb MB (server limit $serverLimitMb MB)",
-                value = highResolutionEnabled,
-                onChanged = { enabled ->
-                    preferences.updateUniversal(
-                        preferences.universal.copy(sendImagesInFullResolutionMb = if (enabled) 6.0 else 1.0),
-                        logTitle = "Image upload resolution",
-                    )
-                },
+                icon = Icons.Outlined.PhotoLibrary,
+                title = "Send up to 100 photos at once",
+                subtitle = "Now $imageShareLimit. Off allows 30.",
+                value = batchShareEnabled,
+                onChanged = { enabled -> preferences.updateGbFeature("Img_share_limit", if (enabled) 100 else 30, logTitle = "Image batch selection limit") },
             )
-            ChatySettingsRowDivider()
-            // ST1-01/02/03: the 700 MB switch promised more than the pipeline allows (maxBytes clamps to the
-            // server limit), so it is commented out and replaced by a read-only row with the real limit.
-            // ChatySwitchTile(
-            //     icon = Icons.Rounded.UploadFile, iconColor = colors.primary,
-            //     title = "Large uploads (up to 700 MB)",
-            //     subtitle = if (largeUploadsEnabled) "Large-file upload limit enabled" else "Upload limit set to 100 MB",
-            //     value = largeUploadsEnabled,
-            //     onChanged = { enabled -> preferences.updateGbFeature("Up_size_limit", if (enabled) 700.0 else 100.0, logTitle = "Maximum media upload size") },
-            // )
             ChatySettingsTile(
                 icon = Icons.Rounded.UploadFile,
-                iconColor = colors.primary,
-                title = "Upload size limit",
-                // Superseded wording kept (see ST1-04 note above: no server-side enforcement is visible in source):
-                // subtitle = "Up to $serverLimitMb MB per file right now (server limit)",
-                subtitle = "Up to $serverLimitMb MB per file (app limit)",
-            )
-            ChatySettingsRowDivider()
-            ChatySwitchTile(
-                icon = Icons.Outlined.PhotoLibrary,
-                iconColor = colors.primary,
-                title = "Send many images at once",
-                subtitle = "Image selection limit: $imageShareLimit (switch sets 30 or 100)",
-                value = batchShareEnabled,
-                onChanged = { enabled ->
-                    preferences.updateGbFeature(
-                        "Img_share_limit",
-                        if (enabled) 100 else 30,
-                        logTitle = "Image batch selection limit",
-                    )
-                },
+                title = "Largest file you can send",
+                subtitle = "The same for photos, videos and documents",
+                trailing = { Text("$serverLimitMb MB", color = colors.foregroundSecondary, fontSize = 13.sp) },
             )
         }
-        ChatySettingsSection("Automatic media download") {
+        ChatySettingsSection("Downloads") {
             ChatySettingsTile(
-                icon = Icons.Outlined.PhotoLibrary,
-                iconColor = colors.primary,
-                title = "Media is downloaded when you tap it",
-                subtitle = "Automatic Wi-Fi and mobile download rules are not in this build.",
+                icon = com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.download),
+                title = "Media downloads when you tap it",
+                subtitle = "Chaty does not download media by itself in this version",
             )
         }
-        // ST1-12: the empty section was replaced by the row above.
-        // ChatySettingsSection("Automatic Media Download", "Automatic background-download controls are not available in this build. Media is downloaded only through an explicit user action.") { }
         ChatySettingsSection(
-            "Local storage",
-            "Cache holds encrypted media you opened or downloaded, including profile pictures, stickers and voice notes. Lowering the limit removes the oldest items. Server copies are never deleted.",
+            "Saved on this phone",
+            "Media you opened, stored encrypted so it opens faster next time. Clearing it never deletes anything from the service.",
         ) {
             ChatySettingsTile(
                 icon = Icons.Rounded.Storage,
-                iconColor = colors.primary,
-                title = "Cache in use",
-                subtitle = "Using ${storageSizeLabel(cacheUsedBytes)} of ${storageSizeLabel(cacheLimitMb * 1024L * 1024L)}",
+                title = "Space used",
+                subtitle = "Of the ${storageSizeLabel(cacheLimitMb * 1024L * 1024L)} you allow",
+                trailing = { Text(storageSizeLabel(cacheUsedBytes), color = colors.foregroundSecondary, fontSize = 13.sp) },
             )
-            ChatySettingsRowDivider()
-            Column(Modifier.selectableGroup()) {
-                CACHE_OPTIONS.forEach { (mb, label) ->
-                    val isSelected = cacheLimitMb == mb
-                    Box(
-                        Modifier.selectable(
-                            selected = isSelected,
-                            enabled = !clearingCache,
-                            role = Role.RadioButton,
-                            onClick = {
-                                if (mb != cacheLimitMb) {
-                                    clearedNotice = false // stale "cleared" notice must not outlive a limit change
-                                    if (mb * 1024L * 1024L < cacheUsedBytes) pendingLimitMb = mb else onCacheLimitChange(mb)
-                                }
-                            },
-                        ),
-                    ) {
-                        ChatySettingsTile(
-                            title = "Cache limit: $label",
-                            icon = Icons.Rounded.Storage,
-                            iconColor = colors.primary,
-                            badgeText = if (mb == MediaCacheSettings.DEFAULT_MB) "Default" else null,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            trailing = {
-                                Box(
-                                    Modifier.size(20.dp).clip(CircleShape)
-                                        .border(BorderStroke(2.dp, if (isSelected) colors.primary else colors.border), CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) { if (isSelected) Box(Modifier.size(10.dp).clip(CircleShape).background(colors.primary)) }
-                            },
-                        )
+            ChatyChoiceTile(
+                title = "Space limit",
+                subtitle = "The oldest media is removed first",
+                options = CACHE_OPTIONS,
+                selectedOption = CACHE_OPTIONS.firstOrNull { it.first == cacheLimitMb } ?: (cacheLimitMb to storageSizeLabel(cacheLimitMb * 1024L * 1024L)),
+                optionLabel = { it.second },
+                onSelected = { (mb, _) ->
+                    if (mb != cacheLimitMb && !clearingCache) {
+                        clearedNotice = false
+                        if (mb * 1024L * 1024L < cacheUsedBytes) pendingLimitMb = mb else onCacheLimitChange(mb)
                     }
-                    if (mb != CACHE_OPTIONS.last().first) ChatySettingsRowDivider()
-                }
-            }
-            ChatySettingsRowDivider()
+                },
+            )
             ChatySettingsTile(
-                title = "Clear local media cache",
+                title = "Clear saved media",
                 icon = Icons.Rounded.CleaningServices,
                 // ST1-36: destructive icon uses the same error token as its action.
                 iconColor = colors.error,
-                subtitle = "Free local disk space without deleting server messages",
+                subtitle = "Frees space. You can download it again.",
                 trailing = { Text(if (clearingCache) "Clearing..." else "Clear", color = colors.error) },
                 enabled = !clearingCache,
                 onTap = { confirmClear = true },
             )
             if (clearingCache || cacheClearError) {
                 Text(
-                    if (clearingCache) "Clearing local media cache..." else "Could not clear all local media. Try again.",
+                    if (clearingCache) "Clearing\u2026" else "Could not clear everything. Try again.",
                     color = if (cacheClearError) colors.error else colors.foregroundSecondary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
@@ -257,7 +184,7 @@ fun StorageMediaScreen(
             }
             if (clearedNotice) {
                 Text(
-                    "Local media cache cleared.",
+                    "Saved media cleared.",
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -271,10 +198,10 @@ fun StorageMediaScreen(
     if (confirmClear) {
         com.example.chat.ui.kit.ChatyConfirmationDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear local media cache?") },
+            title = { Text("Clear saved media?") },
             text = {
                 Text(
-                    "This frees ${storageSizeLabel(cacheUsedBytes)} on this device. Media saved only here, such as expiring or view-once items, is removed too. Server copies are untouched.",
+                    "This frees ${storageSizeLabel(cacheUsedBytes)}. Media kept only on this phone, such as view-once items, goes too. Copies on the service stay.",
                 )
             },
             dismissButton = { // Previous stock text action:
@@ -300,10 +227,10 @@ fun StorageMediaScreen(
     pendingLimitMb?.let { newMb ->
         com.example.chat.ui.kit.ChatyConfirmationDialog(
             onDismissRequest = { pendingLimitMb = null },
-            title = { Text("Lower the cache limit?") },
+            title = { Text("Lower the limit?") },
             text = {
                 Text(
-                    "The cache uses ${storageSizeLabel(cacheUsedBytes)}. Setting ${storageSizeLabel(newMb * 1024L * 1024L)} removes the oldest local media now. Server copies are untouched.",
+                    "You are using ${storageSizeLabel(cacheUsedBytes)}. A limit of ${storageSizeLabel(newMb * 1024L * 1024L)} removes the oldest media from this phone now. Copies on the service stay.",
                 )
             },
             dismissButton = { // Previous stock text action:

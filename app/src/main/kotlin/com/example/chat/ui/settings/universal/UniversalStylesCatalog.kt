@@ -39,7 +39,21 @@ object UniversalStylesCatalog {
         LauncherIconEntry("Spatial Glass", LauncherIconVariant.glass, 0xFF75D5D9, "bubble_chart_rounded"),
         LauncherIconEntry("Signal", LauncherIconVariant.signal, 0xFF18B5D1, "graphic_eq_rounded"),
         LauncherIconEntry("Fold", LauncherIconVariant.fold, 0xFFEF5AB7, "layers_rounded"),
+        LauncherIconEntry("Chat Bubble", LauncherIconVariant.dots, 0xFF2563EB, "chat_bubble_rounded"),
+        LauncherIconEntry("Bubble Line", LauncherIconVariant.ring, 0xFF38BDF8, "chat_bubble_outline_rounded"),
+        LauncherIconEntry("Christmas", LauncherIconVariant.santa, 0xFFB91C1C, "celebration_rounded"),
+        LauncherIconEntry("Festival Lights", LauncherIconVariant.diya, 0xFFF59E0B, "light_mode_rounded"),
     )
+
+    /** Bundled open-licence fonts added 2026-12-25; shown after the original list in the picker. */
+    val moreFontStyles: List<FontStyleEntry> = listOf(
+        FontStyleEntry("Inter", null, 400), FontStyleEntry("Manrope", null, 500), FontStyleEntry("DM Sans", null, 400),
+        FontStyleEntry("Outfit", null, 400), FontStyleEntry("Plus Jakarta", null, 500), FontStyleEntry("Sora", null, 400),
+        FontStyleEntry("Urbanist", null, 500), FontStyleEntry("Poppins", null, 400), FontStyleEntry("Space Grotesk", null, 500),
+        FontStyleEntry("Playfair", null, 500), FontStyleEntry("Lora", null, 400), FontStyleEntry("JetBrains Mono", null, 400),
+    )
+
+    val pickerFontStyles: List<FontStyleEntry> get() = fontStyles + moreFontStyles
 
     val fontStyles: List<FontStyleEntry> = listOf(
         FontStyleEntry("Default", null, 400),
@@ -54,6 +68,21 @@ object UniversalStylesCatalog {
         FontStyleEntry("TRANSFORMERS", "monospace", 800, letterSpacing = 1.2),
         FontStyleEntry("HappyGiraffe", null, 500, italic = true),
     )
+
+    /** The icons the picker offers (owner, 2026-12-25): Chaty's root chat-bubble icon and its festival versions.
+     *  The earlier designs stay valid saved values (a phone already using one keeps it) but are no longer offered. */
+    val pickerLauncherIcons: List<LauncherIconEntry> get() = listOf(LauncherIconVariant.bird, LauncherIconVariant.santa,
+        LauncherIconVariant.dots, LauncherIconVariant.ring, LauncherIconVariant.diya).mapNotNull { v -> launcherIcons.firstOrNull { it.variant == v } }
+
+    /** What the picker calls each icon. The saved value stays the variant's title. */
+    fun launcherDisplayLabel(variant: LauncherIconVariant): String = when (variant) {
+        LauncherIconVariant.bird -> "Chaty"
+        LauncherIconVariant.santa -> "Christmas"
+        LauncherIconVariant.dots -> "Sankranti"
+        LauncherIconVariant.ring -> "Eid"
+        LauncherIconVariant.diya -> "Diwali"
+        else -> variant.title
+    }
 
     /** Dart: _showAllLauncherIcons ? all : take(6). */
     fun displayedLauncherIcons(showAll: Boolean): List<LauncherIconEntry> =

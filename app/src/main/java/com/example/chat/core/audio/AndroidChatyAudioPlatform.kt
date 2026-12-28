@@ -221,10 +221,11 @@ class AndroidChatyAudioPlatform(context: Context) : ChatyAudioPlatform {
         // No device names or addresses are read or logged by this route selector.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             (route == AudioOutputRoute.bluetooth || route == AudioOutputRoute.hearingAid)) {
-            if (androidx.core.content.ContextCompat.checkSelfPermission(appContext,
-                    android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                throw SecurityException("Nearby devices permission is required for Bluetooth audio")
-            }
+            // Owner, 2026-12-28: calls played on the speaker with Bluetooth earbuds connected. Root cause: this check
+            // refused the Bluetooth route unless "Nearby devices" was granted, which Chaty only asks for in island
+            // setup, so every call fell back to the speaker. Choosing a call's audio device does not need that
+            // permission on Android 12 and later; the phone itself refuses if it must. Previous: threw
+            // SecurityException("Nearby devices permission is required for Bluetooth audio") without the permission.
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 // Previous implementation retained:             val targetType = when (route) {

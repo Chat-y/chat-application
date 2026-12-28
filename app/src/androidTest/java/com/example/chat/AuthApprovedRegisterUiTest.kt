@@ -54,8 +54,8 @@ class AuthApprovedRegisterUiTest {
 
     @Test fun headingToggleAndFieldsRender() {
         showRegister()
-        rule.onNode(hasHeading() and hasText("Everything You Need!")).assertExists()
-        rule.onNode(modeTab("Normal / Default")).assertExists()
+        rule.onNode(hasHeading() and hasText("Register")).assertExists()
+        rule.onNode(modeTab("Personal")).assertExists()
         rule.onNode(modeTab("Organization")).assertExists()
         rule.onNodeWithTag("auth-field-email").assertExists()
         rule.onNodeWithTag("auth-field-username").assertExists()
@@ -84,8 +84,9 @@ class AuthApprovedRegisterUiTest {
     @Test fun passwordStrengthAndPrivacyLineFollowInput() {
         showRegister()
         rule.onNodeWithTag("auth-field-password").performTextInput("Aa1!")
-        rule.onNodeWithText("Consider a longer, unique password").assertExists()
-        rule.onNodeWithText("Use a unique password. Chaty never asks you to share it.").assertExists()
+        rule.onNodeWithText("12 to 128 characters with an uppercase letter, a lowercase letter and a number.").assertExists()
+        rule.onNodeWithTag("auth-field-password").performTextInput("longenough12")
+        rule.onNodeWithText("Stronger password").assertExists()
     }
 
     @Test fun confirmIndicatorIsAdvisoryAndNeverBlocksCreate() {
@@ -116,7 +117,7 @@ class AuthApprovedRegisterUiTest {
 
     @Test fun largeFontKeepsCreateReachable() {
         showRegister(fontScale = 2f)
-        rule.onNode(hasHeading() and hasText("Everything You Need!")).assertExists()
+        rule.onNode(hasHeading() and hasText("Register")).assertExists()
         rule.onNodeWithTag("auth-field-email").assertExists()
         rule.onNodeWithText("Create account").performScrollTo().assertExists().assertIsEnabled()
     }

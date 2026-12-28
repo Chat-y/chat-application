@@ -1,5 +1,16 @@
-fluent_animated/<hex>.webp: Fluent Emoji Animated by Microsoft, MIT, https://github.com/microsoft/fluentui-emoji-animated (LICENSE: "Copyright (c) Microsoft Corporation"). Animated PNG (256px) converted to animated WebP 160px (quality 70, loop forever), 49 of the 50 iOS-set emoji (U+1F611 has no entry in the repo metadata).
+chaty_animated/<hex>[-<hex>].webp: Chaty Animated, the original 3D set from the first builds (the former drive_mov132 pack, git 4c8d62f13^), sourced from the owner-supplied shared Drive MOV folder recorded in that pack's manifest. Since build 30 (2026-12-25, owner's choice): the original 240px animated WebP files from that folder, unchanged, 132 emoji, about 46 MB. (Build 28-29 used 128px quality 70, about 19 MB; build 27 used 64px quality 40, about 4.1 MB.)
 openmoji/<HEX>.png: OpenMoji, CC BY-SA 4.0, https://openmoji.org, color 618px PNG resized to 256px, 50 emoji (same set). Static.
-Destination in app: app/src/main/assets/emoji/fluent_animated/ and app/src/main/assets/emoji/openmoji/
+Destination in app: app/src/main/assets/emoji/chaty_animated/ and app/src/main/assets/emoji/openmoji/
 
 Quick reaction coverage additions: OpenMoji 16.0.0 color 72x72 PNG originals (CC BY-SA 4.0), unchanged, https://github.com/hfg-gmuend/openmoji/releases/tag/16.0.0 . Added thumb, heart, crying face, folded hands, fire, party popper, eyes and rocket. Existing license retained.
+
+noto_animated/ (added 2026-12-25, owner's request)
+  859 vector (Lottie) emoji animations, used first for the "Chaty Animated" style.
+  These are the animated emoji the owner first added to Chaty on 2026-08-20 (commit e1c1ba48a,
+  lib/features/messages/chaty_emoji_picker.dart, `package:animated_emoji`, pubspec animated_emoji ^3.3.0).
+  Files taken from the published package animated_emoji 3.3.0 (pub.dev, by RoundedInfinity), lib/lottie/*.json,
+  re-saved without whitespace and renamed to their code points without U+FE0F, joined by "-".
+  The animations themselves are Google's Noto Emoji Animation (each package entry points at
+  fonts.gstatic.com/s/e/notoemoji/latest/<code>/...), licensed CC BY 4.0 by Google.
+  Package code licence (BSD-3-Clause, Clever Tasks): LICENSE-animated_emoji-BSD.txt.
+  The six joined gestures with no vector file (shrug, facepalm, gesturing no; both genders) still use chaty_animated/.

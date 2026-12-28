@@ -291,8 +291,14 @@ private class CameraSession(
         }.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
         }
+        // Full quality: the sensor's largest 4:3 output and the best JPEG encoding, so photos are not downscaled.
         val capture = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setResolutionSelector(androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                .build())
+            .setJpegQuality(100)
             .setFlashMode(captureFlashMode)
             .build()
         val analyzer = ImageAnalysis.Builder()
@@ -305,6 +311,9 @@ private class CameraSession(
                     lastAnalysisNs = now
                     onFrame(proxy.toFrameData(), proxy.imageInfo.rotationDegrees)
                 }
+            } catch (_: Throwable) {
+                // Crash fix (owner, 2026-12-25: the camera closed when opening lenses). A frame that cannot be
+                // copied or read, or an out-of-memory spike, now skips that frame instead of closing the app.
             } finally {
                 proxy.close()
             }
@@ -695,7 +704,7 @@ fun ChatyCameraCaptureScreen(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 produced?.recycle()
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // Best-effort preview: never interrupt capture.
                 produced?.recycle()
             } finally {
@@ -747,7 +756,7 @@ fun ChatyCameraCaptureScreen(
                 faceHealth = faceSolver.health
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // Detection is best-effort. Never interrupt capture.
             } finally {
                 processingFaceFrame = false

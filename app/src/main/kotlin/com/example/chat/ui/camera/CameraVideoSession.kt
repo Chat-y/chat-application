@@ -159,7 +159,9 @@ class CameraVideoSession(
                     ?: error("Selected camera is unavailable")
                 stabilized = desiredStabilization && Recorder.getVideoCapabilities(info).isStabilizationSupported
                 val recorder = Recorder.Builder().setQualitySelector(
-                    QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)),
+                    // The best the camera records: 4K where supported, then Full HD, then HD.
+                    QualitySelector.fromOrderedList(listOf(Quality.UHD, Quality.FHD, Quality.HD),
+                        FallbackStrategy.lowerQualityOrHigherThan(Quality.HD)),
                 ).build()
                 val video = VideoCapture.Builder(recorder).setVideoStabilizationEnabled(stabilized).build()
                 val view = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }

@@ -97,7 +97,7 @@ fun UniversalAppearanceScreen(
 
     Column(Modifier.background(colors.background)) {
         ChatyAppBar(
-            title = "Typography & Motion",
+            title = "Text and page motion",
             onBack = onBack,
             backgroundColor = colors.surface,
         )
@@ -109,14 +109,14 @@ fun UniversalAppearanceScreen(
             AppearanceOverview(controller)
             Spacer(Modifier.height(18.dp))
             Text(
-                "Text Scaling & Motion Architecture",
+                "Text spacing and page animations",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.W800,
                 color = colors.foreground,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Fine-tune system-wide typography density and animated page transition curves.",
+                "How tightly text is set, and how pages open and close.",
                 fontSize = 12.sp,
                 lineHeight = 16.8.sp,
                 color = colors.foregroundSecondary,
@@ -124,25 +124,26 @@ fun UniversalAppearanceScreen(
             Spacer(Modifier.height(12.dp))
             VariantSection(
                 title = "Typography style",
-                subtitle = "Text density and scale across Chaty",
+                subtitle = "How large and how spaced out text is",
                 value = controller.typographyStyle,
                 options = AppearanceVariantController.typographyStyles,
                 onOpenModal = { openSection = PreviewKind.typography },
             )
             VariantSection(
                 title = "Screen entry animation",
-                subtitle = "Motion applied when navigating forward into a screen",
+                subtitle = "How a page appears when you open it",
                 value = controller.entryAnimation,
                 options = AppearanceVariantController.entryAnimations,
                 onOpenModal = { openSection = PreviewKind.entryMotion },
             )
             VariantSection(
                 title = "Screen exit animation",
-                subtitle = "Motion applied when dismissing or popping a screen",
+                subtitle = "How a page leaves when you go back",
                 value = controller.exitAnimation,
                 options = AppearanceVariantController.exitAnimations,
                 onOpenModal = { openSection = PreviewKind.exitMotion },
             )
+            LiquidGlassQualitySection()
         }
     }
 
@@ -214,13 +215,13 @@ private fun AppearanceOverview(controller: AppearanceVariantController) {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    "Motion & Typography Profile",
+                    "Your choices",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.W700,
                     color = colors.foreground,
                 )
                 Text(
-                    "Custom configured typography scale and responsive curves",
+                    "Text style and page animations in use",
                     fontSize = 12.sp,
                     color = colors.foregroundSecondary,
                 )
@@ -301,5 +302,42 @@ private fun VariantPreview(kind: PreviewKind, icon: ImageVector, option: String)
             color = colors.foreground,
             fontWeight = FontWeight.W700,
         )
+    }
+}
+
+/** Liquid Glass themes and templates only. Applies at once; nothing else changes. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LiquidGlassQualitySection() {
+    val colors = LocalAppColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val current = com.example.chat.ui.kit.LiquidGlassQuality.current
+    Column(
+        Modifier
+            .padding(top = 14.dp)
+            .fillMaxWidth()
+            .background(colors.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text("Liquid Glass quality", fontSize = 16.sp, fontWeight = FontWeight.W600, color = colors.foreground)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "Used by the Liquid Glass themes and Home template. ${current.detail}",
+            fontSize = 13.sp, lineHeight = 17.sp, color = colors.foregroundSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            com.example.chat.ui.kit.LiquidGlassQuality.entries.forEach { level ->
+                com.example.chat.ui.kit.ChatyChoiceTile(
+                    label = level.label, selected = level == current,
+                    role = androidx.compose.ui.semantics.Role.RadioButton,
+                    onClick = { com.example.chat.ui.kit.LiquidGlassQuality.set(context, level) },
+                )
+            }
+        }
     }
 }

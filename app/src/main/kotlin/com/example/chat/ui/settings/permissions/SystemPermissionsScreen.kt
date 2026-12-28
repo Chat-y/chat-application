@@ -708,7 +708,7 @@ fun SystemPermissionsScreen(
 
     Scaffold(
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState) },
     ) { padding ->
         // Box(Modifier.fillMaxSize().padding(padding)) {
         PermissionContentFrame(Modifier.padding(padding)) {
@@ -1043,6 +1043,10 @@ fun SystemPermissionsScreen(
                     ChatySettingsTile(icon = Icons.Rounded.Settings, title = "Background battery access",
                         subtitle = if (power.isIgnoringBatteryOptimizations(context.packageName)) "Battery optimization exemption is on." else "Android may limit background work. Device-specific battery settings can add other limits.",
                         onTap = { openSystemPage(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) })
+                    // Auto-start (owner, 2026-12-25): vivo and similar phones stop push for apps swiped from recents.
+                    ChatySettingsTile(icon = Icons.Rounded.Settings, title = "Auto-start",
+                        subtitle = if (com.example.chat.ui.kit.BackgroundDelivery.strictMaker()) "Turn Chaty on here so calls and messages arrive after you swipe it away." else "Your phone may not need this. Opens Chaty's app settings.",
+                        onTap = { com.example.chat.ui.kit.BackgroundDelivery.openAutostart(context) })
                     val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                     ChatySettingsTile(icon = Icons.Rounded.Settings, title = "Data saver",
                         subtitle = when (connectivity.restrictBackgroundStatus) {

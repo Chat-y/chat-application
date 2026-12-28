@@ -155,6 +155,14 @@ fun launcherStyleFor(variant: LauncherIconVariant): LauncherStyle = when (varian
         glyphColor = Color(0xFFD4A373),
         accentColor = Color(0xFF8C5E3C),
     )
+    LauncherIconVariant.dots -> LauncherStyle(Color(0xFF2563EB),
+        Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8)), start = Offset.Zero, end = Offset.Infinite), Color.White, Color(0xFF2563EB))
+    LauncherIconVariant.ring -> LauncherStyle(Color(0xFF0F172A),
+        Brush.linearGradient(listOf(Color(0xFF1E293B), Color(0xFF0B1120)), start = Offset.Zero, end = Offset.Infinite), Color(0xFFF8FAFC), Color(0xFF38BDF8))
+    LauncherIconVariant.santa -> LauncherStyle(Color(0xFFB91C1C),
+        Brush.linearGradient(listOf(Color(0xFFDC2626), Color(0xFF991B1B)), start = Offset.Zero, end = Offset.Infinite), Color.White, Color(0xFF16A34A))
+    LauncherIconVariant.diya -> LauncherStyle(Color(0xFF7C2D12),
+        Brush.linearGradient(listOf(Color(0xFF9A3412), Color(0xFF431407)), start = Offset.Zero, end = Offset.Infinite), Color(0xFFF59E0B), Color(0xFFFB923C))
 }
 
 /** _LauncherCompositionPainter.paint. */
@@ -235,6 +243,31 @@ fun DrawScope.drawLauncherComposition(
             drawPath(foldPath3, accentColor.copy(alpha = 0.85f))
             drawPath(foldPath4, iconColor)
         }
+
+        // Drawn from the notification icon designs (owner, 2026-12-25).
+        LauncherIconVariant.dots, LauncherIconVariant.ring, LauncherIconVariant.santa -> {
+            val r = w * 0.36f
+            val c = Offset(w * 0.5f, h * (if (variant == LauncherIconVariant.santa) 0.56f else 0.48f))
+            val tail = Path().apply { moveTo(c.x - r * 0.62f, c.y + r * 0.55f); lineTo(c.x - r * 0.85f, c.y + r * 1.08f); lineTo(c.x - r * 0.18f, c.y + r * 0.86f); close() }
+            if (variant == LauncherIconVariant.ring) {
+                drawCircle(iconColor, r, c, style = Stroke(w * 0.07f))
+                drawPath(tail, iconColor, style = Stroke(w * 0.05f))
+            } else {
+                drawCircle(iconColor, r, c); drawPath(tail, iconColor)
+            }
+            val dot = if (variant == LauncherIconVariant.ring) accentColor else launcherStyleFor(variant).bgColor
+            for (i in -1..1) drawCircle(dot, w * 0.05f, Offset(c.x + i * r * 0.5f, c.y))
+            if (variant == LauncherIconVariant.santa) {
+                drawPath(Path().apply { moveTo(w * 0.52f, h * 0.30f); lineTo(w * 0.80f, h * 0.27f); lineTo(w * 0.70f, h * 0.10f); close() }, accentColor)
+                drawRoundRect(Color.White, Offset(w * 0.49f, h * 0.27f), Size(w * 0.34f, h * 0.07f), androidx.compose.ui.geometry.CornerRadius(w * 0.04f))
+                drawCircle(Color.White, w * 0.045f, Offset(w * 0.70f, h * 0.10f))
+            }
+        }
+        LauncherIconVariant.diya -> {
+            drawPath(Path().apply { moveTo(w * 0.2f, h * 0.56f); quadraticTo(w * 0.5f, h * 0.62f, w * 0.8f, h * 0.56f); quadraticTo(w * 0.75f, h * 0.84f, w * 0.5f, h * 0.86f); quadraticTo(w * 0.25f, h * 0.84f, w * 0.2f, h * 0.56f); close() }, iconColor)
+            drawPath(Path().apply { moveTo(w * 0.5f, h * 0.14f); quadraticTo(w * 0.66f, h * 0.36f, w * 0.56f, h * 0.50f); quadraticTo(w * 0.5f, h * 0.55f, w * 0.44f, h * 0.50f); quadraticTo(w * 0.34f, h * 0.36f, w * 0.5f, h * 0.14f); close() }, accentColor)
+            drawCircle(Color(0xFFFEF3C7), w * 0.05f, Offset(w * 0.5f, h * 0.44f))
+        }
     }
 }
 
@@ -246,9 +279,32 @@ fun ChatyBrandMark(
     size: Dp = 28.dp,
     color: Color = com.example.chat.ui.theme.LocalAppColors.current.primary,
 ) {
-    Canvas(modifier.size(size)) {
-        drawChatyBrandGlyph(variant, color, strokeWidth = this.size.width * 0.08f)
+    // Chaty's one root mark everywhere (owner, 2026-12-25): the chat bubble with two lines from the app icon.
+    // Previous: drawChatyBrandGlyph(variant, color, strokeWidth = this.size.width * 0.08f)
+    Canvas(modifier.size(size)) { drawChatyRootMark(color, if (variant == ChatyBrandIconVariant.OUTLINE) this.size.width * 0.07f else null) }
+}
+
+private val rootBubblePath by lazy {
+    androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+        "M54,26c-15.46,0 -28,10.4 -28,23.2c0,7.3 3.6,13.8 9.4,18.1L34,82l15.5,-8.1c1.5,0.2 2.9,0.3 4.5,0.3c15.46,0 28,-10.4 28,-23.2c0,-12.8 -12.54,-25 -28,-25z"
+    ).toPath()
+}
+private val rootLinesPath by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString("M42,47h24v4h-24zM42,55h16v4h-16z").toPath() }
+
+private val outlineBubblePath by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString("M4.27,13.57A8,8 0 1,1 7.41,18.05L3.6,20.2L4.27,13.57Z").toPath() }
+
+/**
+ * Draws Chaty's mark filling the area (owner, 2026-12-25): the outline chat bubble with three dots from the
+ * owner's picture. It is always an outline; [outlineWidth] sets the line, otherwise it scales with the size.
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChatyRootMark(color: Color, outlineWidth: Float? = null) {
+    val s = minOf(size.width, size.height) / 19.5f
+    withTransform({ translate(size.width / 2f - 12f * s, size.height / 2f - 11.9f * s); scale(s, s, Offset.Zero) }) {
+        val line = (outlineWidth ?: (minOf(size.width, size.height) * 0.085f)) / s
+        drawPath(outlineBubblePath, color, style = Stroke(line, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        for (x in listOf(8.5f, 12f, 15.5f)) drawCircle(color, 1.15f, Offset(x, 11.5f))
     }
+    /* Previous root mark (bubble with two lines, rootBubblePath / rootLinesPath) retained above. */
 }
 
 /** LauncherIconPreview: gradient tile + composition painter at 62% size. */

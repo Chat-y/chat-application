@@ -38,6 +38,8 @@ class IslandA11yService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        // Owner, 2026-12-28: kept as the island's host (it keeps the island alive in the background without a
+        // notification, which Android rarely stops). It reads nothing: no window content, no gestures, no events.
         releaseWindow()
         IslandSettings.init(applicationContext)
         IslandController.attach(applicationContext)
@@ -53,7 +55,8 @@ class IslandA11yService : AccessibilityService() {
         binding = null
         previous?.close()
         connected.value = false
-        if (allowFallback && wasConnected) com.example.chat.island.core.IslandControl.ensureHost(applicationContext)
+        // Switched off in Android settings: the ordinary overlay takes over, or the island turns off.
+        if (allowFallback && wasConnected) com.example.chat.island.core.IslandControl.reconcile(applicationContext)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {

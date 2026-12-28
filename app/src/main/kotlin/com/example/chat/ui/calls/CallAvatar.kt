@@ -24,13 +24,16 @@ fun CallAvatar(
 ) {
     // CALLS-R1-28: parse once per color, not on every recomposition of every visible row.
     val background = remember(colorHex) { parseCallAvatarColor(colorHex) }
+    val tone = com.example.chat.ui.theme.chatyAvatarToneOrNull(background, initials, com.example.chat.ui.theme.LocalThemeConfig.current.isDark)
+    // List portraits follow the theme's form. The large call portrait stays round inside its rings.
+    val shape = if (size.value < 64f) com.example.chat.ui.theme.LocalChatyForm.current.avatarShape(size) else CircleShape
     Box(
-        modifier = Modifier.size(size).background(background, CircleShape),
+        modifier = Modifier.size(size).background(tone?.container ?: background, shape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = initials.ifEmpty { "U" },
-            color = Color.White,
+            color = tone?.content ?: Color.White,
             fontSize = (size.value * 0.4f).sp,
             fontWeight = FontWeight.W700,
         )

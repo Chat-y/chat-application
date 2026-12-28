@@ -1,5 +1,7 @@
 package com.example.chat.ui.kit
 
+import androidx.compose.ui.draw.shadow
+import com.example.chat.ui.kit.liquidglass.liquidGlassSurface
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.selected
@@ -107,6 +109,8 @@ fun ChatyTaskField(
     val c = LocalAppColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
+    val fieldShape = androidx.compose.foundation.shape.RoundedCornerShape(
+        if (com.example.chat.ui.theme.LocalChatyForm.current.id == com.example.chat.ui.theme.ChatyFormId.Crisp) 8.dp else 18.dp)
     // Semantics and the caller modifier stay on the actual editor, not an outer layout.
     BasicTextField(
         value = value, onValueChange = onValueChange, enabled = enabled, readOnly = readOnly,
@@ -122,10 +126,18 @@ fun ChatyTaskField(
             statusMessage?.let { stateDescription = it }
         },
         decorationBox = { input ->
+            // Chaty field (owner, 2026-12-25: fields looked like plain form tags). A soft filled tile with no hard line at
+            // rest; on focus an accent ring and a faint accent glow ease in, and the label takes the accent.
+            val ring by androidx.compose.animation.animateColorAsState(
+                if (errorMessage != null) c.error else if (focused && enabled) c.accent else c.foreground.copy(alpha = 0.05f),
+                androidx.compose.animation.core.tween(180), label = "fieldRing")
+            val glow by androidx.compose.animation.core.animateFloatAsState(if (focused && enabled) 1f else 0f, androidx.compose.animation.core.tween(220), label = "fieldGlow")
             Column {
                 Row(
-                    Modifier.clip(ChatyModalShape).background(if (enabled || !styleDisabled) c.inputFill else c.disabled)
-                        .border(ChatyFieldMetrics.borderWidth, if (errorMessage != null) c.error else if (emphasizeFocus && focused && enabled) c.accent else c.inputBorder, ChatyModalShape)
+                    Modifier
+                        .then(if (glow > 0.01f) Modifier.shadow((6f * glow).dp, fieldShape, ambientColor = c.accent, spotColor = c.accent) else Modifier)
+                        .clip(fieldShape).background(if (enabled || !styleDisabled) chatyTileColor() else c.disabled)
+                        .border(if (focused) 1.5.dp else ChatyFieldMetrics.borderWidth, ring, fieldShape)
                         .heightIn(min = ChatyFieldMetrics.minimumHeight(!textArea, density)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -137,7 +149,7 @@ fun ChatyTaskField(
                         Spacer(Modifier.width(ChatyFieldMetrics.iconGap))
                     }
                     Column(Modifier.weight(1f)) {
-                        label?.let { Text(it, color = c.foregroundSecondary, fontSize = ChatyFieldMetrics.supportingSize) }
+                        label?.let { Text(it, color = if (focused && enabled) c.accent else c.foregroundSecondary, fontSize = ChatyFieldMetrics.supportingSize, fontWeight = androidx.compose.ui.text.font.FontWeight.W600) }
                         androidx.compose.foundation.layout.Box {
                             if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder,
                                 color = c.foregroundSecondary, fontSize = ChatyFieldMetrics.textSize)
@@ -223,15 +235,22 @@ fun ChatyChoiceTile(
 ) {
     val c = LocalAppColors.current
     val filled = prominent || selected
+    val stillTile = rememberChatyReduceMotion()
+    // Picking a tile rounds it into a full pill and fills it; the others keep their softer corners.
+    val round by androidx.compose.animation.core.animateFloatAsState(if (filled) 24f else 13f,
+        ChatySprings.toggle.specOrSnap(stillTile), label = "choiceCorner")
+    val tileShape = androidx.compose.foundation.shape.RoundedCornerShape(round.coerceAtLeast(0f).dp)
+    val container by androidx.compose.animation.animateColorAsState(
+        if (prominent && !enabled) c.disabled else if (filled) c.accent else chatyTileColor(),
+        ChatySprings.release.specOrSnap(stillTile), label = "choiceFill")
     Row(
         modifier
             .then(if (errorMessage != null || statusMessage != null) Modifier.semantics {
                 errorMessage?.let { error(it) }
                 statusMessage?.let { stateDescription = it }
             } else Modifier)
-            .clip(ChatyActionShape)
-            .background(if (prominent && !enabled) c.disabled else if (prominent) c.accent else if (selected) c.accent.copy(alpha = 0.12f) else c.surface)
-            .border(1.dp, if (prominent && !enabled) c.border else if (filled) c.accent.copy(alpha = 0.6f) else c.border, ChatyActionShape)
+            .then(if (chatyGlassOn()) Modifier.liquidGlassSurface(com.example.chat.ui.kit.liquidglass.LiquidGlassPreset.Pill, tileShape, interactive = true, tintOverride = if (filled) container.copy(alpha = 1f) else null)
+                else Modifier.clip(tileShape).background(container))
 //             .then(if (role == Role.Checkbox) Modifier.toggleable(value = selected, enabled = enabled, role = role, onValueChange = { onClick() })
 //                 else Modifier.selectable(selected = selected, enabled = enabled, role = role, onClick = onClick))
             .then(if (onLongClick != null) Modifier.semantics { this.selected = selected }
@@ -239,12 +258,12 @@ fun ChatyChoiceTile(
                     onLongClickLabel = onLongClickLabel, onLongClick = onLongClick)
                 else if (role == Role.Checkbox) Modifier.toggleable(value = selected, enabled = enabled, role = role, onValueChange = { onClick() })
                 else Modifier.selectable(selected = selected, enabled = enabled, role = role, onClick = onClick))
-            .sizeIn(minWidth = 48.dp, minHeight = 38.dp).padding(horizontal = if (compact) 4.dp else 14.dp, vertical = 8.dp),
+            .sizeIn(minWidth = 48.dp, minHeight = 40.dp).padding(horizontal = if (compact) 4.dp else 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         val promFill = if (enabled) c.accent else c.disabled
-        val foreground = if (!enabled) (if (prominent) chatyReadableOn(promFill, c.foregroundSecondary, c.foreground) else c.disabledForeground) else if (prominent) chatyReadableOn(promFill, c.onAccent, c.foreground) else if (selected) c.accent else c.foreground
+        val foreground = if (!enabled) (if (prominent) chatyReadableOn(promFill, c.foregroundSecondary, c.foreground) else c.disabledForeground) else if (prominent) chatyReadableOn(promFill, c.onAccent, c.foreground) else if (selected) chatyReadableOn(c.accent, c.onAccent, c.foreground) else c.foreground
         // Semantic IDs resolve through the active app icon pack, including future defaults.
         val actionIcon = leadingIcon ?: when (label) {
             "Apply" -> ChatyIconId.check
@@ -264,7 +283,7 @@ fun ChatyChoiceTile(
             Text(label, color = foreground, fontSize = 13.sp,
                 fontWeight = if (filled) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1, softWrap = false)
-            Text(message, color = if (prominent) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp,
+            Text(message, color = if (filled) foreground else if (errorMessage != null) c.error else c.foregroundSecondary, fontSize = 12.sp,
                 maxLines = 1, softWrap = false)
         }
     }

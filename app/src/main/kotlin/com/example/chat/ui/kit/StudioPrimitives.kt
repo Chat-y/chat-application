@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,6 +78,12 @@ fun <T> MorphingSegmentedControl(
     // Minimum segment hit area is 48dp: with the 4dp vertical bar padding on each side the
     // bar is never shorter than 56dp, and each segment fills the bar's inner height.
     val barHeight = height.coerceAtLeast(56f)
+    val pill = rememberLiquidIndicatorState(items.size)
+    val selectedIndex = items.indexOfFirst { it.value == selectedValue }
+    val pillTarget = androidx.compose.runtime.remember(pill, selectedIndex) {
+        androidx.compose.runtime.derivedStateOf { pill.bounds(selectedIndex)?.let { LiquidSpan(it.left, it.right) } }
+    }
+    val pillSpan = rememberLiquidSpan(pillTarget.value, reduceMotion)
     Row(
         Modifier
             .fillMaxWidth()
@@ -86,20 +93,29 @@ fun <T> MorphingSegmentedControl(
             .padding(4.dp)
             .horizontalScroll(rememberScrollState())
             .then(if (itemRole == Role.Tab) Modifier.selectableGroup() else Modifier)
-            .then(if (statusLabel != null) Modifier.semantics { stateDescription = statusLabel } else Modifier),
+            .then(if (statusLabel != null) Modifier.semantics { stateDescription = statusLabel } else Modifier)
+            .liquidIndicatorHost(pill)
+            .drawBehind {
+                // One pill slides between segments. Each edge has its own spring.
+                val span = pillSpan.value ?: return@drawBehind
+                val resting = pillTarget.value?.width ?: span.width
+                val h = size.height * LiquidIndicatorPolicy.thickness(span, resting)
+                drawRoundRect(pillColor, androidx.compose.ui.geometry.Offset(span.left, (size.height - h) / 2f),
+                    androidx.compose.ui.geometry.Size(span.width, h), androidx.compose.ui.geometry.CornerRadius(h / 2f))
+            },
     ) {
-        for (item in items) {
+        items.forEachIndexed { index, item ->
             val isSelected = item.value == selectedValue
             val enabled = itemEnabled(item.value)
-            val labelColor = if (!enabled) appColors.disabledForeground else if (isSelected) textActive else textInactive
-            val pillBg by animateColorAsState(
-                if (isSelected) pillColor else Color.Transparent,
+            val labelColor by animateColorAsState(
+                if (!enabled) appColors.disabledForeground else if (isSelected) textActive else textInactive,
                 animationSpec = tween(if (reduceMotion) 0 else ChatyMotionTokens.BASE_MS),
-                label = "segmentPill",
+                label = "segmentLabel",
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .liquidIndicatorItem(pill, index)
                     .then(if (enabled) Modifier.springInteractiveScale() else Modifier)
                     .widthIn(min = 48.dp)
                     .semantics(mergeDescendants = true) {
@@ -108,7 +124,6 @@ fun <T> MorphingSegmentedControl(
                     }
                     .fillMaxHeight()
                     .clip(RoundedCornerShape((height / 2).dp))
-                    .background(pillBg)
                     // Previous default activation retained for Button-role consumers.
                     .then(if (itemRole == Role.Tab) Modifier.selectable(selected = isSelected,
                         enabled = enabled, role = Role.Tab, onClick = { if (!isSelected) onSelected(item.value) })

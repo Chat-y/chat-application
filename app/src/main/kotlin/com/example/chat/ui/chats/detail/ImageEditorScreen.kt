@@ -2,6 +2,13 @@ package com.example.chat.ui.chats.detail
 
 // Single-line policy now used inside the shared multiline renderer.
 // import com.example.chat.core.media.ImageTextOverlayPolicy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import com.example.chat.ui.kit.chatyPredictiveBack
 
 import android.graphics.Bitmap
@@ -54,7 +61,9 @@ import androidx.compose.ui.semantics.*
 /** Non-destructive editor. Apply returns a NEW cache file; no original or remote message is overwritten. */
 @Composable
 // MR-R3-044 previous signature: fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> Unit, outputFile: File? = null) {
-fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> Unit, outputFile: File? = null, errorItemLabel: String = "Image") {
+fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> Unit, outputFile: File? = null, errorItemLabel: String = "Image",
+    /** Which tool is open when the editor starts: "crop", "adjust", "filters", "draw" or "text". */
+    initialTool: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
@@ -77,13 +86,15 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
     var warmth by remember(source) { mutableFloatStateOf(0f) }
     var tint by remember(source) { mutableFloatStateOf(0f) }
     var fade by remember(source) { mutableFloatStateOf(0f) }
-    var adjustMode by remember(source) { mutableStateOf(false) }
+    var adjustMode by remember(source) { mutableStateOf(initialTool == "adjust") }
+    var filterMode by remember(source) { mutableStateOf(initialTool == "filters") }
+    var filterName by remember(source) { mutableStateOf("Original") }
     // MR-R3-005 tool-mode disclosure only, independent of bitmap/edit state.
-    var cropMode by remember(source) { mutableStateOf(false) }
+    var cropMode by remember(source) { mutableStateOf(initialTool == "crop") }
     var adjustmentField by remember(source) { mutableStateOf("Brightness") }
     var adjustmentMenu by remember(source) { mutableStateOf(false) }
     var textOverlay by remember(source) { mutableStateOf("") }
-    var textMode by remember(source) { mutableStateOf(false) }
+    var textMode by remember(source) { mutableStateOf(initialTool == "text") }
     var textDetail by remember(source) { mutableStateOf("Content") }
     var drawDetail by remember(source) { mutableStateOf("Stroke") }
     var textX by remember(source) { mutableFloatStateOf(0.1f) }
@@ -91,7 +102,7 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
     var textScale by remember(source) { mutableFloatStateOf(0.07f) }
     var textAlignment by remember(source) { mutableStateOf(EditorTextAlignment.Left) }
     var textStrip by remember(source) { mutableStateOf(false) }
-    var draw by remember(source) { mutableStateOf(false) }
+    var draw by remember(source) { mutableStateOf(initialTool == "draw") }
     var ink by remember { mutableStateOf(Color.Red) }
     // Original outer list replacement: var strokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
     val strokes = remember(source) { mutableStateListOf<EditorStroke>() }
@@ -332,6 +343,88 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
             }
         }
         }
+        // One strip of tools at the bottom, within thumb reach; the open tool's controls show just above it.
+        @Composable fun editorToolbar() {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
+            // MR-R3-009 previous: TextButton({ textMode = !textMode; draw = false; adjustMode = false; accessibility.announceForAccessibility(if (textMode) "Text mode on, drag to move text or use position sliders" else "Text mode off") }, enabled = !saving) { Text(if (textMode) "Text on" else "Text") }
+            // MR-R4-043 prior: ReviewSelectedButton("Text", textMode, !saving, { textMode = !textMode; cropMode = false; adjustmentMenu = false; draw = false; adjustMode = false; accessibility.announceForAccessibility(if (textMode) "Text mode on, drag to move text or use position sliders" else "Text mode off") })
+            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_mode_text), textMode, !saving, { textMode = !textMode; cropMode = false; adjustmentMenu = false; draw = false; adjustMode = false; accessibility.announceForAccessibility(if (textMode) context.getString(com.example.chat.R.string.media_released_editor_text_on) else context.getString(com.example.chat.R.string.media_released_editor_text_off)) })
+            // MR-R3-009 previous: TextButton({ draw = !draw; textMode = false; adjustMode = false; accessibility.announceForAccessibility(if (draw) "Drawing on, drag to draw" else "Drawing off") }, enabled = !saving) { Text(if (draw) "Drawing on" else "Draw") }
+            // MR-R4-043 prior: ReviewSelectedButton("Draw", draw, !saving, { draw = !draw; cropMode = false; adjustmentMenu = false; textMode = false; adjustMode = false; accessibility.announceForAccessibility(if (draw) "Drawing on, drag to draw" else "Drawing off") })
+            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_mode_draw), draw, !saving, { draw = !draw; cropMode = false; adjustmentMenu = false; textMode = false; adjustMode = false; accessibility.announceForAccessibility(if (draw) context.getString(com.example.chat.R.string.media_released_editor_draw_on) else context.getString(com.example.chat.R.string.media_released_editor_draw_off)) })
+            // MR-R3-009 previous: TextButton({ adjustMode = !adjustMode; textMode = false; draw = false; accessibility.announceForAccessibility(if (adjustMode) "Adjustments open" else "Adjustments closed") }, enabled = !saving) { Text(if (adjustMode) "Adjust on" else "Adjust") }
+            // MR-R4-043 prior: ReviewSelectedButton("Adjust", adjustMode, !saving, { adjustMode = !adjustMode; cropMode = false; textMode = false; draw = false; accessibility.announceForAccessibility(if (adjustMode) "Adjustments open" else "Adjustments closed") })
+            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_mode_adjust), adjustMode, !saving, { adjustMode = !adjustMode; cropMode = false; textMode = false; draw = false; accessibility.announceForAccessibility(if (adjustMode) context.getString(com.example.chat.R.string.media_released_editor_adjust_on) else context.getString(com.example.chat.R.string.media_released_editor_adjust_off)) })
+            // MR-R4-043 prior: ReviewSelectedButton("Crop", cropMode, !saving, { cropMode = !cropMode; adjustmentMenu = false; textMode = false; draw = false; adjustMode = false; paletteOpen = false })
+            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_crop), cropMode, !saving, { cropMode = !cropMode; adjustmentMenu = false; textMode = false; draw = false; adjustMode = false; paletteOpen = false })
+            ReviewSelectedButton("Filters", filterMode, !saving, { filterMode = !filterMode; cropMode = false; adjustmentMenu = false; textMode = false; draw = false; adjustMode = false; paletteOpen = false })
+            }
+            if (cropMode) {
+            Spacer(Modifier.width(24.dp))
+            Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant).clearAndSetSemantics {})
+            Spacer(Modifier.width(24.dp))
+            Row(Modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
+            TextButton({
+                bitmap?.let { image ->
+                    redoStrokes.clear()
+                    val matrix = android.graphics.Matrix().apply { postRotate(90f) }
+                    bitmap = Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
+                    // Keep outer snapshot list identity, replacing only changed stroke values.
+                    for (index in strokes.indices) {
+                        val stroke = strokes[index]
+                        strokes[index] = stroke.copy(points = stroke.points.map { Offset(1f - it.y, it.x) })
+                    }
+                    val oldTextX = textX
+                    textX = (1f - textY).coerceIn(0f, 0.9f)
+                    textY = oldTextX.coerceIn(0.1f, 0.95f)
+                }
+            // MR-R4-043 prior: }, enabled = bitmap != null && !saving) { Text("Rotate") }
+            }, enabled = bitmap != null && !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_rotate)) }
+            // MR-R4-043 prior: Text("Crop", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(12.dp))
+            Text(stringResource(com.example.chat.R.string.media_released_editor_crop), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(12.dp))
+            // MR-R4-043 prior: listOf("Square" to 1f, "Portrait" to (3f / 4f), "Landscape" to (4f / 3f)).forEach { (label, ratio) ->
+            listOf(stringResource(com.example.chat.R.string.media_released_editor_square) to 1f, stringResource(com.example.chat.R.string.media_released_editor_portrait) to (3f / 4f), stringResource(com.example.chat.R.string.media_released_editor_landscape) to (4f / 3f)).forEach { (label, ratio) ->
+                TextButton(onClick = {
+                    bitmap?.let { image ->
+                        redoStrokes.clear()
+                        val crop = editorCenterCrop(image.width, image.height, ratio)
+                        bitmap = Bitmap.createBitmap(image, crop.left, crop.top, crop.width(), crop.height())
+                        textX = ((textX * image.width - crop.left) / crop.width()).coerceIn(0f, 0.9f)
+                        textY = ((textY * image.height - crop.top) / crop.height()).coerceIn(0.1f, 0.95f)
+                        // Existing drawing coordinates follow the crop. Clip discarded strokes at export.
+                        for (index in strokes.indices) {
+                            val stroke = strokes[index]
+                            strokes[index] = stroke.copy(points = stroke.points.map { point ->
+                                Offset((point.x * image.width - crop.left) / crop.width(), (point.y * image.height - crop.top) / crop.height())
+                            })
+                        }
+                    }
+                }, enabled = bitmap != null && !saving) { Text(label) }
+            }
+            }
+            } // Crop group disclosure.
+            Spacer(Modifier.width(24.dp))
+            Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant).clearAndSetSemantics {})
+            Spacer(Modifier.width(24.dp))
+            Row(Modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
+            // Original stroke Undo rebuilt the outer list: strokes = strokes.dropLast(1)
+            TextButton({
+                if (strokes.isNotEmpty()) {
+                    if (redoStrokes.size >= 20) redoStrokes.removeAt(0)
+                    redoStrokes.add(strokes.removeAt(strokes.lastIndex))
+                }
+            // MR-R4-043 prior: }, enabled = strokes.isNotEmpty() && !saving) { Text("Undo stroke") }
+            }, enabled = strokes.isNotEmpty() && !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_undo)) }
+            TextButton({
+                if (redoStrokes.isNotEmpty()) strokes.add(redoStrokes.removeAt(redoStrokes.lastIndex))
+            // MR-R4-043 prior: }, enabled = redoStrokes.isNotEmpty() && !saving) { Text("Redo stroke") }
+            }, enabled = redoStrokes.isNotEmpty() && !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_redo)) }
+            // MR-R4-043 prior: TextButton({ cropMode = false; adjustmentMenu = false; brightness = 0f; contrast = 1f; saturation = 1f; warmth = 0f; tint = 0f; fade = 0f; adjustMode = false; strokes.clear(); redoStrokes.clear(); brushWidth = 0.008f; brushOpacity = 1f; paletteOpen = false; textOverlay = ""; textX = 0.1f; textY = 0.3f; textScale = 0.07f; textAlignment = EditorTextAlignment.Left; textStrip = false; draw = false; textMode = false; bitmap = originalBitmap }, enabled = !saving) { Text("Reset") }
+            TextButton({ cropMode = false; adjustmentMenu = false; brightness = 0f; contrast = 1f; saturation = 1f; warmth = 0f; tint = 0f; fade = 0f; adjustMode = false; strokes.clear(); redoStrokes.clear(); brushWidth = 0.008f; brushOpacity = 1f; paletteOpen = false; textOverlay = ""; textX = 0.1f; textY = 0.3f; textScale = 0.07f; textAlignment = EditorTextAlignment.Left; textStrip = false; draw = false; textMode = false; bitmap = originalBitmap }, enabled = !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_reset)) }
+            }
+        }
+        }
         // Previous tools host: Column(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * 0.45f).dp.coerceIn(120.dp, 360.dp)).verticalScroll(rememberScrollState())) {
         @Composable fun editorTools(toolsModifier: Modifier) {
         Column(toolsModifier.verticalScroll(rememberScrollState())) {
@@ -340,15 +433,15 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
         val previewEncoding = runCatching { editorOutputFormat(sourceMime,
             android.net.Uri.parse(source).lastPathSegment?.substringAfterLast('.', ""), bitmap?.hasAlpha() == true,
             outputFile?.extension) }.getOrNull()
-        Text(when {
+        // The format and metadata notes are hidden (owner, 2026-12-25); only a real problem shows.
+        if (previewEncoding == null) Text(when {
             previewEncoding == null -> "This destination format is unsupported. Close the editor and choose another destination."
             previewEncoding == EditorOutputFormat.JPEG -> "Edited copy uses JPEG. Any transparency is flattened to white."
             previewEncoding == EditorOutputFormat.WEBP && android.os.Build.VERSION.SDK_INT < 30 -> "Edited copy uses WebP at maximum quality. This Android version may recompress image detail. Transparency is kept."
             else -> "Edited copy uses ${previewEncoding.name}. Transparency is kept."
         }, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
         // MR-R4-043 prior: Text("Edits remove location data and bake in rotation.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-        Text(stringResource(com.example.chat.R.string.media_released_editor_metadata_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.background(MaterialTheme.colorScheme.surface).padding(8.dp), style = MaterialTheme.typography.bodySmall)
+        // Text(stringResource(com.example.chat.R.string.media_released_editor_metadata_note), ...) hidden (owner, 2026-12-25)
         // MR-R4-043 prior: if (saving) Text("Saving edited copy", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (saving) Text(stringResource(com.example.chat.R.string.media_released_editor_saving), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         // MR-R3-044 previous save error: error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
@@ -417,85 +510,34 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
         //                 }, enabled = bitmap != null && !saving) { Text(label) }
         //             }
         //         }
-        // MR-R2-046: stable functional clusters; history remains trailing for MR-R3-026.
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
-            // MR-R3-009 previous: TextButton({ textMode = !textMode; draw = false; adjustMode = false; accessibility.announceForAccessibility(if (textMode) "Text mode on, drag to move text or use position sliders" else "Text mode off") }, enabled = !saving) { Text(if (textMode) "Text on" else "Text") }
-            // MR-R4-043 prior: ReviewSelectedButton("Text", textMode, !saving, { textMode = !textMode; cropMode = false; adjustmentMenu = false; draw = false; adjustMode = false; accessibility.announceForAccessibility(if (textMode) "Text mode on, drag to move text or use position sliders" else "Text mode off") })
-            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_mode_text), textMode, !saving, { textMode = !textMode; cropMode = false; adjustmentMenu = false; draw = false; adjustMode = false; accessibility.announceForAccessibility(if (textMode) context.getString(com.example.chat.R.string.media_released_editor_text_on) else context.getString(com.example.chat.R.string.media_released_editor_text_off)) })
-            // MR-R3-009 previous: TextButton({ draw = !draw; textMode = false; adjustMode = false; accessibility.announceForAccessibility(if (draw) "Drawing on, drag to draw" else "Drawing off") }, enabled = !saving) { Text(if (draw) "Drawing on" else "Draw") }
-            // MR-R4-043 prior: ReviewSelectedButton("Draw", draw, !saving, { draw = !draw; cropMode = false; adjustmentMenu = false; textMode = false; adjustMode = false; accessibility.announceForAccessibility(if (draw) "Drawing on, drag to draw" else "Drawing off") })
-            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_mode_draw), draw, !saving, { draw = !draw; cropMode = false; adjustmentMenu = false; textMode = false; adjustMode = false; accessibility.announceForAccessibility(if (draw) context.getString(com.example.chat.R.string.media_released_editor_draw_on) else context.getString(com.example.chat.R.string.media_released_editor_draw_off)) })
-            // MR-R3-009 previous: TextButton({ adjustMode = !adjustMode; textMode = false; draw = false; accessibility.announceForAccessibility(if (adjustMode) "Adjustments open" else "Adjustments closed") }, enabled = !saving) { Text(if (adjustMode) "Adjust on" else "Adjust") }
-            // MR-R4-043 prior: ReviewSelectedButton("Adjust", adjustMode, !saving, { adjustMode = !adjustMode; cropMode = false; textMode = false; draw = false; accessibility.announceForAccessibility(if (adjustMode) "Adjustments open" else "Adjustments closed") })
-            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_mode_adjust), adjustMode, !saving, { adjustMode = !adjustMode; cropMode = false; textMode = false; draw = false; accessibility.announceForAccessibility(if (adjustMode) context.getString(com.example.chat.R.string.media_released_editor_adjust_on) else context.getString(com.example.chat.R.string.media_released_editor_adjust_off)) })
-            // MR-R4-043 prior: ReviewSelectedButton("Crop", cropMode, !saving, { cropMode = !cropMode; adjustmentMenu = false; textMode = false; draw = false; adjustMode = false; paletteOpen = false })
-            ReviewSelectedButton(stringResource(com.example.chat.R.string.media_released_editor_crop), cropMode, !saving, { cropMode = !cropMode; adjustmentMenu = false; textMode = false; draw = false; adjustMode = false; paletteOpen = false })
+        // Filters: one-tap looks, each a preview of the photo itself. They set the same adjustments the Adjust
+        // sliders use, so a filter can be fine-tuned afterwards and is saved the same way.
+        if (filterMode) bitmap?.let { image ->
+            val thumb = remember(image) {
+                val w = 160; val h = (160f * image.height / image.width.coerceAtLeast(1)).toInt().coerceIn(80, 240)
+                android.graphics.Bitmap.createScaledBitmap(image, w, h, true).asImageBitmap()
             }
-            if (cropMode) {
-            Spacer(Modifier.width(24.dp))
-            Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant).clearAndSetSemantics {})
-            Spacer(Modifier.width(24.dp))
-            Row(Modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
-            TextButton({
-                bitmap?.let { image ->
-                    redoStrokes.clear()
-                    val matrix = android.graphics.Matrix().apply { postRotate(90f) }
-                    bitmap = Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
-                    // Keep outer snapshot list identity, replacing only changed stroke values.
-                    for (index in strokes.indices) {
-                        val stroke = strokes[index]
-                        strokes[index] = stroke.copy(points = stroke.points.map { Offset(1f - it.y, it.x) })
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                EDITOR_FILTERS.forEach { f ->
+                    val picked = filterName == f.name
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = !saving) {
+                            filterName = f.name; brightness = f.brightness; contrast = f.contrast; saturation = f.saturation
+                            warmth = f.warmth; tint = f.tint; fade = f.fade
+                        }.semantics { selected = picked; role = Role.Button }) {
+                        Image(thumb, null, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
+                            .border(if (picked) 2.dp else 0.dp, if (picked) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(12.dp)),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            colorFilter = ColorFilter.colorMatrix(ColorMatrix(editorColorValues(f.brightness, f.contrast, f.saturation, f.warmth, f.tint, f.fade))))
+                        Text(f.name, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp),
+                            color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     }
-                    val oldTextX = textX
-                    textX = (1f - textY).coerceIn(0f, 0.9f)
-                    textY = oldTextX.coerceIn(0.1f, 0.95f)
                 }
-            // MR-R4-043 prior: }, enabled = bitmap != null && !saving) { Text("Rotate") }
-            }, enabled = bitmap != null && !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_rotate)) }
-            // MR-R4-043 prior: Text("Crop", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(12.dp))
-            Text(stringResource(com.example.chat.R.string.media_released_editor_crop), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(12.dp))
-            // MR-R4-043 prior: listOf("Square" to 1f, "Portrait" to (3f / 4f), "Landscape" to (4f / 3f)).forEach { (label, ratio) ->
-            listOf(stringResource(com.example.chat.R.string.media_released_editor_square) to 1f, stringResource(com.example.chat.R.string.media_released_editor_portrait) to (3f / 4f), stringResource(com.example.chat.R.string.media_released_editor_landscape) to (4f / 3f)).forEach { (label, ratio) ->
-                TextButton(onClick = {
-                    bitmap?.let { image ->
-                        redoStrokes.clear()
-                        val crop = editorCenterCrop(image.width, image.height, ratio)
-                        bitmap = Bitmap.createBitmap(image, crop.left, crop.top, crop.width(), crop.height())
-                        textX = ((textX * image.width - crop.left) / crop.width()).coerceIn(0f, 0.9f)
-                        textY = ((textY * image.height - crop.top) / crop.height()).coerceIn(0.1f, 0.95f)
-                        // Existing drawing coordinates follow the crop. Clip discarded strokes at export.
-                        for (index in strokes.indices) {
-                            val stroke = strokes[index]
-                            strokes[index] = stroke.copy(points = stroke.points.map { point ->
-                                Offset((point.x * image.width - crop.left) / crop.width(), (point.y * image.height - crop.top) / crop.height())
-                            })
-                        }
-                    }
-                }, enabled = bitmap != null && !saving) { Text(label) }
-            }
-            }
-            } // Crop group disclosure.
-            Spacer(Modifier.width(24.dp))
-            Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant).clearAndSetSemantics {})
-            Spacer(Modifier.width(24.dp))
-            Row(Modifier.semantics { isTraversalGroup = true }, verticalAlignment = Alignment.CenterVertically) {
-            // Original stroke Undo rebuilt the outer list: strokes = strokes.dropLast(1)
-            TextButton({
-                if (strokes.isNotEmpty()) {
-                    if (redoStrokes.size >= 20) redoStrokes.removeAt(0)
-                    redoStrokes.add(strokes.removeAt(strokes.lastIndex))
-                }
-            // MR-R4-043 prior: }, enabled = strokes.isNotEmpty() && !saving) { Text("Undo stroke") }
-            }, enabled = strokes.isNotEmpty() && !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_undo)) }
-            TextButton({
-                if (redoStrokes.isNotEmpty()) strokes.add(redoStrokes.removeAt(redoStrokes.lastIndex))
-            // MR-R4-043 prior: }, enabled = redoStrokes.isNotEmpty() && !saving) { Text("Redo stroke") }
-            }, enabled = redoStrokes.isNotEmpty() && !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_redo)) }
-            // MR-R4-043 prior: TextButton({ cropMode = false; adjustmentMenu = false; brightness = 0f; contrast = 1f; saturation = 1f; warmth = 0f; tint = 0f; fade = 0f; adjustMode = false; strokes.clear(); redoStrokes.clear(); brushWidth = 0.008f; brushOpacity = 1f; paletteOpen = false; textOverlay = ""; textX = 0.1f; textY = 0.3f; textScale = 0.07f; textAlignment = EditorTextAlignment.Left; textStrip = false; draw = false; textMode = false; bitmap = originalBitmap }, enabled = !saving) { Text("Reset") }
-            TextButton({ cropMode = false; adjustmentMenu = false; brightness = 0f; contrast = 1f; saturation = 1f; warmth = 0f; tint = 0f; fade = 0f; adjustMode = false; strokes.clear(); redoStrokes.clear(); brushWidth = 0.008f; brushOpacity = 1f; paletteOpen = false; textOverlay = ""; textX = 0.1f; textY = 0.3f; textScale = 0.07f; textAlignment = EditorTextAlignment.Left; textStrip = false; draw = false; textMode = false; bitmap = originalBitmap }, enabled = !saving) { Text(stringResource(com.example.chat.R.string.media_released_editor_reset)) }
             }
         }
+        // MR-R2-046: stable functional clusters; history remains trailing for MR-R3-026.
+        // Toolbar moved to the bottom of the screen: editorToolbar()
         // MR-R3-034 previous: if (textMode) Column(Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         if (textMode) Column(Modifier.fillMaxWidth().heightIn(max = 172.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             // MR-R4-043 prior: EditorDetailSectionSelector("Text controls", textDetail,
@@ -547,15 +589,15 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
             // MR-R4-043 prior: Text("Horizontal position: ${(textX * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurface)
             Text(stringResource(com.example.chat.R.string.media_released_editor_horizontal_percent, (textX * 100).toInt()), color = MaterialTheme.colorScheme.onSurface)
             // MR-R4-043 prior: Slider(textX, { textX = it }, valueRange = 0f..0.9f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Horizontal text position" })
-            Slider(textX, { textX = it }, valueRange = 0f..0.9f, enabled = !saving, modifier = Modifier.semantics { contentDescription = horizontalDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(textX, { textX = it }, valueRange = 0f..0.9f, enabled = !saving, modifier = Modifier.semantics { contentDescription = horizontalDescription })
             // MR-R4-043 prior: Text("Vertical position: ${(textY * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurface)
             Text(stringResource(com.example.chat.R.string.media_released_editor_vertical_percent, (textY * 100).toInt()), color = MaterialTheme.colorScheme.onSurface)
             // MR-R4-043 prior: Slider(textY, { textY = it }, valueRange = 0.1f..0.95f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Vertical text position" })
-            Slider(textY, { textY = it }, valueRange = 0.1f..0.95f, enabled = !saving, modifier = Modifier.semantics { contentDescription = verticalDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(textY, { textY = it }, valueRange = 0.1f..0.95f, enabled = !saving, modifier = Modifier.semantics { contentDescription = verticalDescription })
             // MR-R4-043 prior: Text("Text size: ${(textScale * 100).toInt()}% of image width", color = MaterialTheme.colorScheme.onSurface)
             Text(stringResource(com.example.chat.R.string.media_released_editor_size_percent, (textScale * 100).toInt()), color = MaterialTheme.colorScheme.onSurface)
             // MR-R4-043 prior: Slider(textScale, { textScale = it }, valueRange = 0.03f..0.15f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Text size" })
-            Slider(textScale, { textScale = it }, valueRange = 0.03f..0.15f, enabled = !saving, modifier = Modifier.semantics { contentDescription = text_sizeDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(textScale, { textScale = it }, valueRange = 0.03f..0.15f, enabled = !saving, modifier = Modifier.semantics { contentDescription = text_sizeDescription })
             } // Placement disclosure; existing values remain remembered.
         }
         if (draw) Column(Modifier.fillMaxWidth().heightIn(max = 140.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
@@ -577,7 +619,7 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
             }
             // MR-R4-043 prior: Text("Ink opacity: ${(brushOpacity * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(com.example.chat.R.string.media_released_editor_opacity_percent, (brushOpacity * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
-            Slider(brushOpacity, { brushOpacity = it }, enabled = !saving, valueRange = 0.1f..1f,
+            com.example.chat.ui.kit.ChatyFluidSlider(brushOpacity, { brushOpacity = it }, enabled = !saving, valueRange = 0.1f..1f,
                 // MR-R4-043 prior: modifier = Modifier.semantics { contentDescription = "Ink opacity, 10 to 100 percent" })
                 modifier = Modifier.semantics { contentDescription = ink_opacityDescription })
             } // Stroke disclosure.
@@ -645,17 +687,17 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
             // Spectrum colors describe ink, not app chrome. They never override theme tokens.
             Box(Modifier.fillMaxWidth().height(12.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(
                 (0..6).map { step -> Color(android.graphics.Color.HSVToColor(floatArrayOf(step * 60f, 1f, 1f))) })))
-            Slider(paletteHue, { paletteHue = it }, enabled = !saving, valueRange = 0f..360f,
+            com.example.chat.ui.kit.ChatyFluidSlider(paletteHue, { paletteHue = it }, enabled = !saving, valueRange = 0f..360f,
                 // MR-R4-043 prior: modifier = Modifier.semantics { contentDescription = "Ink hue, 0 to 360 degrees" })
                 modifier = Modifier.semantics { contentDescription = ink_hueDescription })
             // MR-R4-043 prior: Text("Saturation: ${(paletteSaturation * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(com.example.chat.R.string.media_released_editor_ink_saturation_percent, (paletteSaturation * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
-            Slider(paletteSaturation, { paletteSaturation = it }, enabled = !saving, valueRange = 0f..1f,
+            com.example.chat.ui.kit.ChatyFluidSlider(paletteSaturation, { paletteSaturation = it }, enabled = !saving, valueRange = 0f..1f,
                 // MR-R4-043 prior: modifier = Modifier.semantics { contentDescription = "Ink saturation" })
                 modifier = Modifier.semantics { contentDescription = ink_saturationDescription })
             // MR-R4-043 prior: Text("Color brightness: ${(paletteValue * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(com.example.chat.R.string.media_released_editor_ink_brightness_percent, (paletteValue * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
-            Slider(paletteValue, { paletteValue = it }, enabled = !saving, valueRange = 0f..1f,
+            com.example.chat.ui.kit.ChatyFluidSlider(paletteValue, { paletteValue = it }, enabled = !saving, valueRange = 0f..1f,
                 // MR-R4-043 prior: modifier = Modifier.semantics { contentDescription = "Ink color brightness" })
                 modifier = Modifier.semantics { contentDescription = ink_brightnessDescription })
             val previewInk = Color(android.graphics.Color.HSVToColor(floatArrayOf(paletteHue, paletteSaturation, paletteValue)))
@@ -715,37 +757,37 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
                     // MR-R4-043 prior: Text("Brightness: ${"%+.0f".format(brightness * 100)}%", color = MaterialTheme.colorScheme.onSurface)
                     Text(stringResource(com.example.chat.R.string.media_released_editor_adjustment_brightness_value, "%+.0f".format(brightness * 100)), color = MaterialTheme.colorScheme.onSurface)
             // MR-R4-043 prior: Slider(brightness, { brightness = it }, valueRange = -0.4f..0.4f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Brightness, minus 40 to plus 40 percent" })
-            Slider(brightness, { brightness = it }, valueRange = -0.4f..0.4f, enabled = !saving, modifier = Modifier.semantics { contentDescription = brightnessDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(brightness, { brightness = it }, valueRange = -0.4f..0.4f, enabled = !saving, modifier = Modifier.semantics { contentDescription = brightnessDescription })
                 }
                 "Contrast" -> {
                     // MR-R4-043 prior: Text("Contrast: ${"%.0f".format(contrast * 100)}%", color = MaterialTheme.colorScheme.onSurface)
                     Text(stringResource(com.example.chat.R.string.media_released_editor_adjustment_contrast_value, "%.0f".format(contrast * 100)), color = MaterialTheme.colorScheme.onSurface)
             // MR-R4-043 prior: Slider(contrast, { contrast = it }, valueRange = 0.5f..1.8f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Contrast, 50 to 180 percent" })
-            Slider(contrast, { contrast = it }, valueRange = 0.5f..1.8f, enabled = !saving, modifier = Modifier.semantics { contentDescription = contrastDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(contrast, { contrast = it }, valueRange = 0.5f..1.8f, enabled = !saving, modifier = Modifier.semantics { contentDescription = contrastDescription })
                 }
                 "Saturation" -> {
                     // MR-R4-043 prior: Text("Saturation: ${(saturation * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(com.example.chat.R.string.media_released_editor_adjustment_saturation_value, (saturation * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
             // MR-R4-043 prior: Slider(saturation, { saturation = it }, valueRange = 0f..2f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Image saturation, 0 to 200 percent" })
-            Slider(saturation, { saturation = it }, valueRange = 0f..2f, enabled = !saving, modifier = Modifier.semantics { contentDescription = saturationDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(saturation, { saturation = it }, valueRange = 0f..2f, enabled = !saving, modifier = Modifier.semantics { contentDescription = saturationDescription })
                 }
                 "Warmth" -> {
                     // MR-R4-043 prior: Text("Warmth: ${"%+.0f".format(warmth * 100)}%", style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(com.example.chat.R.string.media_released_editor_adjustment_warmth_value, "%+.0f".format(warmth * 100)), style = MaterialTheme.typography.bodyMedium)
             // MR-R4-043 prior: Slider(warmth, { warmth = it }, valueRange = -0.5f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Image warmth, minus 50 to plus 50 percent" })
-            Slider(warmth, { warmth = it }, valueRange = -0.5f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = warmthDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(warmth, { warmth = it }, valueRange = -0.5f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = warmthDescription })
                 }
                 "Tint" -> {
                     // MR-R4-043 prior: Text("Tint: ${"%+.0f".format(tint * 100)}%", style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(com.example.chat.R.string.media_released_editor_adjustment_tint_value, "%+.0f".format(tint * 100)), style = MaterialTheme.typography.bodyMedium)
             // MR-R4-043 prior: Slider(tint, { tint = it }, valueRange = -0.5f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Image tint, minus 50 to plus 50 percent" })
-            Slider(tint, { tint = it }, valueRange = -0.5f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = tintDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(tint, { tint = it }, valueRange = -0.5f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = tintDescription })
                 }
                 "Fade" -> {
                     // MR-R4-043 prior: Text("Fade: ${(fade * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(com.example.chat.R.string.media_released_editor_adjustment_fade_value, (fade * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
             // MR-R4-043 prior: Slider(fade, { fade = it }, valueRange = 0f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = "Image fade, 0 to 50 percent" })
-            Slider(fade, { fade = it }, valueRange = 0f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = fadeDescription })
+            com.example.chat.ui.kit.ChatyFluidSlider(fade, { fade = it }, valueRange = 0f..0.5f, enabled = !saving, modifier = Modifier.semantics { contentDescription = fadeDescription })
                 }
             }
         }
@@ -755,12 +797,13 @@ fun ImageEditorScreen(source: String, onCancel: () -> Unit, onApply: (File) -> U
             if (editorUsesTwoPanes(maxWidth.value)) {
                 Row(Modifier.fillMaxSize()) {
                     editorPreview(Modifier.weight(1f).fillMaxHeight())
-                    editorTools(Modifier.width(320.dp).fillMaxHeight())
+                    Column(Modifier.width(320.dp).fillMaxHeight()) { editorTools(Modifier.weight(1f).fillMaxWidth()); editorToolbar() }
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     editorPreview(Modifier.weight(1f).fillMaxWidth())
-                    editorTools(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * 0.45f).dp.coerceIn(120.dp, 360.dp)))
+                    editorTools(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * 0.30f).dp.coerceIn(0.dp, 260.dp)))
+                    editorToolbar()
                 }
             }
         }
@@ -862,3 +905,20 @@ internal fun editorCenterCrop(width: Int, height: Int, ratio: Float): android.gr
     val output = Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888)
     return output
 */
+
+internal data class EditorFilter(val name: String, val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
+    val warmth: Float = 0f, val tint: Float = 0f, val fade: Float = 0f)
+
+/** One-tap looks built from the editor's own adjustments. */
+internal val EDITOR_FILTERS = listOf(
+    EditorFilter("Original"),
+    EditorFilter("Vivid", contrast = 1.12f, saturation = 1.35f),
+    EditorFilter("Warm", warmth = 0.35f, saturation = 1.08f),
+    EditorFilter("Cool", warmth = -0.32f, tint = 0.05f),
+    EditorFilter("Golden", brightness = 0.04f, warmth = 0.5f, contrast = 1.06f),
+    EditorFilter("Mono", saturation = 0f, contrast = 1.1f),
+    EditorFilter("Noir", saturation = 0f, contrast = 1.35f, brightness = -0.04f),
+    EditorFilter("Fade", fade = 0.3f, saturation = 0.85f),
+    EditorFilter("Drama", contrast = 1.3f, saturation = 1.15f, brightness = -0.05f),
+    EditorFilter("Dream", brightness = 0.06f, fade = 0.18f, tint = 0.1f, saturation = 1.1f),
+)

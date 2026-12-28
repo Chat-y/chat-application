@@ -710,7 +710,7 @@ private fun ProfileImageCropperOwnedDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(context.getString(com.example.chat.R.string.profile_crop_zoom), color = colors.foregroundSecondary, fontSize = 13.sp)
-                Slider(
+                com.example.chat.ui.kit.ChatyFluidSlider(
                     value = userScale,
                     onValueChange = {
                         userScale = it
@@ -1588,7 +1588,7 @@ private fun ProfileImageCropperOwnedDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Zoom", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-                Slider(
+                com.example.chat.ui.kit.ChatyFluidSlider(
                     value = userScale,
                     onValueChange = {
                         userScale = it

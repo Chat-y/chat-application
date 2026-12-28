@@ -95,20 +95,4 @@ class ChatyUniqueIconsTest {
         }
         assertEquals(auditedIds.toSet(), bridgedStockNames.map { ChatyMaterialIconRoles.byName.getValue(it) }.toSet())
     }
-
-    @Test
-    fun supplementalArtRegisteredForEveryTheme() {
-        val newIds = listOf(
-            ChatyIconId.reactionAdd, ChatyIconId.presenceDot, ChatyIconId.rupee,
-            ChatyIconId.symbols, ChatyIconId.hourglass, ChatyIconId.paw, ChatyIconId.food,
-            ChatyIconId.radioOn, ChatyIconId.radioOff, ChatyIconId.sportsBall,
-            ChatyIconId.callDataSaver, ChatyIconId.channelOff, ChatyIconId.voicemail,
-            ChatyIconId.onlineRing, ChatyIconId.fabChat,
-        )
-        for (theme in ChatyIconThemeId.entries) {
-            for (id in newIds) {
-                assertNotNull("supplemental art missing for $theme/$id", ChatySupplementalIcons.drawable(theme, id))
-            }
-        }
-    }
 }

@@ -1,44 +1,20 @@
 package com.example.chat.ui.auth
 
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import com.example.chat.ui.core.components.auth.ChatyUiTokens
 
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.chat.core.theme.argbWithAlpha
 import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.launch
-import com.example.chat.ui.kit.ChatyAdaptiveLogic
 
 /** Port of lib/features/auth/create_new_password_screen.dart (api @ 3bee780d).
  *
@@ -108,104 +84,30 @@ fun CreateNewPasswordScreen(
     }
 
     val guardedBack = com.example.chat.ui.core.components.auth.rememberAuthBackAction(password.isNotEmpty() || confirmPassword.isNotEmpty(), onBack)
-    Scaffold(containerColor = Color(theme.backgroundColor)) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = ChatyUiTokens.space24, vertical = ChatyUiTokens.space16),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(modifier = Modifier.widthIn(max = ChatyAdaptiveLogic.AUTH_COLUMN_MAX_DP.dp).fillMaxWidth()) {
-                AuthBackButton(onClick = guardedBack)
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    com.example.chat.ui.core.components.auth.ChatyAppAuthIcon()
-                }
-                Spacer(Modifier.height(ChatyUiTokens.space32))
-                com.example.chat.ui.core.components.auth.AuthOfflineNotice(online,theme)
-        Text(
-                    authCopy("Create New Password"),
-                    color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor),
-                    fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text26,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
-modifier = androidx.compose.ui.Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space8))
-                Text(
-                    authCopy("Use 12 to 128 characters with uppercase, lowercase, a number, and a symbol."),
-                    color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                    fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text14,
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space32))
-                AuthTextField(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
-                    autofillTypes = listOf("NewPassword"),
-                    label = authCopy("Password"),
-                    hintText = authCopy("Enter a strong password"),
-                    capsule = true,
-                    theme = theme,
-                    value = password,
-                    onValueChange = { password = it; passwordError = null; errorMessage = null },
-                    obscureText = obscurePassword,
-                    error = passwordError,
-                    suffixIcon = {
-                        IconButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { obscurePassword = !obscurePassword }) {
-                            Icon(
-                                // Dart: visibility_off_outlined while obscured,
-                                // visibility_outlined while visible.
-                                if (obscurePassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = if (obscurePassword) authCopy("Show password") else authCopy("Hide password"),
-                                tint = Color(argbWithAlpha(theme.secondaryTextColor, 0.6)),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                    onDone = { if (!isLoading) handleResetPassword() },
-                    label = authCopy("Confirm Password"),
-                    hintText = authCopy("Confirm password"),
-                    capsule = true,
-                    theme = theme,
-                    value = confirmPassword,
-                    onValueChange = { confirmPassword = it; confirmError = null; errorMessage = null },
-                    obscureText = obscureConfirm,
-                    error = confirmError,
-                    suffixIcon = {
-                        IconButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { obscureConfirm = !obscureConfirm }) {
-                            Icon(
-                                if (obscureConfirm) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = if (obscureConfirm) authCopy("Show password") else authCopy("Hide password"),
-                                tint = Color(argbWithAlpha(theme.secondaryTextColor, 0.6)),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-                errorMessage?.let {
-                    Text(
-                        it,
-                        color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor),
-                        fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text13_5,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(bottom = ChatyUiTokens.space16),
-                    )
-                }
-                AuthPrimaryButton(
-                    text = authCopy("Reset Password"),
-                    theme = theme,
-                    onClick = { handleResetPassword() },
-                    isLoading = isLoading,
-                    capsule = true,
-                )
-            }
+    AuthScreenFrame(theme, title = authCopy("Create New Password"), onBack = guardedBack, showLegal = false,
+        subtitle = authCopy("Use 12 to 128 characters with uppercase, lowercase, a number, and a symbol.")) {
+        AuthOfflineNotice(online, theme)
+        AuthTextField(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autofillTypes = listOf("NewPassword"),
+            label = authCopy("Password"), hintText = authCopy("Enter a strong password"), capsule = true, theme = theme,
+            value = password, onValueChange = { password = it; passwordError = null; errorMessage = null },
+            obscureText = obscurePassword, error = passwordError, supporting = AuthFormPolicy.strengthLabel(password).ifEmpty { null },
+            prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.lock) },
+            suffixIcon = { AuthPasswordToggle(obscurePassword, authCopy("Show password"), authCopy("Hide password")) { obscurePassword = !obscurePassword } },
+        )
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthTextField(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done, onDone = { if (!isLoading) handleResetPassword() },
+            label = authCopy("Confirm Password"), hintText = authCopy("Confirm password"), capsule = true, theme = theme,
+            value = confirmPassword, onValueChange = { confirmPassword = it; confirmError = null; errorMessage = null },
+            obscureText = obscureConfirm, error = confirmError,
+            prefixIcon = { AuthFieldIcon(com.example.chat.ui.icons.ChatyIconId.lock) },
+            suffixIcon = { AuthPasswordToggle(obscureConfirm, authCopy("Show confirmation password"), authCopy("Hide confirmation password")) { obscureConfirm = !obscureConfirm } },
+        )
+        AuthErrorNotice(errorMessage, theme)
+        Box(Modifier.padding(ChatyUiTokens.touchGap / 2)) {
+            AuthPrimaryButton(text = authCopy("Reset Password"), theme = theme, onClick = { handleResetPassword() }, isLoading = isLoading, capsule = true)
         }
     }
 }

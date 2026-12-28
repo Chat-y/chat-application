@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import com.example.chat.ui.kit.spec
 import androidx.compose.ui.unit.dp
 import com.example.chat.ui.kit.ChatyMotion
+import com.example.chat.ui.kit.ChatySprings
 import com.example.chat.ui.kit.rememberChatyReduceMotion
 import kotlinx.coroutines.delay
 
@@ -127,7 +129,7 @@ fun Modifier.iosItemEntrance(index: Int, key: Any?, played: IosEntrancePlayed): 
 }
 
 /**
- * iOS-style reaction pop-in: one-shot scale-up with the soft-spring token curve
+ * iOS-style reaction pop-in: one-shot scale-up on the reaction spring token
  * (slight overshoot), optionally delayed by [delayMs] for staggered rails.
  * No-op when reduce motion is on.
  */
@@ -138,7 +140,7 @@ fun Modifier.iosReactionPopIn(delayMs: Int = 0): Modifier {
     val settled = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (delayMs > 0) delay(delayMs.toLong())
-        scale.animateTo(1f, tween(ChatyMotion.emphasisMs, easing = ChatyMotion.springSoft))
+        scale.animateTo(1f, ChatySprings.reaction.spec(0.001f))
         settled.value = true
     }
     // State is read only inside the graphicsLayer lambda (no per-frame recomposition).
@@ -146,7 +148,7 @@ fun Modifier.iosReactionPopIn(delayMs: Int = 0): Modifier {
         val s = if (settled.value) 1f else scale.value
         scaleX = s
         scaleY = s
-        // springSoft overshoots above 1f; alpha must stay in range.
+        // The reaction spring overshoots above 1f; alpha must stay in range.
         alpha = s.coerceIn(0f, 1f)
     }
 }

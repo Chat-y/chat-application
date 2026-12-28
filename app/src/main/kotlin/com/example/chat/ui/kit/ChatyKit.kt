@@ -93,7 +93,7 @@ fun rememberChatySelectionHaptic(): () -> Unit {
 fun ChatyBackButton(
     onPressed: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Int = 34,
+    size: Int = 40,
 ) {
     val colors = LocalAppColors.current
     val haptic = rememberChatySelectionHaptic()
@@ -104,7 +104,7 @@ fun ChatyBackButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         if (pressed) ChatyMotionTokens.ACTIVE_ICON_SCALE else 1f,
-        tween(ChatyMotionTokens.INSTANT_MS, easing = ChatyMotionTokens.enter),
+        ChatySprings.release.specOrSnap(rememberChatyReduceMotion()),
         label = "backScale",
     )
     Box(
@@ -125,9 +125,8 @@ fun ChatyBackButton(
             Modifier
                 .scale(scale)
                 .size(size.dp)
-                .clip(CircleShape)
-                .background(colors.surfaceSecondary, CircleShape)
-                .border(0.8.dp, colors.border, CircleShape),
+                // Always a circle, in every style.
+                .background(chatyTileColor(), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back, semanticLabel = "Back", color = colors.foreground, modifier = Modifier.size(24.dp))
@@ -153,15 +152,17 @@ fun ChatyAppBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(backgroundColor ?: colors.background)
+            // Liquid Glass pages wear a wash, so the bar lets it show through.
+            .background(backgroundColor ?: if (chatyGlassOn()) Color.Transparent else colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-            .height(56.dp),
+            .height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            Box(Modifier.width(56.dp).padding(start = 8.dp), contentAlignment = Alignment.Center) {
-                ChatyBackButton(onPressed = onBack)
-            }
+            // The round back button, then a clear gap so it never runs into the title.
+            Spacer(Modifier.width(8.dp))
+            ChatyBackButton(onPressed = onBack)
+            Spacer(Modifier.width(12.dp))
         } else {
             Spacer(Modifier.width(16.dp))
         }
@@ -171,8 +172,9 @@ fun ChatyAppBar(
                 modifier = titleModifier,
                 color = colors.onSurface,
                 // Existing title size remains the default for all other callers.
-                fontSize = titleTextStyle?.fontSize ?: 16.5.sp,
-                fontWeight = titleTextStyle?.fontWeight ?: FontWeight.W600,
+                fontSize = titleTextStyle?.fontSize ?: 22.sp,
+                letterSpacing = (-0.3).sp,
+                fontWeight = titleTextStyle?.fontWeight ?: FontWeight.W800,
                 style = titleTextStyle ?: androidx.compose.material3.LocalTextStyle.current,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -225,3 +227,7 @@ fun <T> ChatySingleChoiceModal(
         }
     }
 }
+
+/** The name previews show: the signed-in user's own, so every preview reads as their screen. "You" when unknown. */
+fun chatyPreviewName(): String =
+    runCatching { com.example.chat.ServiceLocator.apiBackend.currentUser?.displayName?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "You"

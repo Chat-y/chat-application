@@ -54,7 +54,7 @@ class SegmentationBridge(private val context: Context) {
                 .setOutputCategoryMask(false)
                 .build()
             ImageSegmenter.createFromOptions(context, options).also { segmenter = it }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -93,7 +93,7 @@ class SegmentationBridge(private val context: Context) {
             Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -107,7 +107,7 @@ class SegmentationBridge(private val context: Context) {
     @Synchronized private fun closeSegmenter() {
         val owned = segmenter
         segmenter = null
-        try { owned?.close() } catch (_: Exception) { /* best effort */ }
+        try { owned?.close() } catch (_: Throwable) { /* best effort */ }
     }
 
     companion object {

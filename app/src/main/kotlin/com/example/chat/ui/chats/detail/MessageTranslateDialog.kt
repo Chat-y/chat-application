@@ -1,5 +1,9 @@
 package com.example.chat.ui.chats.detail
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,8 +55,9 @@ import com.example.chat.data.translate.GTranslateClient
 import com.example.chat.ui.kit.ChatyConfirmationDialog
 import com.example.chat.ui.theme.LocalAppColors
 
-/** Chaty #35 / GTranslate: online per-message translation. Source text stays
- *  visible above the result; failures are stated plainly with a retry. */
+/** Chaty #35 / GTranslate: online per-message translation. One place to choose both languages:
+ *  From (or Detect) and To sit at the top, the original below them, and the result with the pair it
+ *  was translated between. Failures are stated plainly with a retry. */
 @Composable
 fun MessageTranslateDialog(
     sourceText: String,
@@ -60,17 +65,23 @@ fun MessageTranslateDialog(
     client: GTranslateClient,
     onDismiss: () -> Unit,
     isSourceEligible: () -> Boolean = { true },
+    /** Called when the person picks another To language, so it is remembered for next time. */
+    onTargetChanged: (ChatTranslationPolicy.Language) -> Unit = {},
 ) {
     val colors = LocalAppColors.current
     val currentEligibility by androidx.compose.runtime.rememberUpdatedState(isSourceEligible)
-    var approved by remember(sourceText, targetLanguage.code) { mutableStateOf(false) }
-    var retry by remember(sourceText, targetLanguage.code) { mutableStateOf(0) }
-    val result by produceState<Result<String>?>(initialValue = null, sourceText, targetLanguage.code, approved, retry) {
+    var source by rememberSaveable(sourceText) { mutableStateOf(ChatTranslationPolicy.DETECT) }
+    var target by rememberSaveable(sourceText) { mutableStateOf(targetLanguage.code) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    // Choosing Translate is the go-ahead, so it translates straight away (owner, 2026-12-25).
+    var approved by remember(sourceText) { mutableStateOf(true) }
+    var retry by remember(sourceText) { mutableStateOf(0) }
+    val result by produceState<Result<GTranslateClient.Translation>?>(initialValue = null, sourceText, source, target, approved, retry) {
         value = null
         if (approved) {
             value = try {
                 check(currentEligibility()) { "This message is no longer available for translation." }
-                val translated = client.translate(sourceText, targetLanguage.code)
+                val translated = client.translateFrom(sourceText, target, source)
                 check(currentEligibility()) { "This message is no longer available for translation." }
                 Result.success(translated)
             } catch (error: Exception) {
@@ -79,22 +90,47 @@ fun MessageTranslateDialog(
             }
         }
     }
+    val detected = result?.getOrNull()?.source
+    val fromLabel = if (source == ChatTranslationPolicy.DETECT)
+        ChatTranslationPolicy.labelFor(detected)?.let { "$it (detected)" } ?: "Detect language"
+        else ChatTranslationPolicy.labelFor(source) ?: source
+    val toLabel = ChatTranslationPolicy.labelFor(target) ?: target
     ChatyConfirmationDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Translate to ${targetLanguage.label}") },
+        title = { Text("Translate") },
         text = {
-            Column {
-                Text(sourceText, color = colors.foregroundSecondary, fontStyle = FontStyle.Italic)
-                Spacer(Modifier.height(12.dp))
-                Text("Online translation sends this message text to Google's translation service. It leaves the chat's encrypted channel.",
-                    color = colors.foregroundSecondary)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // From and To in one bar, with a swap between them.
+                // One line (owner, 2026-12-25): [From ▾]  (swap)  [To ▾], all centred on the same line.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LanguageChip("From", fromLabel, Modifier.weight(1f)) { picking = "from" }
+                    val swapFrom = if (source == ChatTranslationPolicy.DETECT) detected?.takeIf { ChatTranslationPolicy.supported(it) } else source
+                    var spun by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+                    val spin by androidx.compose.animation.core.animateFloatAsState(spun, androidx.compose.animation.core.spring(0.6f, 300f), label = "swapSpin")
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(colors.accent.copy(alpha = if (swapFrom != null) 0.16f else 0.06f))
+                            .selectable(selected = false, enabled = swapFrom != null, role = Role.Button, onClick = {
+                                if (swapFrom != null) { spun += 180f; val old = target; target = swapFrom; source = old; onTargetChanged(ChatTranslationPolicy.languages.first { it.code == swapFrom }) }
+                            }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ChatyIcon(ChatyIconId.sync, semanticLabel = "Swap languages", color = if (swapFrom != null) colors.accent else colors.foregroundSecondary,
+                            modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = spin })
+                    }
+                    LanguageChip("To", toLabel, Modifier.weight(1f)) { picking = "to" }
+                }
+                // Only the languages and the translation are shown (owner, 2026-12-25).
                 when {
-                    !approved -> Text("Choose Translate to continue.", color = colors.foregroundSecondary)
                     result == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.padding(end = 10.dp).height(20.dp), strokeWidth = 2.dp)
-                        Text("Translating online…", color = colors.foregroundSecondary)
+                        Text("Translating…", color = colors.foregroundSecondary)
                     }
-                    result!!.isSuccess -> Text(result!!.getOrThrow(), color = colors.foreground)
+                    result!!.isSuccess -> Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.accent.copy(alpha = 0.10f)).padding(14.dp),
+                    ) {
+                        Text(result!!.getOrThrow().text, color = colors.foreground, fontSize = 16.sp)
+                    }
                     else -> Text(
                         result!!.exceptionOrNull()?.message ?: "Translation failed.",
                         color = colors.foreground,
@@ -103,32 +139,43 @@ fun MessageTranslateDialog(
             }
         },
         confirmButton = {
-            if (!approved) // Previous stock text action:
-            // TextButton(onClick = { approved = true }) { Text("Translate") }
-            com.example.chat.ui.kit.ChatyTextButton(
-                label = "Translate",
-                onClick = { approved = true },
-            )
-            else if (result?.isFailure == true) // Previous stock text action:
-            // TextButton(onClick = { retry += 1 }) { Text("Retry") }
-            com.example.chat.ui.kit.ChatyTextButton(
-                label = "Retry",
-                onClick = { retry += 1 },
-            )
-            else // Previous stock text action:
-            // TextButton(onClick = onDismiss) { Text("Close") }
-            com.example.chat.ui.kit.ChatyTextButton(
-                label = "Close",
-                onClick = onDismiss,
-            )
+            // A big, easy Translate button (owner, 2026-12-25).
+            if (!approved) androidx.compose.material3.Button(onClick = { approved = true }, shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.height(48.dp).widthIn(min = 140.dp)) { Text("Translate", fontWeight = FontWeight.SemiBold) }
+            else if (result?.isFailure == true) com.example.chat.ui.kit.ChatyTextButton(label = "Retry", onClick = { retry += 1 })
+            else com.example.chat.ui.kit.ChatyTextButton(label = "Close", onClick = onDismiss)
         },
-        dismissButton = { // Previous stock text action:
-        // TextButton(onClick = onDismiss) { Text("Cancel") }
-        com.example.chat.ui.kit.ChatyTextButton(
-            label = "Cancel",
-            onClick = onDismiss,
-        ) },
+        dismissButton = { com.example.chat.ui.kit.ChatyTextButton(label = "Cancel", onClick = onDismiss) },
     )
+    picking?.let { which ->
+        TranslatorLanguageDialog(
+            current = if (which == "from") source else target,
+            title = if (which == "from") "Translate from" else "Translate to",
+            allowDetect = which == "from",
+            onPick = { picked ->
+                if (which == "from") source = picked.code
+                else { target = picked.code; onTargetChanged(picked) }
+            },
+            onDismiss = { picking = null },
+        )
+    }
+}
+
+@Composable
+private fun LanguageChip(caption: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    // A single-line pill: the language and a small arrow, so From, swap and To sit on one line.
+    Row(
+        modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(colors.foreground.copy(alpha = 0.07f))
+            .selectable(selected = false, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "$caption: $label" }
+            .padding(start = 14.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = colors.foreground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        ChatyIcon(ChatyIconId.chevronDown, semanticLabel = null, color = colors.foregroundSecondary, modifier = Modifier.size(18.dp))
+    }
 }
 
 /** Bundled target list and on-device search; translations themselves remain online. */
@@ -137,6 +184,9 @@ fun TranslatorLanguageDialog(
     current: String,
     onPick: (ChatTranslationPolicy.Language) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "Translator language",
+    /** Adds Detect language at the top, for the From side. */
+    allowDetect: Boolean = false,
 ) {
     val colors = LocalAppColors.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -154,16 +204,24 @@ fun TranslatorLanguageDialog(
                     .chatyDepth(20.dp, shape).clip(shape).background(colors.surfaceElevated),
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Translator language", color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(title, color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text("${ChatTranslationPolicy.languages.size} languages · Translations use the internet",
                         color = colors.foregroundSecondary, fontSize = 13.sp)
-                    ChatyTaskField(
-                        value = query, onValueChange = { query = it }, placeholder = "Search languages", enabled = true,
-                        leadingIcon = { ChatyIcon(ChatyIconId.search, semanticLabel = null, color = colors.foregroundSecondary) },
-                    )
-                    if (query.isNotEmpty()) ChatyTextButton(onClick = { query = "" }, label = "Clear search")
+                    // The shared Chaty search field, the same one Home and Tasks use, with its own clear button.
+                    androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = (-16).dp.coerceAtLeast(0.dp))) {
+                        com.example.chat.ui.chats.home.HomeSearchField(
+                            theme = com.example.chat.ui.theme.LocalThemeConfig.current,
+                            value = query, onValueChange = { query = it }, hint = "Search languages",
+                            focusRequester = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() },
+                            inlineHeader = true,
+                        )
+                    }
                 }
                 LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                    if (allowDetect && query.isBlank()) item(key = "detect") {
+                        val detect = ChatTranslationPolicy.Language(ChatTranslationPolicy.DETECT, "Detect language", "Works it out from the message")
+                        TranslatorLanguageRow(detect, current == ChatTranslationPolicy.DETECT) { onPick(detect); onDismiss() }
+                    }
                     if (query.isBlank() && selected != null) {
                         item(key = "selected-heading") { LanguageSection("Selected") }
                         item(key = "selected-row") { TranslatorLanguageRow(selected, true) { onPick(selected); onDismiss() } }

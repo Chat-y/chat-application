@@ -4,66 +4,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 
 import com.example.chat.ui.core.components.auth.ChatyUiTokens
+import com.example.chat.ui.icons.ChatyIconId
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.AlternateEmail
-import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.Business
-import androidx.compose.material.icons.rounded.DomainAdd
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.GroupAdd
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MailOutline
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import com.example.chat.ui.icons.ChatyPackAwareIcon as Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.chat.core.auth.friendlyOrgRegisterError
 import com.example.chat.core.theme.ThemeConfig
-import com.example.chat.core.theme.argbWithAlpha
 import com.example.chat.core.validators.ChatyValidators
 import com.example.chat.ui.theme.LocalThemeConfig
 import kotlinx.coroutines.launch
-import com.example.chat.ui.kit.ChatyAdaptiveLogic
 
 /** Port of lib/features/auth/register_organization_screen.dart. The backend
  *  call is injected; AppRoot wires ApiBackendService.registerOrganization
@@ -206,270 +175,103 @@ fun RegisterOrganizationScreen(
     }
 
     val guardedBack=com.example.chat.ui.core.components.auth.rememberAuthBackAction(active && (orgName.isNotBlank() || adminPassword.isNotBlank() || adminEmail.isNotBlank()),onBack)
-    com.example.chat.ui.core.components.auth.ChatyAuthScreen(theme) {
-                AuthBackButton(onClick = guardedBack)
-                com.example.chat.ui.core.components.auth.AuthOfflineNotice(online, theme)
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-                    com.example.chat.ui.core.components.auth.ChatyAppAuthIcon()
-                }
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                com.example.chat.ui.core.components.auth.ChatyAuthReferenceHeading(
-                    authCopy("Register Organization"),authCopy("Organization"),
-                    authCopy("Create a dedicated workspace for your team"),theme)
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-
-                SectionHeader(theme, authCopy("1. Organization Details")) {
-
-//Icon(Icons.Rounded.Apartment, contentDescription = null, tint = Color(theme.accentColor), modifier = Modifier.size(18.dp))
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.organization, Icons.Rounded.Apartment, contentDescription = null, tint = Color(theme.accentColor), modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    readOnly = false,
-                    capsule = true,
-                    label = authCopy("Organization Name"),
-                    hintText = authCopy("e.g. Acme Corporation"),
-                    theme = theme,
-                    value = orgName,
-                    onValueChange = { onOrgNameChanged(it) },
-                    error = orgNameError,
-                    prefixIcon = { PrefixIcon(theme) {
-//Icon(Icons.Rounded.Business, null, tint = it, modifier = Modifier.size(20.dp))
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.organization, Icons.Rounded.Business, null, tint = it, modifier = Modifier.size(20.dp)) } },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    readOnly = false,
-                    capsule = true,
-                    label = authCopy("Workspace / Tenant ID"),
-                    hintText = authCopy("e.g. acme-corp"),
-                    theme = theme,
-                    value = tenantId,
-                    // Previous: onValueChange = { tenantId = it; hasManuallyEditedSlug = true },
-                    onValueChange = { tenantId = it; hasManuallyEditedSlug = true; tenantIdError = null; errorMessage = null },
-                    error = tenantIdError,
-                    prefixIcon = { PrefixIcon(theme) {
-//Icon(Icons.Rounded.Link, null, tint = it, modifier = Modifier.size(20.dp))
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.link, Icons.Rounded.Link, null, tint = it, modifier = Modifier.size(20.dp)) } },
-                )
-                Text(
-                    authCopy("Your team members will use this Workspace ID to sign into your organization."),
-                    color = Color(argbWithAlpha(theme.secondaryTextColor, 0.8)),
-                    fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text12,
-                    modifier = Modifier.padding(top = ChatyUiTokens.space8, start = ChatyUiTokens.space8),
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space32))
-
-                SectionHeader(theme, authCopy("2. Admin Account")) {
-
-//Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = Color(theme.accentColor), modifier = Modifier.size(18.dp))
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.permissions, Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = Color(theme.accentColor), modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    readOnly = false,
-                    capsule = true,
-                    label = authCopy("Admin Full Name"),
-                    hintText = authCopy("e.g. Alex Rivera"),
-                    theme = theme,
-                    value = adminFullName,
-                    onValueChange = { adminFullName = it;fullNameError=null;errorMessage=null },
-                    error = fullNameError,
-                    prefixIcon = { PrefixIcon(theme) {
-//Icon(Icons.Rounded.Badge, null, tint = it, modifier = Modifier.size(20.dp))
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.badge, Icons.Rounded.Badge, null, tint = it, modifier = Modifier.size(20.dp)) } },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    readOnly = false,
-                    capsule = true,
-                    label = authCopy("Admin Username"),
-                    hintText = authCopy("e.g. alex_admin"),
-                    theme = theme,
-                    value = adminUsername,
-                    onValueChange = { adminUsername = it;usernameError=null;errorMessage=null },
-                    error = usernameError,
-                    prefixIcon = { PrefixIcon(theme) {
-//Icon(Icons.Rounded.AlternateEmail, null, tint = it, modifier = Modifier.size(20.dp))
-                    com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.atSign, Icons.Rounded.AlternateEmail, null, tint = it, modifier = Modifier.size(20.dp)) } },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    readOnly = false,
-                    capsule = true,
-                    label = authCopy("Admin Email"),
-                    hintText = authCopy("e.g. alex@acme.com"),
-                    theme = theme,
-                    value = adminEmail,
-                    onValueChange = { adminEmail = it;emailError=null;errorMessage=null },
-                    keyboardType = KeyboardType.Email,
-                    error = emailError,
-                    prefixIcon = { PrefixIcon(theme) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.mail, semanticLabel = null, color = it, modifier = Modifier.size(20.dp)) } },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-                AuthTextField(
-                    readOnly = false,
-                    capsule = true,
-                    label = authCopy("Admin Password"),
-                    // Prior: hintText = authCopy("Minimum 6 characters"),
-                    hintText = authCopy("12 to 128 characters with an uppercase letter, a lowercase letter and a number."),
-                    theme = theme,
-                    value = adminPassword,
-                    onValueChange = { adminPassword = it;passwordError=null;errorMessage=null },
-                    obscureText = obscurePassword,
-                    error = passwordError,
-                    prefixIcon = { PrefixIcon(theme) { com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.lock, semanticLabel = null, color = it, modifier = Modifier.size(20.dp)) } },
-                    suffixIcon = {
-                        IconButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = { obscurePassword = !obscurePassword }) {
-                            Icon(
-                                if (obscurePassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                if (obscurePassword) authCopy("Show password") else authCopy("Hide password"),
-                                tint = Color(argbWithAlpha(theme.secondaryTextColor, 0.6)),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-
-                AllowRegistrationCard(
-                    theme = theme,
-                    allow = allowUserRegistration,
-                    onChange = { allowUserRegistration = it },
-                )
-                Spacer(Modifier.height(ChatyUiTokens.space24))
-
-                com.example.chat.ui.core.components.auth.AuthValidationSummary(
-                    listOf(orgNameError, tenantIdError, fullNameError, usernameError, emailError, passwordError), theme)
-                errorMessage?.let { msg ->
-                    Row(
-                        modifier = Modifier
-                            .padding(bottom = ChatyUiTokens.space16)
-                            .fillMaxWidth()
-                            .background(Color(argbWithAlpha(theme.dangerColor, 0.12)), ChatyUiTokens.cardShape)
-                            .border(1.dp, Color(argbWithAlpha(theme.dangerColor, 0.4)), ChatyUiTokens.cardShape)
-                            .padding(ChatyUiTokens.space16),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.errorOutline, semanticLabel = null, color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(ChatyUiTokens.space8))
-                        Text(msg, color = com.example.chat.ui.auth.authReadable(theme, theme.dangerColor), fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text13, fontWeight = FontWeight.Medium)
-                    }
-                }
-
-                AuthAgeConsentStep(theme,ageConfirmed,{ageConfirmed=it})
-                if (AuthTemporaryPolicy.acceptanceReady()) {
-                    TermsAcceptanceRow(
-                        theme = theme,
-                        checked = acceptedTerms,
-                        onCheckedChange = { acceptedTerms = it; if (it) errorMessage = null },
-                        onOpenTerms = { legalDialogAsset = authCopy("Terms of Use") to "legal/terms_of_use.md" },
-                        onOpenPrivacy = { legalDialogAsset = authCopy("Privacy Policy") to "legal/privacy_policy.md" },
-                        modifier = Modifier.padding(bottom = ChatyUiTokens.space16),
-                    )
-                }
-
-                com.example.chat.ui.core.components.auth.AuthRetryNotice(retryWait, theme)
-                AuthPrimaryButton(
-                    // Previous: enabled = !isLoading,
-                    enabled = !isLoading && retryWait == 0,
-                    text = authCopy("Create Organization"),
-                    capsule = true,
-                    theme = theme,
-                    onClick = { handleRegister() },
-                    isLoading = isLoading,
-                )
-
-                legalDialogAsset?.let { (title, asset) ->
-                    LegalTextDialog(theme = theme, title = title, assetPath = asset, onDismiss = { legalDialogAsset = null })
-                }
-                Spacer(Modifier.height(ChatyUiTokens.space16))
-
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(modifier = Modifier.padding(ChatyUiTokens.touchGap / 2), onClick = guardedBack) {
-                        com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.back,
-                            semanticLabel = null,
-                            color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(ChatyUiTokens.space8))
-                        Text(
-                            authCopy("Already have an organization? Log in"),
-                            color = com.example.chat.ui.auth.authReadable(theme, theme.secondaryTextColor),
-                            fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text13_5,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-    }
-}
-
-@Composable
-private fun PrefixIcon(theme: ThemeConfig, icon: @Composable (Color) -> Unit) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    icon(Color(argbWithAlpha(theme.secondaryTextColor, 0.7)))
-}
-
-@Composable
-private fun SectionHeader(theme: ThemeConfig, title: String, icon: @Composable () -> Unit) {
-    val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        icon()
-        Spacer(Modifier.width(ChatyUiTokens.space8))
-        Text(
-            title,
-            color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor),
-            fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text15,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.1.sp,
-            modifier = Modifier.semantics { heading() }, // A1-57: section heading
+    AuthScreenFrame(theme, title = authCopy("Register Organization"), subtitle = authCopy("Create a dedicated workspace for your team"), onBack = guardedBack) {
+        AuthOfflineNotice(online, theme)
+        AuthSectionTitle(theme, authCopy("1. Organization Details"))
+        AuthTextField(
+            label = authCopy("Organization Name"), hintText = authCopy("e.g. Acme Corporation"), capsule = true, theme = theme,
+            value = orgName, onValueChange = { onOrgNameChanged(it) }, error = orgNameError,
+            prefixIcon = { AuthFieldIcon(ChatyIconId.organization) },
         )
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthTextField(
+            label = authCopy("Workspace / Tenant ID"), hintText = authCopy("e.g. acme-corp"), capsule = true, theme = theme,
+            value = tenantId,
+            onValueChange = { tenantId = it; hasManuallyEditedSlug = true; tenantIdError = null; errorMessage = null },
+            error = tenantIdError,
+            supporting = authCopy("Your team members will use this Workspace ID to sign into your organization."),
+            prefixIcon = { AuthFieldIcon(ChatyIconId.link) },
+        )
+        AuthSectionTitle(theme, authCopy("2. Admin Account"))
+        AuthTextField(
+            label = authCopy("Admin Full Name"), hintText = authCopy("e.g. Alex Rivera"), capsule = true, theme = theme,
+            value = adminFullName, onValueChange = { adminFullName = it; fullNameError = null; errorMessage = null }, error = fullNameError,
+            prefixIcon = { AuthFieldIcon(ChatyIconId.badge) },
+        )
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthTextField(
+            label = authCopy("Admin Username"), hintText = authCopy("e.g. alex_admin"), capsule = true, theme = theme,
+            value = adminUsername, onValueChange = { adminUsername = it; usernameError = null; errorMessage = null }, error = usernameError,
+            prefixIcon = { AuthFieldIcon(ChatyIconId.atSign) },
+        )
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthTextField(
+            label = authCopy("Admin Email"), hintText = authCopy("e.g. alex@acme.com"), capsule = true, theme = theme,
+            value = adminEmail, onValueChange = { adminEmail = it; emailError = null; errorMessage = null }, error = emailError,
+            keyboardType = KeyboardType.Email, prefixIcon = { AuthFieldIcon(ChatyIconId.mail) },
+        )
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthTextField(
+            label = authCopy("Admin Password"), hintText = authCopy("Enter password"), capsule = true, theme = theme,
+            value = adminPassword, onValueChange = { adminPassword = it; passwordError = null; errorMessage = null },
+            obscureText = obscurePassword, error = passwordError, keyboardType = KeyboardType.Password, autofillTypes = listOf("NewPassword"),
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done, onDone = { if (!isLoading && retryWait == 0) handleRegister() },
+            supporting = if (registrationPasswordError(adminPassword) != null) authCopy("12 to 128 characters with an uppercase letter, a lowercase letter and a number.")
+                else authCopy(AuthFormPolicy.strengthLabel(adminPassword)),
+            prefixIcon = { AuthFieldIcon(ChatyIconId.lock) },
+            suffixIcon = { AuthPasswordToggle(obscurePassword, authCopy("Show password"), authCopy("Hide password")) { obscurePassword = !obscurePassword } },
+        )
+        Spacer(Modifier.height(ChatyUiTokens.space16))
+        AllowRegistrationTile(theme, allowUserRegistration) { allowUserRegistration = it }
+        Spacer(Modifier.height(ChatyUiTokens.space8))
+        AuthAgeConsentStep(theme, ageConfirmed, { ageConfirmed = it })
+        if (AuthTemporaryPolicy.acceptanceReady()) TermsAcceptanceRow(
+            theme = theme, checked = acceptedTerms,
+            onCheckedChange = { acceptedTerms = it; if (it) errorMessage = null },
+            onOpenTerms = { legalDialogAsset = authCopy("Terms of Use") to "legal/terms_of_use.md" },
+            onOpenPrivacy = { legalDialogAsset = authCopy("Privacy Policy") to "legal/privacy_policy.md" },
+        )
+        AuthErrorNotice(errorMessage, theme, adminEmail)
+        com.example.chat.ui.core.components.auth.AuthRetryNotice(retryWait, theme)
+        AuthPrimaryButton(
+            enabled = !isLoading && retryWait == 0, text = authCopy("Create Organization"), capsule = true, theme = theme,
+            onClick = { handleRegister() }, isLoading = isLoading,
+        )
+        legalDialogAsset?.let { (title, asset) ->
+            LegalTextDialog(theme = theme, title = title, assetPath = asset, onDismiss = { legalDialogAsset = null })
+        }
+        Box(Modifier.fillMaxWidth().padding(top = ChatyUiTokens.space8), contentAlignment = Alignment.Center) {
+            com.example.chat.ui.core.components.auth.ChatyAuthLink(authCopy("Already have an organization? Log in"), theme, guardedBack)
+        }
     }
 }
 
 @Composable
-private fun AllowRegistrationCard(theme: ThemeConfig, allow: Boolean, onChange: (Boolean) -> Unit) {
+private fun AuthSectionTitle(theme: ThemeConfig, title: String) {
+    Text(
+        title, Modifier.padding(top = ChatyUiTokens.space16, bottom = ChatyUiTokens.space8).semantics { heading() },
+        color = authReadable(theme, theme.accentColor), fontSize = ChatyUiTokens.text14, fontWeight = FontWeight.W700,
+    )
+}
+
+@Composable
+private fun AllowRegistrationTile(theme: ThemeConfig, allow: Boolean, onChange: (Boolean) -> Unit) {
     val authCopy = com.example.chat.core.i18n.rememberAuthCopy()
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(argbWithAlpha(theme.surfaceColor, 0.6)), ChatyUiTokens.cardShape)
-            .border(1.dp, Color(argbWithAlpha(theme.secondaryTextColor, 0.25)), ChatyUiTokens.cardShape)
-            .padding(horizontal = ChatyUiTokens.space16, vertical = ChatyUiTokens.space16),
+        Modifier.fillMaxWidth().clip(authFieldShape()).background(com.example.chat.ui.kit.chatyTileColor())
+            .toggleable(allow, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = ChatyUiTokens.space16, vertical = ChatyUiTokens.space14),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val activeColor = if (allow) theme.accentColor else theme.secondaryTextColor
-        Box(
-            modifier = Modifier
-                .background(Color(argbWithAlpha(activeColor, 0.12)), ChatyUiTokens.cardShape)
-                .padding(ChatyUiTokens.space8),
-        ) {
-
-//Icon(Icons.Rounded.GroupAdd, contentDescription = null, tint = Color(activeColor), modifier = Modifier.size(20.dp))
-            com.example.chat.ui.icons.ChatyPurposeIcon(com.example.chat.ui.icons.ChatyIconId.groupAdd, Icons.Rounded.GroupAdd, contentDescription = null, tint = Color(activeColor), modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(ChatyUiTokens.space16))
-        Column(Modifier.weight(1f)) {
-            Text(
-                authCopy("Allow Member Self-Registration"),
-                color = com.example.chat.ui.auth.authReadable(theme, theme.primaryTextColor),
-                fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text13_5,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(ChatyUiTokens.space8))
+        Column(Modifier.weight(1f).padding(end = ChatyUiTokens.space12)) {
+            Text(authCopy("Allow Member Self-Registration"), color = authReadable(theme, theme.primaryTextColor),
+                fontSize = ChatyUiTokens.text15, fontWeight = FontWeight.W600)
             Text(
                 if (allow) authCopy("Team members can join this workspace with the Workspace ID.")
                 else authCopy("Self-registration disabled (only admins can invite members)."),
-                color = Color(argbWithAlpha(theme.secondaryTextColor, 0.8)),
-                fontSize = com.example.chat.ui.core.components.auth.ChatyUiTokens.text11_5,
+                color = authReadable(theme, theme.secondaryTextColor), fontSize = ChatyUiTokens.text12_5,
             )
         }
-        Spacer(Modifier.width(ChatyUiTokens.space8))
-        Switch(
-            checked = allow,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = Color(theme.accentColor)),
-        )
+        com.example.chat.ui.kit.GbCustomSwitch(allow, onChange, interactive = false)
     }
 }

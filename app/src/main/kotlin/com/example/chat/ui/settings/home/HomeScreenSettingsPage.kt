@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -68,8 +67,8 @@ import com.example.chat.ui.theme.LocalAppColors
 import com.example.chat.ui.theme.LocalThemeConfig
 
 /**
- * Port of HomeScreenSettingsPage. Sub-screens are opened by the owner through the four lambdas
- * (Dart MaterialPageRoute pushes of Header/Rows/Floating Action Button/Status). UNCOMPILED.
+ * Home screen options, one page with sections. Header, Rows and Floating Action Button open
+ * pages owned by the caller.
  * Deviation: Flutter Switch(activeColor) paints the thumb accent and track accent@0.5; mapped via
  * SwitchDefaults.colors.
  */
@@ -79,7 +78,6 @@ fun HomeScreenSettingsPage(
     onOpenHeader: () -> Unit,
     onOpenRows: () -> Unit,
     onOpenFab: () -> Unit,
-    onOpenStatus: () -> Unit,
     onBack: () -> Unit,
 ) {
     val config = LocalThemeConfig.current
@@ -180,7 +178,7 @@ fun HomeScreenSettingsPage(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.padding(8.dp)) { ChatyBackButton(onPressed = onBack) }
+            Box(Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) { ChatyBackButton(onPressed = onBack) }
             Text("Home Screen", color = primaryText, fontSize = (20f * fs).sp, fontWeight = FontWeight.W700, letterSpacing = (-0.3).sp)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -190,8 +188,6 @@ fun HomeScreenSettingsPage(
                 subpageRow(com.example.chat.ui.icons.ChatyGlyphVectors.of(com.example.chat.ui.icons.ChatyIconId.list), "Rows", onOpenRows)
                 divider()
                 subpageRow(Icons.Outlined.AddCircleOutline, "Floating Action Button", onOpenFab)
-                divider()
-                subpageRow(Icons.Outlined.AccountCircle, "Status", onOpenStatus)
             }
             Spacer(Modifier.height(16.dp))
             card {
@@ -219,13 +215,6 @@ fun HomeScreenSettingsPage(
                 }
                 switchRow(Icons.Outlined.Call, "Message a number", "Off by default; enable to show in the home menu", home.menuShowMessageNumber) {
                     preferences.updateHome(preferences.home.copy(menuShowMessageNumber = it), logTitle = "Home menu message number")
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Mass message", color = secondaryText, fontWeight = FontWeight.SemiBold)
-                        Text("Unavailable until a real action is connected", color = secondaryText, fontSize = 12.sp)
-                    }
-                    Switch(checked = false, onCheckedChange = null, enabled = false)
                 }
             }
             Spacer(Modifier.height(16.dp))

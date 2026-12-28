@@ -36,8 +36,12 @@ internal fun ShellHomeHeader(controller: HomeHeaderController, id: String,
     val searchPlacement = model.searchPlacement
     val searchFocus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val phoneSearch = searchPlacement == "Header action" && com.example.chat.ui.kit.rememberAdaptiveWindowSize().widthDp < 600f
     LaunchedEffect(isSearchOpen, allowFocus) {
-        if (region == HeaderRegion.Search) {
+        // On phones the header bar is its own search field, so focus belongs to that region.
+        if (phoneSearch && region == HeaderRegion.Actions) {
+            if (isSearchOpen && allowFocus) { withFrameNanos { }; runCatching { searchFocus.requestFocus() } }
+        } else if (region == HeaderRegion.Search) {
             if (isSearchOpen && allowFocus) { withFrameNanos { }; runCatching { searchFocus.requestFocus() } }
             else focusManager.clearFocus()
         }
@@ -173,6 +177,8 @@ internal fun ShellHomeHeader(controller: HomeHeaderController, id: String,
                             rootCompactHeader = true,
                             renderIdentity = false,
                             onSearchIconPosition = { entry.searchIconCenter = it },
+                            search = HomeBarSearch(searchQuery, { value -> controller.emit(id, HeaderEvent(HeaderAction.ChangeQuery, text = value)) },
+                                if (id == "groups") "Search groups" else "Search chats", searchFocus),
                         )
                         Box(Modifier.align(Alignment.BottomEnd)) {
                             HomeOverflowMenu(
@@ -180,12 +186,8 @@ internal fun ShellHomeHeader(controller: HomeHeaderController, id: String,
                                 expanded = overflowOpen,
                                 onDismiss = { controller.emit(id, HeaderEvent(HeaderAction.Dismiss)) },
                                 onOpenViewOptions = { controller.emit(id, HeaderEvent(HeaderAction.OpenViewOptions)) },
-                                onOpenScratchpad = { controller.emit(id, HeaderEvent(HeaderAction.OpenScratchpad)) },
-                                onOpenSavedViews = { controller.emit(id, HeaderEvent(HeaderAction.OpenSavedViews)) },
-                                onOpenViewHistory = { controller.emit(id, HeaderEvent(HeaderAction.OpenViewHistory)) },
                                 // R2-21: discoverable shortcut map (dialog below; Bars slice
                                 // adds the menu item via its optional onOpenShortcutHelp param).
-                                onOpenShortcutHelp = { controller.emit(id, HeaderEvent(HeaderAction.OpenShortcutHelp)) },
                                 theme = theme,
                                 nav = eventNav,
                                 menuPreferences = homePrefs,

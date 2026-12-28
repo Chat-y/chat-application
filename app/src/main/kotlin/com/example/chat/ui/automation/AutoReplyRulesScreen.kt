@@ -106,7 +106,7 @@ fun AutoReplyRulesScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.example.chat.ui.kit.ChatyNoticeHost(snackbarHostState) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddRule = true },

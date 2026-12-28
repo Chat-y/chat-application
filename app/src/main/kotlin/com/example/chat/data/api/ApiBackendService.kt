@@ -117,6 +117,8 @@ class ApiBackendService(
         transport = OkHttpApiTransport(),
         cache = ApiConfigStore(context.applicationContext),
     )
+    /** Server feature switches from the last saved configuration, ready before the first fetch. */
+    @Suppress("unused") private val remoteFeaturesSeed = RemoteFeatures.update(serverConfig.currentCached()?.document)
     private val authScopeOwner = ApiAccountScopeOwner(authScopeLock, session::snapshot, config::snapshot)
     fun authSnapshot(): ApiAccountScope = authScopeOwner.snapshot()
     fun withAuthScope(expected: ApiAccountScope, block: () -> Unit): Boolean = authScopeOwner.withScope(expected, block)
@@ -620,7 +622,13 @@ class ApiBackendService(
             }
             // Tell the sender it reached this phone (their second grey tick).
             if (normalized.senderId.isNotEmpty() && normalized.senderId != session.currentUser?.id) {
-                realtime.sendDelivered(normalized.conversationId)
+                // Late grey ticks (owner, 2026-12-25): the delivered note went only over the live socket, and when that
+                // frame could not be queued nothing was sent at all, so the sender saw one tick until a later sync.
+                // Fall back to the same REST receipt that push messages already use.
+                if (!realtime.sendDelivered(normalized.conversationId)) {
+                    val room = normalized.conversationId
+                    chatScope.launch { if (authSnapshot() === expected) runCatching { ownerChatClient(expected).markRoomDelivered(room) } }
+                }
             }
             typingUntil.remove("${normalized.conversationId}|${normalized.senderId}")
             if ((normalized.conversationId == activeConversationId || normalized.conversationId in activeConversationIds) &&
@@ -714,6 +722,7 @@ class ApiBackendService(
             if (authSnapshot() !== expected) return
             val myId = expected.userId ?: return
             var changed = false
+            var becameRead = false
             withAuthScope(expected) { synchronized(chatLock) {
                 val list = _messages[event.roomId] ?: return@synchronized
                 val index = list.indexOfFirst { it.id == event.messageId && it.senderId == myId }
@@ -728,9 +737,13 @@ class ApiBackendService(
                     readAt = if (nextState == DeliveryState.read) current.readAt else null, // A member's timestamp is not the aggregate group-read time.
                     recipientReceipts = current.recipientReceipts + (event.userId to event.times),
                 )
+                becameRead = nextState == DeliveryState.read && current.deliveryState != DeliveryState.read
                 changed = true
             } }
             if (changed) { schedulePersistRoomMessages(event.roomId, expected); notifyChatListeners() }
+            // "Read" alert (owner, 2026-12-25): when Chaty is in the background and a message I sent is read, say so.
+            // Uses the live receipt the server already sends; while the app is fully closed it needs the server's push.
+            if (becameRead && event.userId != myId) runCatching { ReadAlert.maybePost(event.roomId, event.userId) }
         }
 
         override fun onScopedInitialPresence(ids: List<String>, capturedScope: Any?) {
@@ -813,7 +826,10 @@ class ApiBackendService(
                 val list = _messages[roomId] ?: return@synchronized
                 for (i in list.indices) {
                     val m = list[i]
-                    if (m.senderId == myId && m.deliveryState == DeliveryState.sent && !m.createdAt.isAfter(upTo)) {
+                    // Owner, 2026-12-25: the second grey tick often never came. A message's time is this phone's clock and
+                    // delivered_up_to is the server's, so a phone a little ahead of the server never matched. Allow two
+                    // minutes of clock difference. Previous: !m.createdAt.isAfter(upTo).
+                    if (m.senderId == myId && m.deliveryState == DeliveryState.sent && !m.createdAt.isAfter(upTo.plusSeconds(120))) {
                         list[i] = m.copy(deliveryState = DeliveryState.delivered)
                         changed = true
                     }
@@ -866,10 +882,11 @@ class ApiBackendService(
     private val typingUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Online per the backend (respects the other user's "who can see me online" setting). */
-    fun isUserOnline(userId: String): Boolean = userId in onlineIds
+    // Server switch (owner, 2026-12-25): a paused online status hides online and last seen everywhere.
+    fun isUserOnline(userId: String): Boolean = RemoteFeatures.onlineStatus && userId in onlineIds
 
     /** Last-seen time the backend published, or null when unknown/hidden. */
-    fun lastSeenOf(userId: String): Instant? = lastSeenById[userId]
+    fun lastSeenOf(userId: String): Instant? = if (RemoteFeatures.onlineStatus) lastSeenById[userId] else null
 
     /** Telegram-style approximation bucket when the server hides exact
      *  presence (recently | within_week | within_month | long_ago). */
@@ -915,7 +932,50 @@ class ApiBackendService(
         transport = ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests),
     )
 
+    /**
+     * Root cause of missing photos on Home (owner, 2026-12-25): the chat list from the server carries no photo for the
+     * other person in a one-to-one chat, and the signed-in profile carries no photo either. Contact info fetched the
+     * person's public profile, which is why photos showed only there. This fetches the same public profile once for
+     * your own account and for each one-to-one chat that has no photo, so Home, the avatar preview and the top-right
+     * avatar show photos too. Errors are ignored; it runs again on the next app start.
+     */
+    suspend fun refreshProfilePhotos(expected: ApiAccountScope = authSnapshot()) {
+        if (authSnapshot() !== expected) return
+        val reader = ApiAuthClient(
+            baseUrl = { expected.baseUrl }, tenantId = { expected.tenantId }, token = { expected.token },
+            transport = ScopedCallHttpTransport(expected, ::withAuthScope, sendRequests),
+        )
+        currentUser?.let { me ->
+            runCatching {
+                val mine = withContext(Dispatchers.IO) { ApiChatClient.userFromApi(reader.profileByUsername(me.username)) }
+                if (mine.id == me.id && (mine.avatarUrl != me.avatarUrl || mine.bannerUrl != me.bannerUrl) && authSnapshot() === expected) {
+                    withAuthScope(expected) { session.updateProfileFields(null, null, null, mine.avatarUrl ?: "", bannerUrl = mine.bannerUrl) }
+                    notifyChatListeners()
+                }
+            }
+        }
+        val myId = expected.userId
+        if (synchronized(chatLock) { _users.isEmpty() }) runCatching { loadUsers() }
+        val wanted = synchronized(chatLock) {
+            _conversations.filter { it.isDirect && it.avatarUrl.isNullOrBlank() }.mapNotNull { c ->
+                val other = c.participantIds.firstOrNull { it != myId } ?: return@mapNotNull null
+                // The directory's username, or the chat's title, which is the username for most one-to-one chats.
+                // peerProfile checks the id, so a wrong guess changes nothing.
+                val name = _users.firstOrNull { it.id == other }?.username?.takeIf { it.isNotBlank() }
+                    ?: c.title.trim().removePrefix("@").takeIf { it.isNotBlank() && !it.contains(' ') } ?: return@mapNotNull null
+                name to other
+            }.distinct().take(25)
+        }
+        for ((name, id) in wanted) {
+            if (authSnapshot() !== expected) return
+            runCatching { peerProfile(name, id, expected) }
+        }
+    }
+
     /** Exact public profile lookup, bound to the account that opened contact info. */
+    /** Photos of other people by user id, from their public profiles (owner, 2026-12-25). */
+    @Volatile private var peerPhotos: Map<String, String> = emptyMap()
+
     suspend fun peerProfile(username: String, userId: String, expected: ApiAccountScope): UserProfile {
         val reader = ApiAuthClient(
             baseUrl = { expected.baseUrl }, tenantId = { expected.tenantId }, token = { expected.token },
@@ -934,6 +994,7 @@ class ApiBackendService(
                 _conversations.replaceAll { room ->
                     if (room.isDirect && userId in room.participantIds) room.copy(avatarUrl = profile.avatarUrl) else room
                 }
+                profile.avatarUrl?.takeIf { it.isNotBlank() }?.let { peerPhotos = peerPhotos + (userId to it) }
             }
         }) throw ApiScopeChangedException()
         notifyChatListeners()
@@ -950,6 +1011,7 @@ class ApiBackendService(
 
     /** True while [userId] is typing in [roomId] (expires after a few seconds without updates). */
     fun isTyping(roomId: String, userId: String): Boolean {
+        if (!RemoteFeatures.typingIndicator) return false // server switch (owner, 2026-12-25)
         val until = typingUntil["$roomId|$userId"] ?: return false
         if (until >= System.currentTimeMillis()) return true
         typingUntil.remove("$roomId|$userId")
@@ -963,6 +1025,7 @@ class ApiBackendService(
     /** Publishes our typing state to the room (fire-and-forget). */
     fun sendTyping(roomId: String, isTyping: Boolean, expected: ApiAccountScope = authSnapshot()) {
         if (authSnapshot() !== expected || expected.token == null) return
+        if (isTyping && !RemoteFeatures.typingIndicator) return // paused from the server (owner, 2026-12-25)
         if (isTyping && (!syncForeground || (activeConversationId != roomId && roomId !in activeConversationIds))) return
         withAuthScope(expected) { realtime.sendTyping(roomId, isTyping) }
     }
@@ -1189,6 +1252,12 @@ class ApiBackendService(
                     if (incomingIds.isNotEmpty()) withContext(Dispatchers.IO) {
                         incoming.markFetchedMessagesDelivered(conv.id, incomingIds)
                     }
+                } else if (fetched.any { it.senderId != myUserId && !it.isDeletedForEveryone }) {
+                    // Owner, 2026-12-28: messages that arrived by push stayed on one tick for the sender until this phone
+                    // opened the chat. The push sync fetched them and showed the notification but told the server
+                    // nothing: the only receipt here was the per-message one, which is switched off and which the
+                    // server does not offer. The room receipt the live socket already uses is sent instead.
+                    withContext(Dispatchers.IO) { runCatching { incoming.markRoomDelivered(conv.id) } }
                 }
                 if (authSnapshot() !== owner) return@withLock
                 val msgsAfter = synchronized(chatLock) { _messages[conv.id]?.toList().orEmpty() }
@@ -1219,7 +1288,10 @@ class ApiBackendService(
 
     /** Network regained after loss: reconnect the socket now instead of waiting out the backoff.
      *  No-op while connected, connecting or signed out. */
+    fun disconnectForOfflineMode() = realtime.disconnect()
+
     fun onNetworkRegained() {
+        if (OfflineMode.on) return
         realtime.reconnectNow()
         chatScope.launch { flushOutbox() } // send what was typed while offline
         try { retryFcmTokenHook?.invoke() } catch (_: Exception) {}
@@ -1533,7 +1605,20 @@ class ApiBackendService(
     @Volatile private var activeSyncJob: kotlinx.coroutines.Job? = null
 
     val conversations: List<Conversation> get() {
-        val list = synchronized(chatLock) { _conversations.toList() }
+        // Previous (build 24/25): every read filled missing one-to-one photos by searching the user directory. That
+        // read runs many times per frame in a chat and the directory can be large, a likely cause of the chat screen
+        // hanging (owner, 2026-12-25). refreshProfilePhotos now writes the photos into the chat list once instead.
+        // Owner, 2026-12-25 (build 30): photos found for one-to-one chats are kept by person, so the next chat-list
+        // sync from the server (which may carry no photo) no longer wipes them until the next app start.
+        val photos = peerPhotos
+        val list = synchronized(chatLock) { _conversations.toList() }.let { rooms ->
+            if (photos.isEmpty()) rooms else rooms.map { c ->
+                if (!c.isDirect || !c.avatarUrl.isNullOrBlank()) c else {
+                    val me = session.currentUser?.id
+                    c.participantIds.firstOrNull { it != me }?.let { photos[it] }?.let { c.copy(avatarUrl = it) } ?: c
+                }
+            }
+        }
         val state = localState("conv")
         val drafts = currentAccountKey()?.let { multiAccount.allDraftsFor(it) }.orEmpty()
         if (state.length() == 0 && drafts.isEmpty()) return list
@@ -2357,11 +2442,13 @@ class ApiBackendService(
 
     /** Dart editMessage: local update first (preview if latest), then PUT. */
     suspend fun editMessage(chatId: String, messageId: String, newText: String) {
+        var replyId: String? = null
         synchronized(chatLock) {
             val list = _messages[chatId]
             if (list != null) {
                 val idx = list.indexOfFirst { it.id == messageId }
                 if (idx != -1) {
+                    replyId = list[idx].replyToMessageId
                     list[idx] = list[idx].copy(text = newText, editedAt = Instant.now())
                     if (idx == list.size - 1) {
                         val convIdx = _conversations.indexOfFirst { it.id == chatId }
@@ -2375,7 +2462,9 @@ class ApiBackendService(
         schedulePersistRoomMessages(chatId)
         schedulePersistConversations()
         notifyChatListeners()
-        withContext(Dispatchers.IO) { chat.editMessage(chatId, messageId, newText) }
+        withContext(Dispatchers.IO) {
+            chat.editMessage(chatId, messageId, com.example.chat.core.messages.ReplyLinkCodec.encode(newText, replyId))
+        }
     }
 
     /** Dart deleteMessage: local removal + preview recompute, then DELETE. */
@@ -2573,7 +2662,11 @@ class ApiBackendService(
         expectedScope: ApiAccountScope? = null,
         /** Exact local identity for action callers that need a durable-queue receipt. */
         onDurablyQueued: ((String) -> Unit)? = null,
+        /** The message this text answers. Travels as an id inside the text; see ReplyLinkCodec. */
+        replyTo: ChatMessage? = null,
+        replyToSenderName: String? = null,
     ): ChatMessage? {
+        require(replyTo == null || (attachment == null && type == MessageType.text)) { "Only text can carry a reply." }
         val expected = expectedScope ?: authSnapshot()
         check(authSnapshot() === expected && !expected.userId.isNullOrBlank() && !expected.token.isNullOrBlank()) { "Account changed or signed out." }
         if (com.example.chat.ReleaseFeatures.EXPERIMENTAL_MLS_CHAT_ROUTING && !DemoMode.isDemoUser(expected.userId)) {
@@ -2610,6 +2703,9 @@ class ApiBackendService(
                 text = text,
                 attachment = attachment,
                 metadata = extraMetadata?.toMap().orEmpty(),
+                replyToMessageId = replyTo?.id,
+                replyToPreviewText = replyTo?.text,
+                replyToSenderName = replyToSenderName,
                 createdAt = Instant.now(),
                 deliveryState = DeliveryState.queued,
             )
@@ -2649,7 +2745,7 @@ class ApiBackendService(
             o.put("duration", attachment.durationSeconds)
             extraMetadata?.forEach { (k, v) -> o.put(k, v ?: org.json.JSONObject.NULL) }
             o.toString()
-        } else text
+        } else com.example.chat.core.messages.ReplyLinkCodec.encode(text, replyTo?.id)
         val tempId = "temp_" + java.util.UUID.randomUUID().toString()
         val tempMsg = ChatMessage(
             id = tempId,
@@ -2660,6 +2756,9 @@ class ApiBackendService(
             attachment = attachment,
             // Keep protection/forward hints on the optimistic row too. Metadata is not authority.
             metadata = extraMetadata?.toMap().orEmpty(),
+            replyToMessageId = replyTo?.id,
+            replyToPreviewText = replyTo?.text,
+            replyToSenderName = replyToSenderName,
             createdAt = Instant.now(),
             deliveryState = DeliveryState.sending, // clock until the server has it
         )
@@ -2827,6 +2926,7 @@ class ApiBackendService(
                     type = runCatching { MessageType.valueOf(o.optString("type", "text")) }.getOrDefault(MessageType.text),
                     text = o.optString("text"),
                     attachment = att,
+                    replyToMessageId = com.example.chat.core.messages.ReplyLinkCodec.decode(o.optString("content")).replyToMessageId,
                     // Prior: sticker-only restore. Now also restores the allowlisted envelope metadata
                     // (view_once, forwarded, album, p2p) through the normal decoder, fail-closed for view_once.
                     metadata = runCatching {
@@ -3464,6 +3564,50 @@ class ApiBackendService(
     suspend fun registerDeviceToken(fcmToken: String, deviceType: String = "android") =
         withContext(Dispatchers.IO) { deviceTokens.registerDeviceToken(fcmToken, deviceType) }
 
+    /** What the delivery check in Notifications settings shows (owner, 2026-12-28). */
+    data class DeliveryCheck(val connected: Boolean, val pushReady: Boolean, val registeredHere: Boolean?, val serverDevices: Int?)
+
+    /**
+     * Checks, for the account signed in now, the two ways a message reaches this phone: the live connection, and
+     * push. For push it compares this phone's push address with the ones the server holds for the account. Only the
+     * first characters of the address are compared, which is all the server shows. Nothing is changed.
+     */
+    suspend fun deliveryCheck(): DeliveryCheck = withContext(Dispatchers.IO) {
+        val scope = authSnapshot()
+        val token = runCatching {
+            com.google.android.gms.tasks.Tasks.await(com.google.firebase.messaging.FirebaseMessaging.getInstance().token, 15, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        var devices: Int? = null
+        var registered: Boolean? = null
+        val bearer = scope.token?.takeIf { it.isNotBlank() }
+        if (bearer != null) runCatching {
+            val client = okhttp3.OkHttpClient.Builder().callTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build()
+            fun get(path: String) = client.newCall(okhttp3.Request.Builder().url(scope.baseUrl.trimEnd('/') + path)
+                .header("Authorization", "Bearer $bearer").header("x-tenant-id", scope.tenantId).get().build()).execute()
+            var response = get("/me/devices")
+            if (response.code == 404) { response.close(); response = get("/app-users/me/devices") }
+            response.use { r ->
+                if (r.isSuccessful) {
+                    val list = org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("data") ?: org.json.JSONArray()
+                    devices = list.length()
+                    if (token != null) registered = (0 until list.length()).any {
+                        list.optJSONObject(it)?.optString("tokenPrefix")?.removeSuffix("...") == token.take(25)
+                    }
+                }
+            }
+        }
+        if (authSnapshot() !== scope) throw ApiScopeChangedException()
+        DeliveryCheck(connected = realtime.isConnected, pushReady = token != null, registeredHere = registered, serverDevices = devices)
+    }
+
+    /** Registers this phone for push again for the account signed in now. */
+    suspend fun registerThisPhoneForPush(): Boolean = withContext(Dispatchers.IO) {
+        val token = runCatching {
+            com.google.android.gms.tasks.Tasks.await(com.google.firebase.messaging.FirebaseMessaging.getInstance().token, 15, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@withContext false
+        runCatching { deviceTokens.registerDeviceToken(token, "android") }.isSuccess
+    }
+
     /** Dart ApiBackendService.unregisterDeviceToken
      *  (api_backend_service.dart:2013). */
     suspend fun unregisterDeviceToken(fcmToken: String) =
@@ -3987,7 +4131,7 @@ class ApiBackendService(
         }
         saveRefreshToken(null)
         SessionRefreshWorker.cancel(appContext)
-        onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+        onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
         // Queued messages stay saved for this account and are sent after its next login.
         synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
         synchronized(localStateLock) { localStateCache.clear() }
@@ -4139,7 +4283,7 @@ class ApiBackendService(
                 suppressTransitionCallback = true,
             )
             lastAdoptEpochMs = System.currentTimeMillis()
-            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
             synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
             synchronized(localStateLock) { localStateCache.clear() }
             activeConversationId = null
@@ -4192,16 +4336,28 @@ class ApiBackendService(
         check(!isCallActive()) { "Finish the current call before adding or re-authenticating an account." }
         val owner = authSnapshot()
         val routing = config.snapshot()
-        val value = identifier.trim().replace(Regex("^@+"), "")
+        // Root cause of "incorrect email/username or password" for a valid username (owner, 2026-12-25): usernames are
+        // saved in lower case, but the keyboard often capitalises the first letter ("Bandi"), and that was sent as typed.
+        // The form already checks the lower-case form, so send that. Emails are sent as typed.
+        // Older accounts may have been registered with capitals, so the name is tried as typed first and, only if the
+        // server says the details are wrong, once more in lower case.
+        val stripped = identifier.trim().replace(Regex("^@+"), "")
+        val lowered = if (stripped.contains('@')) stripped else com.example.chat.core.validators.ChatyValidators.normalizeUsername(stripped)
         val targetTenant = if (isDefaultTenant) config.defaultTenantId else (tenant?.trim().takeIf { !it.isNullOrEmpty() } ?: config.tenantId)
         val baseUrl = config.restApiBaseUrl
-        val result = withContext(Dispatchers.IO) {
+        suspend fun attempt(value: String) = withContext(Dispatchers.IO) {
             scopedAuthClient(baseUrl, targetTenant).login(
                 identifier = value,
                 password = password,
                 extraHeaders = requireNotNull(deviceIdentity) { "Installation identity is not ready." }
                     .challengeHeaders(baseUrl, targetTenant, OkHttpApiTransport(allowRedirects = false)) { authSnapshot() === owner },
             )
+        }
+        val result = try { attempt(stripped) } catch (first: Exception) {
+            if (first is kotlinx.coroutines.CancellationException || lowered == stripped || authSnapshot() !== owner) throw first
+            val wrongDetails = (first.message ?: "").let { m -> m.contains("401") || m.contains("invalid", true) || m.contains("incorrect", true) || m.contains("credential", true) }
+            if (!wrongDetails) throw first
+            attempt(lowered)
         }
         if (authSnapshot() !== owner) throw ApiScopeChangedException()
         adoptCodeOrAddedAccount(result, targetTenant, baseUrl, routing.webSocketTemplate,
@@ -4267,7 +4423,7 @@ class ApiBackendService(
             )
             session.adoptForSwitch(result, suppressTransitionCallback = true)
             lastAdoptEpochMs = System.currentTimeMillis()
-            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+            onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
             synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
             synchronized(localStateLock) { localStateCache.clear() }
             activeConversationId = null
@@ -4340,7 +4496,7 @@ class ApiBackendService(
                         suppressTransitionCallback = true,
                     )
                     lastAdoptEpochMs = System.currentTimeMillis()
-                    onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear()
+                    onlineIds.clear(); lastSeenById.clear(); approxPresenceById.clear(); typingUntil.clear(); presenceRevisions.clear(); peerPhotos = emptyMap()
                     synchronized(outboxLock) { outbox.clear(); outboxLoadedFor = null; confirmedSends.clear(); rejectedSends.clear() }
                     synchronized(localStateLock) { localStateCache.clear() }
                     activeConversationId = null
@@ -4360,6 +4516,21 @@ class ApiBackendService(
         }
         withContext(Dispatchers.Main) { signOut() }
         AccountSwitchResult.Failed("Signed out.")
+    }
+
+    /** Renews a signed-in account that is not open right now when its access token is near expiry. Root cause of the
+     *  second account missing notifications (owner, 2026-12-25): the other account's token was renewed only by the
+     *  30-day worker, so a push or a device registration for it was sent with an expired token and refused. */
+    suspend fun refreshRetainedAccountIfNeeded(accountKey: String): Boolean {
+        if (accountKey == currentAccountKey()) return true
+        val meta = multiAccount.accountByKey(accountKey) ?: return false
+        if (meta.sessionExpired) return false
+        return try {
+            multiAccount.refreshAccountIfNeeded(accountKey) { base, tenant, token ->
+                val proof = deviceIdentity?.proofHeaders(token) ?: emptyMap()
+                withContext(Dispatchers.IO) { scopedAuthClient(base, tenant).refresh(token, proof) }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     /** Refreshes all stored non-expired accounts in background without mutating active session routing. */
@@ -4550,3 +4721,30 @@ class ApiBackendService(
 
 // Previous implementation retained inactive (v5 review):
 //         val confirmed = sendMessage(conversationId, text, expectedScope = expected, onDurablyQueued = { queuedId = it })
+
+/** Posts "X read your message" once per chat per minute, only in the background and only when the user leaves it on. */
+internal object ReadAlert {
+    private val lastAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun maybePost(roomId: String, readerId: String) {
+        val prefs = com.example.chat.ServiceLocator.preferencesController
+        if (!prefs.gbBool("notify_message_read", true)) return
+        val background = !androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        if (!background) return
+        val now = System.currentTimeMillis()
+        val prev = lastAt[roomId]
+        if (prev != null && now - prev < 60_000L) return
+        lastAt[roomId] = now
+        val who = com.example.chat.ServiceLocator.apiBackend.users.firstOrNull { it.id == readerId }
+        com.example.chat.ServiceLocator.notifications.triggerEventNotification(
+            title = "${who?.displayName?.takeIf { it.isNotBlank() } ?: "Your contact"} read your message",
+            body = "Seen just now",
+            icon = com.example.chat.data.realtime.EventNotificationIcon.checkCircleOutline,
+            colorArgb = 0xFF34C759,
+            textColorArgb = null,
+            userId = readerId,
+            avatarInitials = who?.avatarInitials,
+            avatarColorHex = who?.avatarColorHex,
+        )
+    }
+}

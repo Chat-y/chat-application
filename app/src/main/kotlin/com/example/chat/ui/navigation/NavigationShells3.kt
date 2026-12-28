@@ -1,8 +1,10 @@
 package com.example.chat.ui.navigation
 
 import com.example.chat.ui.kit.chatyDepth
+import com.example.chat.ui.kit.liquidIndicator
+import com.example.chat.ui.kit.liquidIndicatorHost
+import com.example.chat.ui.kit.liquidIndicatorItem
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import com.example.chat.core.templates.NavigationTemplate
 
@@ -123,7 +125,13 @@ internal fun PresetNavigationShell(
      *  true moves it bottom-start with horizontal gesture-inset clearance.
      *  The action never moves unless a caller deliberately enables this. */
     leftHandedCompose: Boolean = false,
+    /** Pager movement for the dock's mark, read while drawing. Null rests on [selectedIndex]. */
+    dockTravel: (() -> com.example.chat.ui.kit.LiquidTravel?)? = null,
 ) {
+    if (mode == AppNavigationMode.oneUi) {
+        ChatyRootShell(colors, navItemIds, selectedIndex, onSelect, unreadCounts, dockTravel, animationsDisabled, leftHandedCompose, null, fab, content)
+        return
+    }
     val accent = colors.primary
     val foreground = colors.foreground
     val secondary = colors.foregroundSecondary
@@ -183,7 +191,9 @@ internal fun PresetNavigationShell(
                         androidx.compose.runtime.CompositionLocalProvider(LocalDestinationTitlePresentation provides activeId) { content() }
                     }, rootHeaderExtension = rootHeaderExtension, showTabs = false)
             } else {
-            if (shellOwnsHeading) {
+            if (shellOwnsHeading && !isOneUi && activeId in RootSearchDestinations) {
+                RootDestinationHeader(colors, NavigationCatalog.labelFor(activeId ?: "chats"), activeId.orEmpty(), 60.dp, rootHeaderActions)
+            } else if (shellOwnsHeading) {
                 Row(Modifier.fillMaxWidth().height(if (isOneUi) (ReferenceLayoutMetrics.compactIdentityHeightDp * (1f - headerCollapse)).dp else 56.dp)
                     .padding(top = 0.dp)
                     .then(if (isOneUi) Modifier.clipToBounds().alpha(1f - headerCollapse) else Modifier)
@@ -254,7 +264,30 @@ internal fun PresetNavigationShell(
                 )
             }
             // Shared by applied Home and read-only preview: preserve every configured destination.
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            val dockMark = com.example.chat.ui.kit.rememberLiquidIndicatorState(navItemIds, mode)
+            val dockPill = when {
+                isTelegram -> colors.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+                isBubbles -> colors.surfaceElevated
+                else -> null
+            }
+            Row(Modifier.fillMaxSize().liquidIndicatorHost(dockMark)
+                .liquidIndicator(dockMark, selectedIndex, dockTravel) { bounds, thickness ->
+                    if (dockPill != null) {
+                        val side = (if (isTelegram) 6.dp else 4.dp).toPx()
+                        val tall = (bounds.height - 12.dp.toPx()).coerceAtLeast(0f) * thickness
+                        drawRoundRect(dockPill, Offset(bounds.left + side, bounds.center.y - tall / 2f),
+                            Size((bounds.width - 2 * side).coerceAtLeast(0f), tall),
+                            androidx.compose.ui.geometry.CornerRadius(tall / 2f))
+                    }
+                    // The mark keeps its resting width inside the stretched span, so it lengthens
+                    // toward the destination and gathers again on arrival.
+                    val h = ReferenceLayoutMetrics.navigationUnderlineHeightDp.dp.toPx()
+                    val rest = ReferenceLayoutMetrics.navigationUnderlineWidthDp.dp.toPx()
+                    val slot = size.width / navItemIds.size.coerceAtLeast(1)
+                    val w = minOf(bounds.width, rest + (bounds.width - slot).coerceAtLeast(0f))
+                    drawRoundRect(color = accent, topLeft = Offset(bounds.center.x - w / 2f, size.height - h),
+                        size = Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f))
+                }, verticalAlignment = Alignment.CenterVertically) {
                 val renderDockItem: @Composable androidx.compose.foundation.layout.RowScope.(Int, String) -> Unit = { index, id ->
                     val selected = index == selectedIndex
                     val label = NavigationCatalog.labelFor(id)
@@ -265,16 +298,8 @@ internal fun PresetNavigationShell(
                         // Previous: .weight(if (isBubbles && selected) 1.6f else 1f)
                         .weight(1f)
                         .fillMaxSize()
+                        .liquidIndicatorItem(dockMark, index)
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) })
-                        .drawWithContent {
-                            drawContent()
-                            if (selected) {
-                                val h = ReferenceLayoutMetrics.navigationUnderlineHeightDp.dp.toPx()
-                                val w = minOf(size.width, ReferenceLayoutMetrics.navigationUnderlineWidthDp.dp.toPx())
-                                drawRect(color = accent, topLeft = Offset((size.width - w) / 2f, size.height - h),
-                                    size = Size(w, h))
-                            }
-                        }
                         .padding(horizontal = 4.dp, vertical = 6.dp)
                     when {
                         isOneUi -> Column(selectedModifier, horizontalAlignment = Alignment.CenterHorizontally,
@@ -320,9 +345,7 @@ internal fun PresetNavigationShell(
 // Previous OneUI-only marker retained:                             }
 
                         }
-                        isBubbles -> Row(selectedModifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) colors.surfaceElevated else Color.Transparent),
+                        isBubbles -> Row(selectedModifier.clip(RoundedCornerShape(999.dp)),
                             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             NavDestinationIcon(id, size = 23, tint = tint)
                             if (selected) {
@@ -338,7 +361,6 @@ internal fun PresetNavigationShell(
                             if (isTelegram) selectedModifier
                                 .padding(horizontal = 2.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) colors.primary.copy(alpha = if (isDark) 0.22f else 0.12f) else Color.Transparent)
                             else selectedModifier,
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center) {
@@ -375,21 +397,7 @@ internal fun PresetNavigationShell(
                     navItemIds.forEachIndexed { index, id -> renderDockItem(index, id) }
                 }
             }
-            // The OneUI dock carries a raised circular center action button
-            // overlapping the bar top (explicit One UI pick only).
-            if (isOneUi && !referenceDefaultPresentation) {
-                Box(
-                    Modifier.align(Alignment.TopCenter).offset(y = (-14).dp)
-                        // Previous (default black shadow): .size(52.dp).shadow(6.dp, CircleShape).clip(CircleShape)
-                        .size(52.dp).chatyDepth(6.dp, CircleShape).clip(CircleShape)
-                        .background(accent)
-                        .clickable { onCenterAction() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.camera, semanticLabel = "Quick action", color = colors.onPrimary,
-                        modifier = Modifier.size(24.dp))
-                }
-            }
+            // The bottom dock carries no centre button: a camera in the middle read as a camera opening.
         }
         Box(
             Modifier
@@ -428,7 +436,13 @@ internal fun BottomShell(
     content: @Composable () -> Unit,
     /** R2-25 placement pass-through: see PresetNavigationShell.leftHandedCompose. */
     leftHandedCompose: Boolean = false,
+    /** See PresetNavigationShell.dockTravel. */
+    dockTravel: (() -> com.example.chat.ui.kit.LiquidTravel?)? = null,
 ) {
+    if (HomePresetNormalizer.resolvedBottomDockVariant(styleName, raisedCenterScrollDock) == HomePresetNormalizer.RAISED_CENTER_SCROLL_DOCK) {
+        ChatyRootShell(colors, navItemIds, selectedIndex, onDestinationTap, emptyMap(), dockTravel, animationsDisabled, leftHandedCompose, null, fab, content)
+        return
+    }
     val accent = colors.primary
     val sideMargin = when (styleName) {
         "Floating Pill" -> 16f
@@ -555,12 +569,41 @@ internal fun BottomShell(
                     }
                 }
             } else {
+            // Tinted-pill styles share one moving pill. The other named styles keep their own marker.
+            val pillRadius = when (styleName) {
+                "Active Pill Chip" -> 30.dp
+                "Segmented Glass Dock", "Floating Pill" -> 16.dp
+                "Soft Square Tile" -> 10.dp
+                else -> null
+            }
+            val pillFill = accent.copy(alpha = when (styleName) {
+                "Active Pill Chip" -> if (colors.isDark) 0.22f else 0.14f
+                "Segmented Glass Dock" -> if (colors.isDark) 0.25f else 0.15f
+                "Soft Square Tile" -> if (colors.isDark) 0.2f else 0.12f
+                else -> if (colors.isDark) 0.18f else 0.10f
+            })
+            val pillEdge = when (styleName) {
+                "Active Pill Chip" -> accent.copy(alpha = 0.3f)
+                "Segmented Glass Dock" -> accent.copy(alpha = 0.4f)
+                else -> null
+            }
+            val dockMark = com.example.chat.ui.kit.rememberLiquidIndicatorState(navItemIds, styleName)
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(if (pillRadius == null) Modifier else Modifier
+                    .liquidIndicatorHost(dockMark)
+                    .liquidIndicator(dockMark, selectedIndex, dockTravel) { bounds, thickness ->
+                        val tall = bounds.height * thickness
+                        val at = Offset(bounds.left, bounds.center.y - tall / 2f)
+                        val corner = androidx.compose.ui.geometry.CornerRadius(minOf(pillRadius.toPx(), tall / 2f))
+                        drawRoundRect(pillFill, at, Size(bounds.width, tall), corner)
+                        if (pillEdge != null) drawRoundRect(pillEdge, at, Size(bounds.width, tall), corner,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                    }),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val hasCenterAction = template.hasCenterAction && navItemIds.size >= 3
+                // No centre button in any layout; the template's flag is kept for its saved data.
+                val hasCenterAction = false
                 val centerSlot = if (hasCenterAction) navItemIds.size / 2 else -1
                 navItemIds.forEachIndexed { index, id ->
                     if (hasCenterAction && index == centerSlot) {
@@ -599,10 +642,12 @@ internal fun BottomShell(
                             colors = colors,
                             accent = accent,
                             onTap = { onDestinationTap(index) },
+                            movingPill = pillRadius != null,
+                            modifier = if (pillRadius == null) Modifier else Modifier.liquidIndicatorItem(dockMark, index),
                         )
                     }
                 }
-                if (template.hasCenterAction && navItemIds.size < 3) {
+                if (false && template.hasCenterAction && navItemIds.size < 3) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         IconButton(onClick = onCenterAction) {
 
@@ -612,25 +657,6 @@ internal fun BottomShell(
                     }
                 }
             }
-            }
-        }
-        if (dockVariant == HomePresetNormalizer.RAISED_CENTER_SCROLL_DOCK) {
-            // Raised circular centre action overlapping the dock top. Sibling of
-            // the (clipped) dock container in the outer unclipped Box so the
-            // raised 14dp is not cut off: the circle's bottom sits 38dp below the
-            // dock's top edge, i.e. (bottomMargin + barHeight - 38) above the
-            // outer bottom, horizontally centred like the dock.
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = (bottomMargin + barHeight - 38).dp)
-                    // Previous (default black shadow): .size(52.dp).shadow(6.dp, CircleShape).clip(CircleShape)
-                    .size(52.dp).chatyDepth(6.dp, CircleShape).clip(CircleShape)
-                    .background(accent)
-                    .clickable(onClick = onCenterAction),
-                contentAlignment = Alignment.Center,
-            ) {
-                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.camera, semanticLabel = "Quick action", color = colors.onPrimary,
-                    modifier = Modifier.size(24.dp))
             }
         }
         Box(
@@ -658,22 +684,26 @@ private fun CustomNavItem(
     colors: ChatyColors,
     accent: Color,
     onTap: () -> Unit,
+    /** The dock draws one moving pill, so this item leaves its own fill out. */
+    movingPill: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
+    val ownPill = isSelected && !movingPill
     val unselectedFg = colors.foregroundSecondary
     val label = NavigationCatalog.labelFor(id)
     val isDark = colors.isDark
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onTap),
+        modifier = modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onTap),
     ) {
         when (styleName) {
             "Active Pill Chip" -> Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(30.dp))
-                    .background(if (isSelected) accent.copy(alpha = if (isDark) 0.22f else 0.14f) else Color.Transparent)
-                    .then(if (isSelected) Modifier.border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(30.dp)) else Modifier)
+                    .background(if (ownPill) accent.copy(alpha = if (isDark) 0.22f else 0.14f) else Color.Transparent)
+                    .then(if (ownPill) Modifier.border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(30.dp)) else Modifier)
                     .padding(horizontal = if (isSelected) 14.dp else 8.dp, vertical = 7.dp),
             ) {
                 NavDestinationIcon(id, size = 20, tint = if (isSelected) accent else unselectedFg)
@@ -796,8 +826,8 @@ private fun CustomNavItem(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isSelected) accent.copy(alpha = if (isDark) 0.25f else 0.15f) else Color.Transparent)
-                    .then(if (isSelected) Modifier.border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp)) else Modifier)
+                    .background(if (ownPill) accent.copy(alpha = if (isDark) 0.25f else 0.15f) else Color.Transparent)
+                    .then(if (ownPill) Modifier.border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp)) else Modifier)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -838,7 +868,7 @@ private fun CustomNavItem(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSelected) accent.copy(alpha = if (isDark) 0.2f else 0.12f) else Color.Transparent)
+                    .background(if (ownPill) accent.copy(alpha = if (isDark) 0.2f else 0.12f) else Color.Transparent)
                     .padding(7.dp),
             ) {
                 NavDestinationIcon(id, size = 19, tint = if (isSelected) accent else unselectedFg)
@@ -855,7 +885,7 @@ private fun CustomNavItem(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isSelected) accent.copy(alpha = if (isDark) 0.18f else 0.10f) else Color.Transparent)
+                    .background(if (ownPill) accent.copy(alpha = if (isDark) 0.18f else 0.10f) else Color.Transparent)
                     .padding(horizontal = 8.dp, vertical = 5.dp),
             ) {
                 NavDestinationIcon(id, size = 20, tint = if (isSelected) accent else unselectedFg)

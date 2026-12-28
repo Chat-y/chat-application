@@ -1,5 +1,9 @@
 package com.example.chat.ui
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,8 +82,10 @@ import kotlinx.coroutines.withContext
  *  adapting on light themes. The trash control is a translucent error circle
  *  with an error-color glyph, matching the reference dark-red style. */
 
+/** The earlier recording card, kept for reference; the live one is in VoiceRecorderBar.kt. */
+@Suppress("unused")
 @Composable
-fun VoiceRecordingCardPremium(
+private fun VoiceRecordingCardPrevious(
     state: VoiceUiState,
     levels: List<Double>,
     onDelete: () -> Unit,
@@ -355,11 +361,13 @@ fun VoiceReviewCardPremium(
     fun fmt(ms: Int) = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
     val bars = peaks ?: List(VoiceLevelMeter.BAR_COUNT * 2) { 0.35f }
     val progress = if (totalMs > 0) positionMs.toFloat() / totalMs else 0f
-    GbCardContainer(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).graphicsLayer { alpha = enter.value },
-        margin = PaddingValues(ReferenceLayoutMetrics.recorderCardMarginDp.dp),
-        padding = PaddingValues(horizontal = ReferenceLayoutMetrics.recorderCardHorizontalPaddingDp.dp,
-            vertical = ReferenceLayoutMetrics.recorderCardVerticalPaddingDp.dp),
+    // Redesigned with the recorder (owner, 2026-12-25): one raised card that rises in, accent play button, the
+    // recording's own waveform filling with the accent as it plays, a speed pill, and an accent Send.
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+            .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 18.dp.toPx() }
+            .shadow(8.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
+            .background(com.example.chat.ui.kit.chatyTileColor()).verticalScroll(rememberScrollState()).padding(16.dp),
     ) {
         // P2: one constraint scope for both rows. Below 300dp the waveform's
         // weight absorbs the preview row and the position text drops; the speed
@@ -371,8 +379,9 @@ fun VoiceReviewCardPremium(
             val compactPreview = maxWidth < 300.dp
             val compactControls = maxWidth < 340.dp
             val speedToggle: @Composable () -> Unit = {
-                TextButton(onClick = ::cycleSpeed, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (speed == 1f) "1x" else "${speed}x", color = colors.foreground)
+                Box(Modifier.heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = ::cycleSpeed), contentAlignment = Alignment.Center) {
+                    Text(if (speed == 1f) "1×" else "${speed}×", color = colors.primary, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.W700,
+                        modifier = Modifier.clip(CircleShape).background(colors.primary.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(ReferenceLayoutMetrics.recorderContentGapDp.dp)) {
@@ -381,11 +390,11 @@ fun VoiceReviewCardPremium(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(ReferenceLayoutMetrics.recorderControlGapDp.dp)) {
                     IconButton(onClick = ::togglePlay, enabled = !busy,
-                        modifier = Modifier.size(44.dp).background(colors.foreground.copy(alpha = if (!busy) 1f else 0.4f), CircleShape)) {
+                        modifier = Modifier.size(48.dp).background(colors.primary.copy(alpha = if (!busy) 1f else 0.4f), CircleShape)) {
                         androidx.compose.animation.Crossfade(targetState = playing, animationSpec = tween(fadeMs), label = "voice-play-pause") { isPlaying ->
                             ChatyIcon(
                                 if (isPlaying) ChatyIconId.pause else ChatyIconId.playArrow,
-                                semanticLabel = if (isPlaying) "Pause playback" else "Play recording", color = colors.surface, size = 20.dp,
+                                semanticLabel = if (isPlaying) "Pause playback" else "Play recording", color = colors.onPrimary, size = 22.dp,
                             )
                         }
                     }
@@ -406,14 +415,14 @@ fun VoiceReviewCardPremium(
                             val h = (bars[i].coerceIn(0.08f, 1f)) * size.height
                             val x = i * step + step / 2
                             drawLine(
-                                color = if (i.toFloat() / n <= progress) colors.foreground else colors.foreground.copy(alpha = 0.4f),
+                                color = if (i.toFloat() / n <= progress) colors.primary else colors.foreground.copy(alpha = 0.28f),
                                 start = androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2),
                                 end = androidx.compose.ui.geometry.Offset(x, (size.height + h) / 2),
                                 strokeWidth = barW,
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
                             )
                         }
-                        drawCircle(colors.foreground, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(progress * size.width, size.height / 2))
+                        drawCircle(colors.primary, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(progress * size.width, size.height / 2))
                     }
                     Text(fmt(totalMs), style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = colors.foregroundSecondary)
                     if (!compactPreview) speedToggle()
@@ -435,7 +444,7 @@ fun VoiceReviewCardPremium(
                             runCatching { playbackGuard.dispose(); onDelete() }
                                 .onFailure { error = "Playback cleanup failed. Tap Delete to retry." }
                         }
-                    }, enabled = !busy, modifier = Modifier.size(52.dp).background(colors.error.copy(alpha = 0.16f), CircleShape)) {
+                    }, enabled = !busy, modifier = Modifier.size(48.dp).background(colors.error.copy(alpha = 0.14f), CircleShape)) {
                         ChatyIcon(ChatyIconId.delete, semanticLabel = "Delete recording", color = colors.error)
                     }
                     if (!compactControls) Spacer(Modifier.weight(1f))
@@ -446,10 +455,10 @@ fun VoiceReviewCardPremium(
                         }
                     }, enabled = !busy,
                         modifier = Modifier.widthIn(min = ReferenceLayoutMetrics.recorderPauseMinWidthDp.dp),
-                        containerColor = colors.surfaceElevated, contentColor = colors.foreground,
+                        containerColor = colors.foreground.copy(alpha = 0.08f), contentColor = colors.foreground,
                         icon = Icons.Default.Mic, label = "Resume")
                     IconButton(onClick = onToggleViewOnce, enabled = !busy,
-                        modifier = Modifier.size(52.dp).background(if (viewOnce) colors.accent else colors.surfaceElevated, CircleShape)) {
+                        modifier = Modifier.size(48.dp).background(if (viewOnce) colors.accent else colors.foreground.copy(alpha = 0.08f), CircleShape)) {
 //                         ChatyIcon(ChatyIconId.numberOne,
 //                             semanticLabel = if (viewOnce) "View once on. The voice message plays once." else "Send as view once voice message",
 //                             color = if (viewOnce) colors.onAccent else colors.foreground)
@@ -463,8 +472,8 @@ fun VoiceReviewCardPremium(
                                 .onFailure { error = "Playback could not stop. Try Send again." }
                         }
                     }, enabled = !busy && !clip.joinFailed,
-                        modifier = Modifier.size(56.dp).background(colors.foreground.copy(alpha = if (!busy && !clip.joinFailed) 1f else 0.4f), CircleShape)) {
-                        ChatyIcon(ChatyIconId.send, semanticLabel = "Send recording", color = colors.surface)
+                        modifier = Modifier.size(56.dp).shadow(6.dp, CircleShape).background(colors.primary.copy(alpha = if (!busy && !clip.joinFailed) 1f else 0.4f), CircleShape)) {
+                        ChatyIcon(ChatyIconId.send, semanticLabel = "Send recording", color = colors.onPrimary, size = 24.dp)
                     }
                     if (compactPreview) speedToggle()
                 }

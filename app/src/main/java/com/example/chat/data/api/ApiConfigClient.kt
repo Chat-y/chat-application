@@ -93,11 +93,11 @@ class ApiConfigClient(
                     etag = data.optString("etag"),
                     document = data.getJSONObject("config").toString(),
                 )
-                if (cache.read() == null) {
-                    cache.write(fresh)  // cold start: activate immediately
-                } else {
-                    cache.writePending(fresh)  // mid-session: apply next start
-                }
+                // Owner, 2026-12-25: server switches (pause a feature, change a limit) take effect at once, with no app
+                // update or restart. Previous: mid-session documents waited in the pending slot until the next start.
+                cache.write(fresh)
+                cache.writePending(null)
+                RemoteFeatures.update(fresh.document)
                 FetchResult.Updated(fresh)
             } catch (_: Exception) {
                 FetchResult.Unavailable

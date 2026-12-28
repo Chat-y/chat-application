@@ -48,9 +48,13 @@ private fun isRegionalIndicator(r: Int): Boolean = r in 0x1F1E6..0x1F1FF
 
 private val cache = HashMap<String, EmojiOnlyInfo>()
 
+/** A plain digit, # or * is text unless it is a keycap (followed by U+20E3). */
+private val bareKeycapBase = Regex("[0-9#*](?!\\uFE0F?\\u20E3)")
+
 fun classifyEmojiOnly(text: String): EmojiOnlyInfo {
     cache[text]?.let { return it }
-    val info = classify(text)
+    // Owner, 2026-12-25: the messages "1", "2" and "0" showed huge with no bubble, as if they were emoji.
+    val info = if (bareKeycapBase.containsMatchIn(text)) EmojiOnlyInfo(false, 0) else classify(text)
     if (cache.size > 1024) cache.clear()
     cache[text] = info
     return info

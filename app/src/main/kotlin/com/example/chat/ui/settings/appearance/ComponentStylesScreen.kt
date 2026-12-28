@@ -311,7 +311,7 @@ private fun LivePreviewCard(
         ChatyHeaderRenderer(
             variantId = snapshot.headerVariant,
             data = ChatyHeaderData(
-                title = conversationTitle ?: "Alex Morgan",
+                title = conversationTitle ?: com.example.chat.ui.kit.chatyPreviewName(),
                 subtitle = "online • component preview",
                 // Preview avatar tint comes from the theme token (was fixed 0xFF3B82F6).
                 avatar = { StylesAvatarCore(initials = "AM", color = colors.primary, size = 36) },

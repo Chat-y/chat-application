@@ -16,7 +16,7 @@ class LauncherIconAliasPlanParityTest {
     @Test
     fun aliasesMatchDartVariantNamesInOrder() {
         assertEquals(
-            listOf("bird", "warm", "outline", "obsidian", "glass", "signal", "fold"),
+            listOf("bird", "warm", "outline", "obsidian", "glass", "signal", "fold", "dots", "ring", "santa", "diya"),
             LauncherIconAliasPlan.ALIASES,
         )
     }
@@ -41,7 +41,7 @@ class LauncherIconAliasPlanParityTest {
     fun everyVariantEnablesExactlyOneComponent() {
         for (alias in LauncherIconAliasPlan.ALIASES) {
             val states = LauncherIconAliasPlan.transitions(pkg, alias)
-            assertEquals(8, states.size) // 7 aliases + MainActivity
+            assertEquals(12, states.size) // 11 aliases (4 added 2026-12-25) + MainActivity
             assertEquals(
                 "exactly one enabled component for $alias",
                 1, states.values.count { it },

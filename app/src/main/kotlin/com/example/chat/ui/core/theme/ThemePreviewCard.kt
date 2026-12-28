@@ -58,7 +58,7 @@ fun ThemePreviewCard(
             .clip(shape)
             .clickable(onClick = onTap),
     ) {
-        Column(Modifier.padding(10.dp).fillMaxWidth()) {
+        Column(Modifier.padding(12.dp).fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(18.dp)
@@ -84,7 +84,8 @@ fun ThemePreviewCard(
                 }
             }
             Spacer(Modifier.size(8.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ThemePairPreview(t, layout = layout) }
+            // Shape and typeface are part of a theme now, so the sample draws both.
+            com.example.chat.ui.theme.ChatyTheme(t) { ThemeFormSample(t, Modifier.weight(1f)) }
             Spacer(Modifier.size(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ColorDot(tc(t.backgroundColor), "Bg", t); Spacer(Modifier.width(4.dp))
@@ -102,6 +103,44 @@ fun ThemePreviewCard(
             }
         }
     }
+}
+
+/** Two joined chat rows and a short exchange in the theme's own shapes and typeface. Sample text only. */
+@Composable
+private fun ThemeFormSample(t: ThemeConfig, modifier: Modifier) {
+    val form = com.example.chat.ui.theme.LocalChatyForm.current
+    val tile = tc(com.example.chat.ui.theme.chatyTileArgb(t))
+    Column(modifier.fillMaxWidth()) {
+        for ((i, row) in listOf(Triple("AN", "Anika", "Gate 3, on the left"), Triple("ST", "Studio", "Kiran shared a photo")).withIndex()) {
+            Row(
+                Modifier.fillMaxWidth().background(tile, form.tileShape(first = i == 0, last = i == 1)).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val tone = com.example.chat.ui.theme.chatyAvatarTone(row.first, t.isDark)
+                Box(Modifier.size(34.dp).background(tone.container, form.avatarShape(34.dp)), contentAlignment = Alignment.Center) {
+                    Text(row.first, color = tone.content, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.W600)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(row.second, maxLines = 1, color = tc(t.primaryTextColor), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W700)
+                    Text(row.third, maxLines = 1, overflow = TextOverflow.Ellipsis, color = tc(t.secondaryTextColor), fontSize = 12.sp, lineHeight = 16.sp)
+                }
+            }
+            if (i == 0) Spacer(Modifier.size(form.groupGap))
+        }
+        Spacer(Modifier.weight(1f))
+        ThemeSampleBubble(form, false, "Are you near?", tc(t.incomingBubbleColor), tc(t.incomingTextColor), Modifier.align(Alignment.Start))
+        Spacer(Modifier.size(5.dp))
+        ThemeSampleBubble(form, true, "Two minutes away", tc(t.outgoingBubbleColor), tc(t.outgoingTextColor), Modifier.align(Alignment.End))
+    }
+}
+
+@Composable
+private fun ThemeSampleBubble(form: com.example.chat.ui.theme.ChatyForm, mine: Boolean, text: String, fill: Color, ink: Color, modifier: Modifier) {
+    val r = minOf(form.bubbleOuter, 16.dp)
+    val tail = minOf(form.bubbleTail, r)
+    Text(text, modifier.background(fill, RoundedCornerShape(r, r, if (mine) tail else r, if (mine) r else tail))
+        .padding(horizontal = 12.dp, vertical = 6.dp), color = ink, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1)
 }
 
 /** Dart Tooltip: long-press shows the plain tooltip text. */

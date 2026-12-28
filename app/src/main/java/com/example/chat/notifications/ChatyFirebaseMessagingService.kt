@@ -30,6 +30,8 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // Owner, 2026-12-28: kept for the delivery check in Notifications settings: when this phone last got a push.
+        runCatching { getSharedPreferences("chaty_push_diag", MODE_PRIVATE).edit().putLong("last_at", System.currentTimeMillis()).apply() }
         val binding = message.data["account_binding"]?.takeIf { it.isNotBlank() }
         val type = message.data["type"]
         val callId = if (type == "incoming_call") message.data["call_id"]?.takeIf { it.isNotBlank() } else null
@@ -69,7 +71,9 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
                                 .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                         }
                     }.getOrDefault(false)
-                    if (!alreadyHandledInSession && !inForeground) {
+                    // Owner, 2026-12-25: during a call, a call to another of your accounts must not ring over it.
+                    val busyElsewhere = ServiceLocator.callSignaling.currentSession?.let { it.callId != callId && !it.state.isTerminal } == true
+                    if (!alreadyHandledInSession && !inForeground && !busyElsewhere) {
                         val caller = message.data["caller_name"] ?: message.notification?.title ?: "Incoming Call"
                         val isVideo = message.data["is_video"] == "true"
                         ChatyNotificationPoster.postIncomingCall(

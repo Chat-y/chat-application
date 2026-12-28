@@ -29,11 +29,12 @@ class OneUiRaisedCenterDockMappingTest {
         // presentation mapping (bottomNav via the stock label), so BottomShell and
         // its header behavior are untouched; ONLY the dock variant inside
         // BottomShell switches to the raised-centre scrolling dock.
-        assertEquals(AppNavigationMode.bottomNav, HomePresetNormalizer.presentationNavigationMode("Cards"))
-        assertEquals(AppNavigationMode.bottomNav, HomePresetNormalizer.presentationNavigationMode("ONE UI"))
-        assertTrue(HomePresetNormalizer.oneUiRaisedCenterDockEnabled("Cards"))
-        assertTrue(HomePresetNormalizer.oneUiRaisedCenterDockEnabled("ONE UI"))
-        assertTrue(HomePresetNormalizer.oneUiRaisedCenterDockEnabled("one ui"))
+        // One UI now shows Chaty default, with no raised dock (owner, 2026-12-25).
+        assertEquals(AppNavigationMode.oneUi, HomePresetNormalizer.presentationNavigationMode("Cards"))
+        assertEquals(AppNavigationMode.oneUi, HomePresetNormalizer.presentationNavigationMode("ONE UI"))
+        assertFalse(HomePresetNormalizer.oneUiRaisedCenterDockEnabled("Cards"))
+        assertFalse(HomePresetNormalizer.oneUiRaisedCenterDockEnabled("ONE UI"))
+        assertFalse(HomePresetNormalizer.oneUiRaisedCenterDockEnabled("one ui"))
         assertEquals(HomePresetNormalizer.RAISED_CENTER_SCROLL_DOCK,
             HomePresetNormalizer.resolvedBottomDockVariant("Floating Pill", oneUiRaisedCenterDock = true))
     }

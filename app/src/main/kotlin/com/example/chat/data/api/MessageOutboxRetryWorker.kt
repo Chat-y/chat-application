@@ -18,7 +18,11 @@ class MessageOutboxRetryWorker(context: Context, params: WorkerParameters) : Cor
             // an uninitialized backend makes the retry read fail and
             // Result.success() would kill the retry chain.
             runCatching { ServiceLocator.apiBackend.initialize() }
-            if (ServiceLocator.apiBackend.retryActiveOutboxFromWorker(hash) && runAttemptCount < 6) Result.retry() else Result.success()
+            // Owner, 2026-12-28 (offline like WhatsApp): messages written offline are kept trying until they go, with the
+            // wait between tries growing (Android caps it at five hours). Previous: gave up after six tries, so
+            // anything still waiting stayed unsent until the app was opened again.
+            // Previous: if (retryActiveOutboxFromWorker(hash) && runAttemptCount < 6) Result.retry() else Result.success()
+            if (ServiceLocator.apiBackend.retryActiveOutboxFromWorker(hash)) Result.retry() else Result.success()
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: Exception) { if (runAttemptCount < 6) Result.retry() else Result.failure() }
     }

@@ -21,6 +21,6 @@ class HomeHeaderApplicationPolicyTest {
     @Test fun savedStyleIdentitiesAndPresentationSwapRemainUntouched() {
         assertEquals("ONE UI", HomePresentationPolicy.storedStyle("ONE UI"))
         assertEquals("Cards", HomePresentationPolicy.listStyle("Chaty Default"))
-        assertEquals("Chaty Default", HomePresentationPolicy.listStyle("ONE UI"))
+        assertEquals("Cards", HomePresentationPolicy.listStyle("ONE UI")) // One UI shows Chaty default (owner, 2026-12-25)
     }
 }

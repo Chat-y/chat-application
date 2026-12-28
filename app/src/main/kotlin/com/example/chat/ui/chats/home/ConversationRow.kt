@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import com.example.chat.ui.chats.detail.avatarFlightSource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -54,6 +60,9 @@ import com.example.chat.domain.models.ConversationType
 import com.example.chat.domain.models.DeliveryState
 import com.example.chat.domain.models.HomePreferences
 import androidx.compose.foundation.ExperimentalFoundationApi
+
+/** Whether a row opens or closes its run, which decides the corners it rounds. */
+data class ConversationTile(val first: Boolean, val last: Boolean)
 
 /** Live presence snapshot for one (conversation, other-user) pair. Null from
  *  the provider means "no presence data" - the Dart screen renders exactly
@@ -137,27 +146,39 @@ fun ConversationRow(
     onPreviewAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     clockMinute: Long = System.currentTimeMillis()/60000,
+    /** Place in a run of connected tiles. Null keeps the plain row of the other Home styles. */
+    tile: ConversationTile? = null,
+    /** Starts a call from the avatar preview, video when true. Null where the chat has no one to call. */
+    onStartCall: ((Boolean) -> Unit)? = null,
 ) {
     val photoCard = androidx.compose.runtime.remember(conversation.id, locked, selected) {
         androidx.compose.runtime.mutableStateOf(false)
     }
+    val avatarBounds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val nameBounds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     if (photoCard.value && !locked && !selected) {
-        com.example.chat.ui.kit.ChatyConfirmationDialog(
-            onDismissRequest = { photoCard.value = false },
-            title = { Text(displayTitle) },
-            text = {
-                HomeAvatar(initials = conversation.avatarInitials ?: displayTitle.take(2).uppercase(),
-                    color = parseAvatarColorHex(conversation.avatarColorHex, Color(theme.accentColor)),
-                    size = com.example.chat.ui.navigation.ReferenceLayoutMetrics.expandedIdentityHeightDp.toFloat(),
-                    shape = homePrefs.avatarShape, url = conversation.avatarUrl)
-            },
-            confirmButton = {
-                com.example.chat.ui.kit.ChatyTextButton(onClick = { photoCard.value = false; onTap() }, label = "Message")
-            },
-            dismissButton = {
-                com.example.chat.ui.kit.ChatyTextButton(onClick = { photoCard.value = false }, label = "Close")
+        val actions = buildList {
+            add(AvatarPreviewAction(com.example.chat.ui.icons.ChatyIconId.chats, "Message", onTap))
+            if (onStartCall != null) {
+                add(AvatarPreviewAction(com.example.chat.ui.icons.ChatyIconId.callAudio, "Call") { onStartCall(false) })
+                add(AvatarPreviewAction(com.example.chat.ui.icons.ChatyIconId.callVideo, "Video") { onStartCall(true) })
+            }
+        }
+        AvatarPreview(
+            origin = avatarBounds.value, title = displayTitle,
+            subtitle = if (conversation.type == ConversationType.direct) "" else "${conversation.participantIds.size} members",
+            initials = conversation.avatarInitials ?: displayTitle.take(2).uppercase(),
+            color = parseAvatarColorHex(conversation.avatarColorHex, Color(theme.accentColor)),
+            url = conversation.avatarUrl, actions = actions, onClosed = { photoCard.value = false },
+            onOpenInfo = {
+                com.example.chat.ui.chats.detail.AvatarFlight.requestInfo(conversation.id)
+                onTap()
             },
         )
+    }
+    val openChat = {
+        com.example.chat.ui.chats.detail.AvatarFlight.depart(conversation.id, avatarBounds.value, nameBounds.value)
+        onTap()
     }
     val displayNow = java.time.Instant.ofEpochMilli(clockMinute*60000)
     // R1-44: honour the system 12/24-hour clock preference for every clock
@@ -210,7 +231,12 @@ fun ConversationRow(
         ?: gbHomeCounterText?.let { Color(it) }
         ?: Color(theme.onAccentColor)
 
+    val form = com.example.chat.ui.theme.LocalChatyForm.current
+    val tileFill = Color(com.example.chat.ui.theme.chatyTileArgb(theme))
+    val rowShape = if (tile != null) form.tileShape(tile.first, tile.last) else RoundedCornerShape(tileRadius.dp)
     val tileColor = when {
+        tile != null -> androidx.compose.ui.graphics.lerp(tileFill, Color(theme.accentColor),
+            if (selected) (if (isDark) 0.24f else 0.16f) else if (conversation.unreadCount > 0 && isDark) 0.09f else 0f)
         selected -> Color(argbWithAlpha(theme.accentColor, if (isDark) 0.16 else 0.10))
         cardRows -> Color(theme.cardColor)
         isTelegramRows -> Color(argbWithAlpha(theme.cardColor, if (isDark) 0.68 else 0.58))
@@ -219,10 +245,11 @@ fun ConversationRow(
     }
 
     // Previous oversized geometry retained: (if (referenceRows) 48f else 50f) * effectiveDensity.toFloat()
-    val avatarSize = (if (chatList.compactDefault) ReferenceLayoutMetrics.homeChatAvatarSizeDp.toFloat()
+    val avatarSize = if (tile != null) 52f * effectiveDensity.toFloat() else (if (chatList.compactDefault) ReferenceLayoutMetrics.homeChatAvatarSizeDp.toFloat()
         else if (referenceRows) ReferenceLayoutMetrics.homeChatReferenceAvatarSizeDp.toFloat()
         else ReferenceLayoutMetrics.homeChatTemplateAvatarSizeDp.toFloat()) * effectiveDensity.toFloat()
     val avatarGap = if (referenceRows) ReferenceLayoutMetrics.homeChatReferenceAvatarGapDp else ReferenceLayoutMetrics.homeChatAvatarGapDp
+    val rowGap = if (tile != null) 14 else avatarGap
     val avatarShape = if (homePrefs.avatarShape == "circle") chatList.avatarShape else homePrefs.avatarShape
     val subtitleActive = presence?.isTyping == true || presence?.isRecording == true
 
@@ -253,8 +280,10 @@ fun ConversationRow(
     Column(modifier) {
         Box(
             Modifier
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .background(tileColor, RoundedCornerShape(tileRadius.dp))
+                .then(if (tile != null) Modifier.padding(start = form.listInset, end = form.listInset, bottom = if (tile.last) 0.dp else form.groupGap)
+                    else Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                .clip(rowShape)
+                .background(tileColor, rowShape)
                 .clearAndSetSemantics {
                     contentDescription = rowDescription
                     role = Role.Button
@@ -276,7 +305,7 @@ fun ConversationRow(
                     onLongClick(label = "Select conversation") { onLongPress(); true }
                 }
                 .combinedClickable(
-                    onClick = onTap,
+                    onClick = openChat,
                     onLongClick = onLongPress,
                 ),
         ) {
@@ -285,8 +314,8 @@ fun ConversationRow(
                     .fillMaxWidth()
                     // Previous minimum: chatList.itemHeight * effectiveDensity; padding: 10.dp each axis.
                     .heightIn(min = (chatList.itemHeight * effectiveDensity).dp)
-                    .padding(horizontal = ReferenceLayoutMetrics.homeChatRowHorizontalPaddingDp.dp,
-                        vertical = if (chatList.compactDefault) ReferenceLayoutMetrics.homeChatRowVerticalPaddingDp.dp else ReferenceLayoutMetrics.homeChatTemplateVerticalPaddingDp.dp),
+                    .padding(horizontal = if (tile != null) 12.dp else ReferenceLayoutMetrics.homeChatRowHorizontalPaddingDp.dp,
+                        vertical = if (tile != null) 11.dp else if (chatList.compactDefault) ReferenceLayoutMetrics.homeChatRowVerticalPaddingDp.dp else ReferenceLayoutMetrics.homeChatTemplateVerticalPaddingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
@@ -297,8 +326,13 @@ fun ConversationRow(
                         size = avatarSize,
                         shape = avatarShape,
                         url = conversation.avatarUrl,
-                        modifier = Modifier.combinedClickable(enabled = !locked && !selected,
-                            onClickLabel = "Preview photo", onClick = { photoCard.value = true },
+                        modifier = Modifier.onGloballyPositioned { avatarBounds.value = it.boundsInWindow() }
+                            // Flies back from the chat header when this chat closes.
+                            .avatarFlightSource(conversation.id)
+                            // The portrait leaves its place while the preview holds it.
+                            .graphicsLayer { alpha = if (photoCard.value) 0f else 1f }
+                            .combinedClickable(enabled = !locked && !selected,
+                            onClickLabel = "Preview profile", onClick = { photoCard.value = true },
                             onLongClickLabel = "Select conversation", onLongClick = onLongPress),
                     )
                     if (selected) {
@@ -307,7 +341,7 @@ fun ConversationRow(
                                 .size(avatarSize.dp)
                                 .background(
                                     Color(argbWithAlpha(theme.accentColor, 0.86)),
-                                    CircleShape,
+                                    if (avatarShape == "circle") androidx.compose.foundation.shape.CircleShape else avatarShapeFor(avatarShape, avatarSize),
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -327,13 +361,13 @@ fun ConversationRow(
                                 // Previous dot sizing: 50f * density.toFloat()
                                 avatarSize = avatarSize,
                                 color = onlineDotColor,
-                                ringColor = Color(theme.backgroundColor),
+                                ringColor = if (tile != null) tileColor else Color(theme.backgroundColor),
                             )
                         }
                     }
                 }
                 // Previous gap: if (referenceRows) 8.dp else 12.dp
-                Spacer(Modifier.width(avatarGap.dp))
+                Spacer(Modifier.width(rowGap.dp))
                 // Previous content weight retained: Column(Modifier.weight(1f))
                 Column(Modifier.weight(ReferenceLayoutMetrics.homeRowContentWeight)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -353,7 +387,9 @@ fun ConversationRow(
                                 color = contactNameColor,
                                 fontSize = (16 * effectiveDensity * textSizeScale * theme.fontScale).sp,
                                 fontWeight = if (conversation.unreadCount > 0) FontWeight.W800 else FontWeight.W600,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.weight(1f, fill = false)
+                                    .onGloballyPositioned { nameBounds.value = it.boundsInWindow() }
+                                    .avatarFlightSource(com.example.chat.ui.chats.detail.AvatarFlight.nameKey(conversation.id), alignStart = true),
                             )
                             if (false /* Removed raw '@' mention heuristic. Requires structured current-user mention metadata. */) {
                                 Spacer(Modifier.width(4.dp))
@@ -443,14 +479,7 @@ fun ConversationRow(
 //                                 modifier = Modifier.widthIn(max = 105.dp),
 //                             )
 //                         }
-                        if (conversation.isMuted) {
-                            Spacer(Modifier.width(6.dp))
-                            com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.mute,
-                                semanticLabel = null,
-                                color = Color(theme.secondaryTextColor),
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
+                        // Mute icon moved to the right, beside the pin under the time (owner, 2026-12-25).
 //                         if (conversation.isPinned) {
 //                             Spacer(Modifier.width(6.dp))
 //                             com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.pin,
@@ -482,22 +511,29 @@ fun ConversationRow(
                             color = Color(theme.secondaryTextColor),
                             highlightColor = Color(theme.accentColor),
                         )
-                            if (!locked && presenceText.isNotEmpty() && presenceText != rowSubtitle && !subtitleActive) {
+                            if (!locked && presenceText.isNotEmpty() && presenceText != rowSubtitle && !subtitleActive &&
+                                // The dot on the portrait already says "online" in a tile.
+                                !(tile != null && online && chatList.showPresenceBadge && !homePrefs.disableOnlineDot && gbOnlineDotChat)) {
                                 Text(presenceText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (online) onlineColor else lastSeenColor,
                                     fontSize = (com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceTextSp * textSizeScale * theme.fontScale).sp,
                                     modifier = Modifier.widthIn(max = com.example.chat.ui.navigation.ReferenceLayoutMetrics.homePresenceMaxWidthDp.dp))
                             }
-                            if (conversation.isPinned) {
-                                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.pin,
-                                    semanticLabel = null, color = Color(theme.secondaryTextColor),
-                                    modifier = Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeRowMetadataIconDp.dp))
+                            if (conversation.isPinned || conversation.isMuted) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (conversation.isMuted) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.mute,
+                                        semanticLabel = "Muted", color = Color(theme.secondaryTextColor),
+                                        modifier = Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeRowMetadataIconDp.dp))
+                                    if (conversation.isPinned) com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.pin,
+                                        semanticLabel = "Pinned", color = Color(theme.secondaryTextColor),
+                                        modifier = Modifier.size(com.example.chat.ui.navigation.ReferenceLayoutMetrics.homeRowMetadataIconDp.dp))
+                                }
                             }
                         }
 
             }
         }
-        if (chatList.showDivider && !homePrefs.hideChatsDivider) {
+        if (tile == null && chatList.showDivider && !homePrefs.hideChatsDivider) {
             Box(
                 Modifier
                     .padding(start = (ReferenceLayoutMetrics.homeChatRowHorizontalPaddingDp + avatarGap).dp + avatarSize.dp, end = ReferenceLayoutMetrics.homeChatDividerEndPaddingDp.dp)

@@ -77,7 +77,8 @@ class StatusService(
     private val identityBound: () -> Boolean = { false },
 ) {
     /** True only when status reads and writes may run. UI uses it for preflight and for the unavailable state. */
-    fun isAvailable(): Boolean = identityBound()
+    // Server switch (owner, 2026-12-25): paused status updates show the unavailable pane.
+    fun isAvailable(): Boolean = identityBound() && com.example.chat.data.api.RemoteFeatures.statusUpdates
 
     private fun requireBound() {
         if (!identityBound()) throw StatusIdentityUnboundException()

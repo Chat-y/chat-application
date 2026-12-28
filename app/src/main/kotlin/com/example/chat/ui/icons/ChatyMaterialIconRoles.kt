@@ -389,6 +389,13 @@ object ChatyMaterialIconRoles {
         "VisibilityOff" to ChatyIconId.eyeOff,
         "VolumeOff" to ChatyIconId.mute,
         "VolumeUp" to ChatyIconId.unmute,
+        "Bluetooth" to ChatyIconId.bluetooth,
+        "CenterFocusStrong" to ChatyIconId.locate,
+        "FlashOn" to ChatyIconId.cameraFlashOn,
+        "Headset" to ChatyIconId.headphones,
+        "LibraryMusic" to ChatyIconId.musicNote,
+        "NearMe" to ChatyIconId.navigation,
+        "Vibration" to ChatyIconId.ringVolume,
         "Wallpaper" to ChatyIconId.wallpaper,
     )
     // Previous name-only resolver retained: byName[vectorName.substringAfterLast('.')]
