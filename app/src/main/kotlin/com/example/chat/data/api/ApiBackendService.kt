@@ -3256,14 +3256,36 @@ class ApiBackendService(
             payloadBytes,
             "Message",
         )
-        val result = try {
+        val messageType = if (entry.message.type == MessageType.audio) "audio" else "text"
+        // Owner, 2026-12-29 (the clock stayed 2-4 seconds): try the open socket first; it needs no separate request.
+        // No answer in time, a closed socket or a server error falls through to the normal request with the same
+        // client_id, which the server dedupes, so a message is never sent twice.
+        val viaSocket: ApiChatClient.SendResult? = if (supported && realtime.canSendMessages) runCatching {
+            val answer = realtime.sendMessageOverSocket(entry.conversationId, entry.content, entry.tempId, messageType,
+                timeoutMs = 6_000L, expectedScope = expectedScope)
+            when (answer?.optString("type")) {
+                "send_ack" -> answer.optJSONObject("data")?.let { raw ->
+                    val confirmed = ChatMessage.fromApi(ApiChatClient.deepMap(raw))
+                    if (confirmed.id.isBlank() || (confirmed.conversationId.isNotBlank() && confirmed.conversationId != entry.conversationId)) null
+                    else ApiChatClient.SendResult.Ok(confirmed)
+                }
+                "send_error" -> {
+                    val code = answer.optInt("status", 0)
+                    if (code in 400..499 && code != 401 && code != 408 && code != 429)
+                        ApiChatClient.SendResult.Rejected(code, answer.optString("detail").ifEmpty { null })
+                    else null
+                }
+                else -> null
+            }
+        }.getOrNull() else null
+        val result = if (viaSocket != null) viaSocket else try {
             withContext(Dispatchers.IO) {
                 if (authSnapshot() !== expectedScope) ApiChatClient.SendResult.Offline
                 else ApiChatClient(
                     baseUrl = { expectedScope.baseUrl }, tenantId = { expectedScope.tenantId }, token = { expectedScope.token },
                     transport = ScopedCallHttpTransport(expectedScope, ::withAuthScope, sendRequests),
                 ).sendMessageResult(entry.conversationId, entry.content, clientId = entry.tempId,
-                    messageType = if (entry.message.type == MessageType.audio) "audio" else "text")
+                    messageType = messageType)
             }
         } catch (error: Throwable) {
             if (transferId != null) ledger?.finish(transferId, com.example.chat.data.network.TransferStatus.failed)

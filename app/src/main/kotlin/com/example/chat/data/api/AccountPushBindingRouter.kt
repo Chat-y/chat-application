@@ -79,26 +79,26 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
 
     /** Unknown/foreign/stale hint => no-op. No active-account fallback and no inactive destructive queue drain. */
     // true = handled or permanently invalid; false = bounded recovery may retry.
-    suspend fun handle(bindingId: String, callId: String? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun handle(bindingId: String, callId: String? = null, roomId: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (DemoMode.active || !uuid(bindingId)) return@withContext true
         // Second account missed its notifications (owner, 2026-12-25). Root cause: a push whose binding this phone had
         // not seen yet was checked against the open account only. When it belonged to the other signed-in account,
         // the server's answer named a different user and the push was dropped. Now a new binding is checked against
         // each signed-in account in turn, the open one first; each check still goes through the server as before.
         val known = prefs.getString(bindingId, null)
-        if (known != null) return@withContext handleFor(bindingId, callId, known)
+        if (known != null) return@withContext handleFor(bindingId, callId, known, roomId)
         val candidates = (listOfNotNull(api.currentAccountKey()) +
             api.multiAccount.accounts().filter { !it.sessionExpired }.map { it.accountKey }).distinct()
         if (candidates.isEmpty()) return@withContext false
         var result = true
         for (candidate in candidates) {
-            result = handleFor(bindingId, callId, candidate)
+            result = handleFor(bindingId, callId, candidate, roomId)
             if (prefs.getString(bindingId, null) != null) return@withContext result
         }
         result
     }
 
-    private suspend fun handleFor(bindingId: String, callId: String?, key: String): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun handleFor(bindingId: String, callId: String?, key: String, roomId: String? = null): Boolean = withContext(Dispatchers.IO) {
         api.refreshRetainedAccountIfNeeded(key)
         val meta = api.multiAccount.accountByKey(key) ?: return@withContext true
         val credentials = api.multiAccount.credentialsFor(key) ?: return@withContext true
@@ -107,6 +107,15 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
         val base = safeBase(meta.baseUrl) ?: return@withContext true
         // Prior source: if (!current(meta, bearer)) return@withContext true
         if (!current(meta, bearer)) return@withContext false
+        val pushedRoom = roomId?.let { ApiPathSegments.safe(it) }?.takeIf { callId == null }
+        var deliveredSent = false
+        fun sendDelivered() {
+            if (pushedRoom == null || deliveredSent) return
+            deliveredSent = true
+            runCatching { transport.execute("POST", "$base/chat/rooms/$pushedRoom/delivered", headers(meta, bearer), "{}") }
+        }
+        // A binding this phone already verified for this account can confirm delivery before the check repeats.
+        if (prefs.getString(bindingId, null) == key) sendDelivered()
         try {
             var response = transport.execute("GET", "$base/auth/device-bindings/$bindingId", headers(meta, bearer), null)
             // Prior source: if (!current(meta, bearer)) return@withContext true
@@ -122,6 +131,10 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
             if (respBinding != bindingId || respAccount != meta.userId) return@withContext true
             if (meta.tenantId.isNotBlank() && respTenant.isNotBlank() && respTenant != meta.tenantId) return@withContext true
             prefs.edit().putString(bindingId, key).apply()
+            // Owner, 2026-12-29 (second tick 10-20 s late, or never when the sync ran out of time): the delivered note
+            // used to be the last step of the full sync (token check, chat list, every changed chat). It now goes
+            // first, as one small request for the chat the push names, the way WhatsApp confirms on receipt.
+            sendDelivered()
             if (callId != null && durableCalls(meta, bearer)) return@withContext true
             if (api.currentAccountKey() == key) {
                 val owner = api.authSnapshot()

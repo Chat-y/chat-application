@@ -10,6 +10,8 @@ package com.example.chat.notifications
  */
 interface PushWakeHandler {
     suspend fun onAccountSyncNudgeAndWait(bindingId: String) {}
+    /** Same, with the room the push is about, so its delivered tick can go before the full sync (2026-12-29). */
+    suspend fun onAccountSyncNudgeAndWait(bindingId: String, roomId: String?) { onAccountSyncNudgeAndWait(bindingId) }
     suspend fun onAccountIncomingCallNudgeAndWait(bindingId: String, callId: String) {}
 
     fun onSyncNudge()

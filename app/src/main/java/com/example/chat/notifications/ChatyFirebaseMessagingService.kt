@@ -53,7 +53,7 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
             "sync" -> runBlocking {
                 withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                     runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                    handler.onAccountSyncNudgeAndWait(binding)
+                    handler.onAccountSyncNudgeAndWait(binding, message.data["room_id"]?.takeIf { it.isNotBlank() })
                 }
             }
             "incoming_call" -> callId?.let { _ ->

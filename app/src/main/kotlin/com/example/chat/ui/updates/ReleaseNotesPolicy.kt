@@ -11,7 +11,7 @@ data class ReleaseHistoryEntry(
 }
 
 object ReleaseNotesPolicy {
-    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-29-b"
+    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-29-c"
 
     fun identity(versionName: String, versionCode: Long, revision: String): String =
         "${versionName.length}:$versionName:$versionCode:${revision.length}:$revision"
@@ -26,6 +26,8 @@ object ReleaseNotesPolicy {
     fun current(versionName: String, versionCode: Long) = ReleaseHistoryEntry(
         versionName.ifBlank { "Current build" }, versionCode, CURRENT_REVISION,
         listOf(
+            "Sending is faster: a message goes over the connection that is already open, so the clock turns into a tick sooner, most of all on slow networks.",
+            "When a push wakes Chaty, the sender's second tick goes first, before the rest of the catch-up, so it shows within seconds even while Chaty sits in recent apps.",
             "Messages that come in while Chaty is in the background or on the recent-apps screen are fetched as soon as you come back: the sender gets the second tick, and you get the notification, instead of one tick until the chat was opened.",
             "Chat updates use far less data: a message takes about a fifth of the bytes it did, and typing and read updates about a tenth, so chats keep up on 2G.",
             "Photos and videos over 1 MB upload in parts, several at once, and a dropped connection only resends the missing part.",
