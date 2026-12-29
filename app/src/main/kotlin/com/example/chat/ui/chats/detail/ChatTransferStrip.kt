@@ -58,7 +58,9 @@ fun ChatTransferStrip(topOffsetDp: Int = 110) {
     // the pill's fade-out still drew with an empty list. It now keeps drawing the last items it showed.
     val lastShown = remember { androidx.compose.runtime.mutableStateOf(liveNow) }
     if (liveNow.isNotEmpty()) lastShown.value = liveNow
-    val live = liveNow.ifEmpty { lastShown.value }
+    // A video being shrunk before its upload shows on its own, as "Preparing video", with no speed.
+    val live = liveNow.ifEmpty { lastShown.value }.let { shown -> shown.filter { it.preparing }.ifEmpty { shown } }
+    val preparing = live.isNotEmpty() && live.all { it.preparing }
     val colors = LocalAppColors.current
     val y = with(LocalDensity.current) { topOffsetDp.dp.roundToPx() }
     Popup(alignment = Alignment.TopCenter, offset = IntOffset(0, y), properties = PopupProperties(focusable = false)) {
@@ -69,7 +71,7 @@ fun ChatTransferStrip(topOffsetDp: Int = 110) {
             val done = live.sumOf { it.transferredBytes }
             val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
             val shown by animateFloatAsState(fraction, spring(0.9f, 200f), label = "transferRing")
-            val speed = live.sumOf { it.bytesPerSecond }
+            val speed = if (preparing) 0L else live.sumOf { it.bytesPerSecond }
             val uploading = live.any { it.direction == TransferDirection.upload }
             val what = when {
                 live.size > 1 -> "${live.size} items"
@@ -81,7 +83,7 @@ fun ChatTransferStrip(topOffsetDp: Int = 110) {
             // Large files download in several parts at once; show how many parts are done.
             val parts by com.example.chat.data.media.SegmentedDownloadParts.state.collectAsState()
             val partsText = parts.values.maxByOrNull { it.second }?.takeIf { !uploading && it.second > 1 }?.let { (d, n) -> " · part ${d.coerceAtMost(n)} of $n" } ?: ""
-            val label = (if (uploading) "Sending $what" else "Downloading $what") + (if (total > 0) " · ${(fraction * 100).toInt()}%" else "") + partsText +
+            val label = (if (preparing) "Preparing $what" else if (uploading) "Sending $what" else "Downloading $what") + (if (total > 0) " · ${(fraction * 100).toInt()}%" else "") + partsText +
                 (if (speed > 0) " · " + android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, speed) + "/s" else "")
             // Redesign (owner, 2026-12-25: the sending look was plain). A glass pill: a progress ring with the kind's glyph
             // inside, what is moving on the first line, and percent and speed on the second.
@@ -92,10 +94,10 @@ fun ChatTransferStrip(topOffsetDp: Int = 110) {
                 live.first().kind == TransferKind.audio -> com.example.chat.ui.icons.ChatyIconId.microphone
                 else -> com.example.chat.ui.icons.ChatyIconId.document
             }
-            val line1 = (if (uploading) "Sending $what" else "Downloading $what") + partsText
+            val line1 = (if (preparing) "Preparing $what" else if (uploading) "Sending $what" else "Downloading $what") + partsText
             val line2 = listOfNotNull(
                 if (total > 0) "${(fraction * 100).toInt()}%" else "Starting",
-                if (total > 0) android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, total) else null,
+                if (total > 0 && !preparing) android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, total) else null,
                 if (speed > 0) android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, speed) + "/s" else null,
             ).joinToString(" · ")
             Row(Modifier.shadow(10.dp, CircleShape, ambientColor = colors.primary.copy(alpha = 0.25f), spotColor = colors.primary.copy(alpha = 0.25f))

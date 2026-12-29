@@ -277,7 +277,7 @@ object ChatyNotifications {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context))
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -319,11 +319,13 @@ object ChatyNotifications {
         val open = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_ACCOUNT_CALL
             putExtra("account_hash", accountHash); putExtra(EXTRA_CALL_ID, callId)
+            // Security review 2026-12-28 (A13): signed like chat taps, so another app can't send this route.
+            putExtra(EXTRA_ROOM_SIG, linkSignature("call:$callId", "account:$accountHash"))
             data = android.net.Uri.Builder().scheme("chaty").authority("account-call").appendPath(accountHash).appendPath(callId).build()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val notice = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_INCOMING_CALL)
-            .setSmallIcon(android.R.drawable.stat_sys_phone_call).setContentTitle("Incoming call")
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context)).setContentTitle("Incoming call")
             .setContentText("Open the app to answer in this account").setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true).setTimeoutAfter(expiresInMs.coerceAtMost(60_000)).setAutoCancel(true)
@@ -345,10 +347,10 @@ object ChatyNotifications {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val public = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("New message")
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context)).setContentTitle("New message")
             .setContentText("You received a new message").build()
         val notification = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("New message")
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context)).setContentTitle("New message")
             .setContentText("You received a new message").setSubText(label)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -432,7 +434,7 @@ object ChatyNotifications {
         )
         val caller = Person.Builder().setName(callerName.ifBlank { "Unknown" }).setImportant(true).build()
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
-            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context))
             .setContentTitle(callerName.ifBlank { "Incoming call" })
             .setContentText(if (isVideo) "Incoming video call" else "Incoming voice call")
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer).setIsVideo(isVideo))
@@ -441,7 +443,7 @@ object ChatyNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, CHANNEL_CALLS)
-                    .setSmallIcon(android.R.drawable.sym_call_incoming)
+                    .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context))
                     .setContentTitle("Incoming Chaty call")
                     .setContentText("Unlock to view caller")
                     .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -498,14 +500,14 @@ object ChatyNotifications {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_MISSED)
-            .setSmallIcon(android.R.drawable.sym_call_missed)
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context))
             .setContentTitle("Missed ${if (video) "video" else "voice"} call")
             .setContentText(name)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, CHANNEL_MISSED)
-                    .setSmallIcon(android.R.drawable.sym_call_missed)
+                    .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context))
                     .setContentTitle("Missed Chaty call")
                     .setContentText("Unlock to view caller")
                     .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
@@ -521,7 +523,7 @@ object ChatyNotifications {
             // The full call ID is a tag: distinct calls must not collide in a 12-bit hash bucket.
             manager.notify(MISSED_TAG_PREFIX + callId, MISSED_BASE_ID, notification)
             val summary = NotificationCompat.Builder(context, CHANNEL_MISSED)
-                .setSmallIcon(android.R.drawable.sym_call_missed)
+                .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(context))
                 .setContentTitle("Missed Chaty calls")
                 .setContentText("Open Chaty to review missed calls")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

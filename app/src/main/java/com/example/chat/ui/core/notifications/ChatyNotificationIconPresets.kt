@@ -47,6 +47,23 @@ object ChatyNotificationIconPresets {
         ChatyNotificationIconPreset(name = "Notifybar 27", colorArgb = 0xFF795548, iconKey = "chat_rounded"),
     )
 
+    /** Presets listed in the picker: one per colour. The "Notifybar NN" entries repeat the same glyphs and colours,
+     *  so they stay valid when saved (and are listed while chosen) but are no longer offered. */
+    fun pickerValues(current: String?): List<ChatyNotificationIconPreset> =
+        values.filter { !it.name.startsWith("Notifybar ") || it.name == current }
+
+    /** The status bar mark (an id in ChatyNotificationPoster.NOTIFICATION_MARKS) a preset's glyph shows as.
+     *  The status bar is monochrome, so the glyph decides the shape and the preset's colour tints it. */
+    fun statusMarkId(iconKey: String): String = when {
+        iconKey.startsWith("chat_bubble") -> "chat"
+        iconKey.startsWith("forum") || iconKey.startsWith("bubble_chart") -> "bubble"
+        iconKey.startsWith("mode_comment") -> "root"
+        iconKey.startsWith("sms") || iconKey == "chat_rounded" -> "outline"
+        iconKey.startsWith("mark_chat_unread") -> "bell"
+        iconKey.startsWith("message") -> "fold"
+        else -> "root"
+    }
+
     fun forName(name: String?): ChatyNotificationIconPreset {
         for (preset in values) {
             if (preset.name == name) return preset

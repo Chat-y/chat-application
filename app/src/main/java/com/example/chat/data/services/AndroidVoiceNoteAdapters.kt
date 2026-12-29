@@ -128,7 +128,8 @@ class AndroidVoiceStagingPort(
     private val context: Context,
 ) : VoiceStagingPort {
     override fun newStagingPath(epochMs: Long): String =
-        File(context.cacheDir, "chaty_voice_$epochMs.m4a").absolutePath
+        // Opus/Ogg where this device can encode it, otherwise the older AAC/.m4a.
+        File(context.cacheDir, com.example.chat.ui.chats.detail.VoiceNoteFormat.stagingFileName(epochMs, OpusVoiceSupport.codec())).absolutePath
 
     override suspend fun deleteQuietly(path: String) {
         try {

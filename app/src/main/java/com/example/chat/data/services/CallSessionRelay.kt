@@ -137,6 +137,11 @@ class CallSessionRelay(
                 input.readFully(rest)
                 val raw = head + rest
                 val request = Stun.decode(raw) ?: continue
+                // Security review 2026-12-28 (A5): any app on the phone can reach 127.0.0.1, so every request that
+                // creates or changes relay state must carry a MESSAGE-INTEGRITY made with this call's random password.
+                // Unsigned or wrongly signed requests are dropped; Binding stays open as in TURN.
+                val signed = request.type != 0x0001 && request.has(ATTR_MESSAGE_INTEGRITY)
+                if (signed && !Stun.integrityValid(raw, key)) continue
                 val writer: (ByteArray) -> Unit = { bytes -> allocation?.write(bytes) ?: plain.write(bytes) }
                 when (request.type) {
                     0x0001 -> { // Binding
@@ -145,7 +150,7 @@ class CallSessionRelay(
                         writer(reply.encode(null))
                     }
                     0x0003 -> { // Allocate
-                        if (!request.has(ATTR_MESSAGE_INTEGRITY)) {
+                        if (!signed) {
                             val reply = Stun(0x0113, request.txid)
                             reply.add(ATTR_ERROR_CODE, byteArrayOf(0, 0, 4, 1) + "Unauthorized".toByteArray())
                             reply.add(ATTR_REALM, realm.toByteArray())
@@ -165,12 +170,17 @@ class CallSessionRelay(
                         }
                     }
                     0x0004 -> { // Refresh
+                        if (!signed || allocation == null) continue
                         val reply = Stun(0x0104, request.txid)
                         reply.add(ATTR_LIFETIME, request.get(ATTR_LIFETIME) ?: int32(600))
                         writer(reply.encode(key))
                     }
-                    0x0008 -> writer(Stun(0x0108, request.txid).encode(key)) // CreatePermission
+                    0x0008 -> { // CreatePermission
+                        if (!signed || allocation == null) continue
+                        writer(Stun(0x0108, request.txid).encode(key))
+                    }
                     0x0009 -> { // ChannelBind
+                        if (!signed) continue
                         val a = allocation
                         val channelBytes = request.get(ATTR_CHANNEL_NUMBER)
                         val peer = request.address(ATTR_XOR_PEER_ADDRESS)
@@ -262,6 +272,30 @@ class CallSessionRelay(
         }
 
         companion object {
+            /** True when [raw] holds a MESSAGE-INTEGRITY (HMAC-SHA1, RFC 5389 section 15.4) that matches [key]. */
+            fun integrityValid(raw: ByteArray, key: ByteArray): Boolean {
+                if (raw.size < 20) return false
+                val length = ((raw[2].toInt() and 0xFF) shl 8) or (raw[3].toInt() and 0xFF)
+                val end = minOf(raw.size, 20 + length)
+                var offset = 20
+                while (offset + 4 <= end) {
+                    val attr = ((raw[offset].toInt() and 0xFF) shl 8) or (raw[offset + 1].toInt() and 0xFF)
+                    val size = ((raw[offset + 2].toInt() and 0xFF) shl 8) or (raw[offset + 3].toInt() and 0xFF)
+                    if (offset + 4 + size > end) return false
+                    if (attr == ATTR_MESSAGE_INTEGRITY) {
+                        if (size != 20) return false
+                        val header = raw.copyOfRange(0, 20)
+                        val signedLength = offset - 20 + 24
+                        header[2] = (signedLength ushr 8).toByte(); header[3] = (signedLength and 0xFF).toByte()
+                        val mac = Mac.getInstance("HmacSHA1").apply { init(SecretKeySpec(key, "HmacSHA1")) }
+                        mac.update(header); mac.update(raw, 20, offset - 20)
+                        return MessageDigest.isEqual(mac.doFinal(), raw.copyOfRange(offset + 4, offset + 24))
+                    }
+                    offset += 4 + size + (4 - size % 4) % 4
+                }
+                return false
+            }
+
             fun decode(raw: ByteArray): Stun? {
                 if (raw.size < 20) return null
                 val b = ByteBuffer.wrap(raw)

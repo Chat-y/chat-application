@@ -13,6 +13,8 @@ interface PushWakeHandler {
     /** Same, with the room the push is about, so its delivered tick can go before the full sync (2026-12-29). */
     suspend fun onAccountSyncNudgeAndWait(bindingId: String, roomId: String?) { onAccountSyncNudgeAndWait(bindingId) }
     suspend fun onAccountIncomingCallNudgeAndWait(bindingId: String, callId: String) {}
+    /** Shows the encrypted preview a message push carries (2026-12-29), before any network work. True when shown. */
+    suspend fun onMessagePreview(data: Map<String, String>): Boolean = false
 
     fun onSyncNudge()
 

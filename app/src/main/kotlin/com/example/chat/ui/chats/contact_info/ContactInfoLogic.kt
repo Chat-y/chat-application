@@ -18,6 +18,8 @@ object ContactInfoLogic {
         lastSeen: Instant?,
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
+        is24Hour: Boolean = true,
+        locale: java.util.Locale = java.util.Locale.getDefault(),
     ): String {
         if (isRecording) return "recording voice message…"
         if (isTyping) return "typing…"
@@ -25,15 +27,10 @@ object ContactInfoLogic {
         if (lastSeen == null) return "Last seen hidden"
         // R1-11: a last-seen time in the future (clock skew) is clamped to now, never shown as a future time.
         val effectiveLastSeen = if (lastSeen.isAfter(now)) now else lastSeen
-        val local = effectiveLastSeen.atZone(zone)
-        val hh = local.hour.toString().padStart(2, '0')
-        val mm = local.minute.toString().padStart(2, '0')
-        val today = now.atZone(zone).toLocalDate()
-        return if (local.toLocalDate() == today) {
-            "Last seen today at $hh:$mm"
-        } else {
-            "Last seen ${local.dayOfMonth}/${local.monthValue}/${local.year} at $hh:$mm"
-        }
+        // One shared last-seen formatter for every surface (today / yesterday / weekday / date).
+        return com.example.chat.ui.chats.home.HomeFormatters
+            .formatLastSeen(effectiveLastSeen, now, zone, is24Hour, locale)
+            .replaceFirstChar { it.uppercase() }
     }
 
     /** R3-20/R3-21/R3-22/R4-29: display names are untrusted text. Strip control and bidi-override

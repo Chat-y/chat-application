@@ -353,7 +353,7 @@ class ChatAttachmentActionController(
         try {
             val attachment = backend.upload(
                 "audio",
-                PickedFile(name = "voice_note_${now()}.m4a", path = path),
+                PickedFile(name = VoiceNoteFormat.displayName(now(), path), path = path),
                 durationSeconds,
             )
             backend.sendMessage("", MessageType.audio, attachment)

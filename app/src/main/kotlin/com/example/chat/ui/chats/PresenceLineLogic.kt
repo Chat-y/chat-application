@@ -21,6 +21,17 @@ object PresenceLineLogic {
         else -> null
     }
 
+    /** The server's last_seen_at as an instant. Newer servers send UTC with a
+     *  trailing Z; older ones sent naive UTC ("2026-12-29T03:29:05.123456"),
+     *  which Instant.parse rejected, so the header lost the time. Accept both,
+     *  plus an explicit offset. Null for anything unreadable (fail-closed). */
+    fun parseServerInstant(value: String?): Instant? {
+        if (value.isNullOrBlank()) return null
+        return runCatching { Instant.parse(value) }.getOrNull()
+            ?: runCatching { java.time.OffsetDateTime.parse(value).toInstant() }.getOrNull()
+            ?: runCatching { java.time.LocalDateTime.parse(value).toInstant(java.time.ZoneOffset.UTC) }.getOrNull()
+    }
+
     /** Precedence mirrors the server's: an online target is simply "online";
      *  an approximation beats a stale exact instant (the server only sends
      *  one of them, but live events and the one-shot fetch can race). */
@@ -35,7 +46,6 @@ object PresenceLineLogic {
         if (online) return "online"
         approxBucketText(approxBucket)?.let { return it }
         if (lastSeen != null) {
-            // Previous implicit clock choice retained: HomeFormatters.formatLastSeen(lastSeen, now, zone)
             return HomeFormatters.formatLastSeen(lastSeen, now, zone, is24Hour = is24Hour).ifEmpty { null }
         }
         return null

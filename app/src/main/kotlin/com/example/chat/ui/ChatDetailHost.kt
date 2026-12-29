@@ -732,7 +732,7 @@ private fun ChatDetailHostContent(
         (if (currentFetchedPresence != null) currentFetchedPresence is ApiPresenceClient.PresenceView.Online
             else api.isUserOnline(otherId))
     val presenceText: String? = if (isDirect) {
-        val fetchedLastSeen = (currentFetchedPresence as? ApiPresenceClient.PresenceView.LastSeen)?.at?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+        val fetchedLastSeen = com.example.chat.ui.chats.PresenceLineLogic.parseServerInstant((currentFetchedPresence as? ApiPresenceClient.PresenceView.LastSeen)?.at)
         val fetchedApprox = (currentFetchedPresence as? ApiPresenceClient.PresenceView.Approx)?.bucket
         when {
             activity?.isRecording == true -> "recording voice message…"
@@ -741,8 +741,8 @@ private fun ChatDetailHostContent(
                 presenceOnline,
                 if (currentFetchedPresence != null) fetchedLastSeen else api.lastSeenOf(otherId),
                 if (currentFetchedPresence != null) fetchedApprox else api.approxPresenceOf(otherId),
-                // Exact visible timestamps use the requested HH:mm; privacy buckets remain unchanged.
-                is24Hour = true,
+                // Exact times follow the phone's 12/24-hour setting; privacy buckets remain unchanged.
+                is24Hour = android.text.format.DateFormat.is24HourFormat(context),
             )
         }
     } else {
@@ -827,6 +827,21 @@ private fun ChatDetailHostContent(
     var callStarting by remember(conversation.id, messageAccountScope) { mutableStateOf(false) }
     fun startContactCall(isVideo: Boolean) {
         if (callStarting) return
+        // Group calls (owner, 2026-12-29): the call buttons of a group chat start (or join) the group's call.
+        if (live.type == ConversationType.group) {
+            if (!com.example.chat.data.api.RemoteFeatures.groupCalls) { toast("Group calling is paused right now."); return }
+            val groupScope = messageAccountScope
+            if (api.authSnapshot() !== groupScope) { toast("Account changed. Open the chat again."); return }
+            callStarting = true
+            scope.launch {
+                try { ServiceLocator.groupCalls.start(conversation.id, live.title, isVideo) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (error: Exception) { toast(error.message?.takeIf { it.length in 1..120 } ?: "The group call could not start.") }
+                finally { callStarting = false }
+            }
+            return
+        }
+        if (ServiceLocator.groupCalls.inCall) { toast("Leave the group call first."); return }
         val targetId = otherId
         if (!isDirect || targetId == null) { toast("Direct contact calls are available for one-to-one chats."); return }
         val expected = messageAccountScope
@@ -985,7 +1000,8 @@ private fun ChatDetailHostContent(
         headerBarColor = perChatColors.header ?: conv.actionBarColor.takeUnless { hasChatThemeOverride },
         presencePillColor = (conv.contactStatusBgColor ?: prefs.gbColor("ModChatGStatusB")).takeUnless { hasChatThemeOverride },
         presenceTextColor = (conv.contactStatusTextColor ?: prefs.gbColor("ModChatGStatusT")).takeUnless { hasChatThemeOverride },
-        callsAllowed = isDirect && !infoBlocked,
+        // Previous: callsAllowed = isDirect && !infoBlocked,
+        callsAllowed = (isDirect && !infoBlocked) || (live.type == ConversationType.group && com.example.chat.data.api.RemoteFeatures.groupCalls),
         onStartCall = { startContactCall(it) },
         connectionState = ServiceLocator.connectionHealth.state,
         networkStatus = liveNetworkStatus,
@@ -1381,6 +1397,7 @@ private fun ChatDetailHostContent(
     )
     }
     voice.overlay()
+    if (infoRoute == 0 && live.type == ConversationType.group) com.example.chat.ui.calls.GroupCallJoinBar(conversation.id, live.title)
     if (infoRoute == 0) com.example.chat.ui.chats.detail.ClipboardImageChip(onPaste = { uri -> attachments.onReviewImages(listOf(uri)) })
     if (chatCameraOpen) {
         com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = messageAccountScope to cameraEntryFlow) {

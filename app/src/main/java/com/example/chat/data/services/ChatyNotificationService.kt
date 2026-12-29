@@ -40,6 +40,26 @@ class ChatyNotificationService(
     val notifications: List<ChatyEventNotification>
         get() = synchronized(notificationsLock) { _notifications.toList() }
 
+    /** Events that arrived after the activity feed was last opened: Home's header shows a red dot while this is above
+     *  zero. Kept in memory like the feed itself. */
+    private val _unseen = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val unseen: kotlinx.coroutines.flow.StateFlow<Int> get() = _unseen
+    private val seenIds = HashSet<String>()
+
+    /** The feed was looked at: everything in it now counts as seen. Fires no listeners, so a listener may call it. */
+    fun markAllSeen() {
+        synchronized(notificationsLock) {
+            seenIds.clear()
+            _notifications.mapTo(seenIds) { it.id }
+            _unseen.value = 0
+        }
+    }
+
+    private fun recountUnseenLocked() {
+        seenIds.retainAll(_notifications.mapTo(HashSet()) { it.id })
+        _unseen.value = _notifications.count { it.id !in seenIds }
+    }
+
     val latest: ChatyEventNotification?
         get() = synchronized(notificationsLock) { _notifications.firstOrNull() }
 
@@ -72,13 +92,14 @@ class ChatyNotificationService(
             while (_notifications.size > 100) {
                 _notifications.removeAt(_notifications.size - 1)
             }
+            recountUnseenLocked()
         }
         fireListeners()
     }
 
     /** Clear only the records reviewed by a confirmation dialog; preserve later arrivals. */
     fun clear(ids: Set<String>) {
-        val changed = synchronized(notificationsLock) { _notifications.removeAll { it.id in ids } }
+        val changed = synchronized(notificationsLock) { _notifications.removeAll { it.id in ids }.also { recountUnseenLocked() } }
         if (changed) fireListeners()
     }
 
@@ -86,6 +107,7 @@ class ChatyNotificationService(
         val changed = synchronized(notificationsLock) {
             if (_notifications.isEmpty()) false else {
                 _notifications.clear()
+                recountUnseenLocked()
                 true
             }
         }

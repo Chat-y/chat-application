@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -144,6 +145,11 @@ fun OngoingCallScreen(
     photoUrl: String? = null,
     /** Draws a still stand-in where live video would be. For previews, which have no camera. */
     standInVideo: Boolean = false,
+    /** Signal bars once the call is connected; null hides them. A tap opens Connection health. */
+    networkProfile: com.example.chat.data.services.CallNetworkProfile? = null,
+    showSignal: Boolean = false,
+    connectionStats: com.example.chat.data.services.CallConnectionStatsSource? = null,
+    swap: CallVideoSwapState = CallVideoSwapState.shared,
 ) {
     if (session == null) { MissingCall(setupError, onBack, onSessionGone); return }
     val design = bundleId ?: CallBundleId.LIQUID_GLASS
@@ -160,6 +166,8 @@ fun OngoingCallScreen(
 
     var controlsVisible by remember { mutableStateOf(true) }
     var inSystemPip by remember { mutableStateOf(false) }
+    var healthOpen by remember(session.callId) { mutableStateOf(false) }
+    var bottomChrome by remember { mutableIntStateOf(0) }
     var touches by remember { mutableIntStateOf(0) }
     // A preview draws this same screen without listening to the live call's window.
     if (observeNativePip) DisposableEffect(Unit) {
@@ -200,6 +208,7 @@ fun OngoingCallScreen(
     val line = callLine(session, callDurationSeconds)
     val note = setupError ?: callFailureReason(session) ?: callToolsStatus ?: videoUpgradeStatus
 
+    if (healthOpen && !inSystemPip) CallConnectionHealthSheet(connectionStats, session.isVideo) { healthOpen = false }
     CompositionLocalProvider(LocalCallMotion provides motion) {
         CallSystemBars(palette)
         val screen: @Composable () -> Unit = {
@@ -224,7 +233,7 @@ fun OngoingCallScreen(
                 }
                 VideoChrome(controlsVisible, top = false, Modifier.align(Alignment.BottomCenter)) {
                     BoxWithConstraints(
-                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, palette.bottom.copy(alpha = 0.82f)))),
+                        Modifier.fillMaxWidth().onSizeChanged { bottomChrome = it.height }.background(Brush.verticalGradient(listOf(Color.Transparent, palette.bottom.copy(alpha = 0.82f)))),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         Column(
@@ -240,6 +249,7 @@ fun OngoingCallScreen(
             ) {
                 if (stage != CallStage.Over) CallTopButton(ChatyIconId.chevronDown, "Keep the call and go back to Chaty", palette, onBack)
                 Spacer(Modifier.weight(1f))
+                if (showSignal && stage != CallStage.Over) CallSignalButton(networkProfile, { touches++; healthOpen = true }, Modifier.padding(end = 4.dp))
                 if (session.isVideo && session.isActive && pictureInPictureEnabled)
                     CallTopButton(ChatyIconId.pictureInPicture, "Picture-in-picture", palette, onEnterNativePip)
             }
@@ -247,23 +257,42 @@ fun OngoingCallScreen(
 
         // Takes every touch, so nothing behind the call can be pressed by mistake.
         Box(Modifier.fillMaxSize().pointerInput(Unit) { }) {
-            if (showsPicture) {
-                if (standInVideo) CallBackdrop(rememberCallPalette(CallBundleId.CHATY_DEFAULT, person), person, CallBackdropStyle.Poster)
-                else RemoteVideoSurface(session, videoSurfaces)
-                Box(Modifier.fillMaxSize().clickable(
-                    remember { MutableInteractionSource() }, null, enabled = !inSystemPip,
-                    onClickLabel = if (controlsVisible) "Hide the call controls" else "Show the call controls",
-                ) { controlsVisible = !controlsVisible }.semantics { contentDescription = "Video from ${session.remoteDisplayName}" })
-                // Video sits in its own window layer and cannot be sampled, so glass uses its flat tint here.
-                CompositionLocalProvider(LocalChatyBackdrop provides null) { screen() }
-            } else if (design == CallBundleId.LIQUID_GLASS) LiquidGlassScene(
-                Modifier.fillMaxSize(), backdrop = { CallBackdrop(palette, person, callBackdropStyle(design)) },
-            ) { screen() }
-            else { CallBackdrop(palette, person, callBackdropStyle(design)); screen() }
-            if (session.isVideo && stage != CallStage.Over && !inSystemPip && (hasLocalMedia || standInVideo)) {
-                SelfView(session, videoSurfaces, palette, hasLocalMedia && !session.isSharingScreen, { touches++ }, onSwitchCamera)
+            val selfShown = session.isVideo && stage != CallStage.Over && (hasLocalMedia || standInVideo)
+            val reserveTop = if (inSystemPip) 0.dp else if (!showsPicture || controlsVisible) 60.dp else 0.dp
+            val reserveBottom = when {
+                inSystemPip -> 0.dp
+                !showsPicture -> 300.dp
+                controlsVisible -> with(LocalDensity.current) { bottomChrome.toDp() }
+                else -> 0.dp
             }
-            CallNotices(session, palette, reactionText, microphoneCapture, Modifier.align(Alignment.Center))
+            if (showsPicture) {
+                CallVideoStage(
+                    session = session, surfaces = videoSurfaces, remoteVideo = true, showSelf = selfShown, compact = inSystemPip,
+                    reserveTop = reserveTop, reserveBottom = reserveBottom, swap = swap, onTouch = { touches++ },
+                    onSwitchCamera = if (hasLocalMedia && !session.isSharingScreen) ({ touches++; onSwitchCamera() }) else null,
+                    remoteStandIn = { CallBackdrop(rememberCallPalette(CallBundleId.CHATY_DEFAULT, person), person, CallBackdropStyle.Poster) },
+                ) {
+                    Box(Modifier.fillMaxSize().clickable(
+                        remember { MutableInteractionSource() }, null, enabled = !inSystemPip,
+                        onClickLabel = if (controlsVisible) "Hide the call controls" else "Show the call controls",
+                    ) { controlsVisible = !controlsVisible }.semantics { contentDescription = "Video from ${session.remoteDisplayName}" })
+                    // Video sits in its own layer and cannot be sampled, so glass uses its flat tint here.
+                    CompositionLocalProvider(LocalChatyBackdrop provides null) { screen() }
+                }
+            } else {
+                if (design == CallBundleId.LIQUID_GLASS) LiquidGlassScene(
+                    Modifier.fillMaxSize(), backdrop = { CallBackdrop(palette, person, callBackdropStyle(design)) },
+                ) { screen() }
+                else { CallBackdrop(palette, person, callBackdropStyle(design)); screen() }
+                // Your own camera before their video arrives, in the same premium corner window.
+                if (selfShown && !inSystemPip) CallVideoStage(
+                    session = session, surfaces = videoSurfaces, remoteVideo = false, showSelf = true, compact = false,
+                    reserveTop = reserveTop, reserveBottom = reserveBottom, swap = swap, onTouch = { touches++ },
+                    onSwitchCamera = if (hasLocalMedia && !session.isSharingScreen) ({ touches++; onSwitchCamera() }) else null,
+                    remoteStandIn = {}, overlay = {},
+                )
+            }
+            if (!inSystemPip) CallNotices(session, palette, reactionText, microphoneCapture, Modifier.align(Alignment.Center))
         }
     }
 }
@@ -401,65 +430,6 @@ private fun CallRouteNotice(session: ChatyCallSession) {
     shown?.let { CallAudioRouteIndicator(it) }
 }
 
-/** Own camera in a corner. Follows the finger, then settles against the nearer side. */
-@Composable
-private fun SelfView(
-    session: ChatyCallSession, surfaces: CallVideoSurfaceProvider?, palette: CallPalette, canFlip: Boolean,
-    onTouch: () -> Unit, onSwitchCamera: () -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val density = LocalDensity.current
-        val scope = rememberCoroutineScope()
-        val reduce = callMotion().reduce
-        val touched by rememberUpdatedState(onTouch)
-        val wide = with(density) { 112.dp.toPx() }
-        val tall = with(density) { 152.dp.toPx() }
-        val edge = with(density) { 14.dp.toPx() }
-        val right = (with(density) { maxWidth.toPx() } - wide - edge).coerceAtLeast(edge)
-        val floor = (with(density) { maxHeight.toPx() } - tall - edge).coerceAtLeast(edge)
-        val at = remember(right, floor) { Animatable(Offset(right, minOf(edge * 5, floor)), Offset.VectorConverter) }
-        // Draggable local preview PiP
-        Box(
-            Modifier.offset { IntOffset(at.value.x.roundToInt(), at.value.y.roundToInt()) }.size(112.dp, 152.dp)
-                .clip(RoundedCornerShape(20.dp)).background(palette.panel)
-                .pointerInput(right, floor, reduce) {
-                    val speed = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                    var finger = Offset.Zero
-                    fun settle(velocity: Offset) {
-                        val toRight = finger.x + velocity.x * 0.12f > (right + edge) / 2f
-                        val goal = Offset(if (toRight) right else edge, (finger.y + velocity.y * 0.12f).coerceIn(edge, floor))
-                        scope.launch { at.animateTo(goal, ChatySprings.arrive.specOrSnap(reduce), velocity) }
-                    }
-                    detectDragGestures(
-                        onDragStart = { speed.resetTracking(); finger = at.value },
-                        onDragEnd = { touched(); settle(speed.calculateVelocity().let { Offset(it.x, it.y) }) },
-                        onDragCancel = { settle(Offset.Zero) },
-                    ) { change, drag ->
-                        change.consume()
-                        finger = Offset((finger.x + drag.x).coerceIn(edge, right), (finger.y + drag.y).coerceIn(edge, floor))
-                        val next = finger
-                        // Window position, not local position: the view moves with the finger.
-                        speed.addPosition(change.uptimeMillis, next)
-                        scope.launch { at.snapTo(next) }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!session.isCameraOff && surfaces != null) LocalVideoSurface(session.callId, surfaces, mirror = surfaces.mirrorLocalPreview)
-            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                ChatyIcon(if (session.isCameraOff) ChatyIconId.callVideoOff else ChatyIconId.profile, size = 32.dp, color = palette.inkSoft)
-                Spacer(Modifier.height(6.dp))
-                Text(if (session.isCameraOff) "Camera off" else "You", color = palette.inkSoft, fontSize = 12.sp)
-            }
-            if (canFlip && !session.isCameraOff) IconButton(onClick = onSwitchCamera, modifier = Modifier.align(Alignment.BottomEnd).size(48.dp)) {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(palette.panel.copy(alpha = 0.8f)), contentAlignment = Alignment.Center) {
-                    ChatyIcon(ChatyIconId.cameraSwitch, size = 18.dp, color = palette.ink, semanticLabel = "Switch camera")
-                }
-            }
-        }
-    }
-}
-
 /** The session went away before the screen could show it. With an error the person reads it first. */
 @Composable
 private fun MissingCall(setupError: String?, onBack: () -> Unit, onSessionGone: () -> Unit) {
@@ -515,7 +485,7 @@ fun formatCallDuration(totalSeconds: Int): String {
 }
 
 @Composable
-private fun RemoteVideoSurface(session: ChatyCallSession, videoSurfaces: CallVideoSurfaceProvider?) {
+internal fun RemoteVideoSurface(session: ChatyCallSession, videoSurfaces: CallVideoSurfaceProvider?) {
     if (videoSurfaces == null || !videoSurfaces.hasRemoteVideo) return
     // A provider reference is an owner, not a value-equal profile. Replacing a session or
     // owner destroys the previous AndroidView with that exact owner's detach callback.
@@ -545,7 +515,7 @@ internal class RendererProviderIdentity(private val provider: Any?) {
 }
 
 @Composable
-private fun LocalVideoSurface(callId: String, videoSurfaces: CallVideoSurfaceProvider, mirror: Boolean) {
+internal fun LocalVideoSurface(callId: String, videoSurfaces: CallVideoSurfaceProvider, mirror: Boolean) {
     key(callId, RendererProviderIdentity(videoSurfaces),
         RendererProviderIdentity(videoSurfaces.localRendererBindingIdentity)) {
         val owner = videoSurfaces

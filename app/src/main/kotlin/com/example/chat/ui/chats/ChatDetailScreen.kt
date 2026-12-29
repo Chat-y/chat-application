@@ -10,6 +10,10 @@ import com.example.chat.ui.kit.chatyPredictiveBack
 
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
+import kotlin.math.roundToInt
+import com.example.chat.ui.chats.detail.emojiPanelDockProbe
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
@@ -601,6 +605,15 @@ fun ChatDetailScreen(
     var clearConfirmOpen by remember(conversation.id, messageSessionIdentity) { mutableStateOf(false) }
     var clearBusy by remember(conversation.id, messageSessionIdentity) { mutableStateOf(false) }
     var emojiComposerOpen by remember(conversation.id, messageSessionIdentity) { mutableStateOf(false) }
+    // Emoji panel (owner, 2026-12-29): stands in for the keyboard at its height, inserts at the cursor, and keeps
+    // "Frequently used" per signed-in account.
+    var emojiSearchActive by remember(conversation.id, messageSessionIdentity) { mutableStateOf(false) }
+    val emojiDock = com.example.chat.ui.chats.detail.rememberEmojiPanelDock()
+    val composerSelection = remember(conversation.id, messageSessionIdentity) { com.example.chat.ui.chats.detail.ComposerSelectionState() }
+    val emojiPanelContext = androidx.compose.ui.platform.LocalContext.current
+    val emojiRecents = remember(currentUserId) {
+        com.example.chat.ui.chats.detail.EmojiRecentCache(com.example.chat.ui.chats.detail.EmojiRecentStore.forAccount(emojiPanelContext, currentUserId)).apply { initialize() }
+    }
     val composerFocusRequester = remember { FocusRequester() }
     val composerKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val composerFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -2199,6 +2212,7 @@ fun ChatDetailScreen(
                     // Previous/default outer composer padding:12dp horizontal,8dp vertical.
                     .padding(horizontal = 12.dp, vertical = composerAppearance.verticalPaddingDp.dp),
             ) {
+                androidx.compose.runtime.CompositionLocalProvider(com.example.chat.ui.chats.detail.LocalComposerSelection provides composerSelection) {
                 ChatEntryBar(
                     entryStyle = entryStyle,
                     colors = composerColors ?: ComposerColors.resolve(theme),
@@ -2210,21 +2224,30 @@ fun ChatDetailScreen(
                     emojiPickerOpen = emojiComposerOpen,
                     onEmoji = {
                         if (emojiComposerOpen) {
-                            // Keyboard first, then the picker gives way, so the composer does not drop and jump back.
+                            // Keyboard first, then the panel gives way once the keyboard covers it, so the composer
+                            // stays still. Previous: a fixed delay(140) before closing.
                             scope.launch {
                                 runCatching { composerFocusRequester.requestFocus() }
                                 composerKeyboard?.show()
-                                kotlinx.coroutines.delay(140)
+                                emojiDock.awaitKeyboardUp()
                                 emojiComposerOpen = false
                             }
                         } else {
                             composerFocusManager.clearFocus()
                             composerKeyboard?.hide()
+                            emojiSearchActive = false
                             emojiComposerOpen = true
                         }
                     },
                     textFocusRequester = composerFocusRequester,
-                    onTextInputFocused = { emojiComposerOpen = false },
+                    // Tapping the message box while the panel is up: the keyboard rises over the panel, then it closes.
+                    // Previous: onTextInputFocused = { emojiComposerOpen = false } (the box jumped down and back up).
+                    onTextInputFocused = {
+                        if (emojiComposerOpen) scope.launch {
+                            emojiDock.awaitKeyboardUp()
+                            emojiComposerOpen = false
+                        }
+                    },
                     onAttach = { attachmentSheetOpen = true },
                     onCamera = onCameraTap,
                     onGallery = onGalleryTap,
@@ -2292,6 +2315,7 @@ fun ChatDetailScreen(
                         }
                     },
                 )
+                } // LocalComposerSelection
             }
 
             }
@@ -2301,11 +2325,43 @@ fun ChatDetailScreen(
             if (emojiComposerOpen) {
                 com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = messageSessionIdentity, fillAvailable = false) {
                 // Previous registration retained inactive: androidx.activity.compose.BackHandler { emojiComposerOpen = false }
-                com.example.chat.ui.kit.ChatyPredictiveBackHandler { emojiComposerOpen = false }
-                ChatyEmojiPickerSheet(
+                com.example.chat.ui.kit.ChatyPredictiveBackHandler { emojiComposerOpen = false; emojiSearchActive = false }
+                // Owner, 2026-12-29: Gboard-style panel (category row, one scrolling grid with "Frequently used" first,
+                // bottom bar with ABC / Emoji / GIF / Sticker / backspace). Previous: ChatyEmojiPickerSheet(composerMode =
+                // true) with its "Message with emoji" header, keyboard key and separate recent tab.
+                val emojiScreenDp = com.example.chat.ui.chats.detail.emojiPanelScreenDp()
+                val emojiPanelDp = emojiDock.panelHeightDp(emojiScreenDp)
+                val emojiPickInto: (String) -> Unit = { emoji ->
+                    if (emoji.isNotEmpty()) {
+                        val (start, end) = composerSelection.selectionFor(composerText)
+                        val edit = com.example.chat.ui.chats.detail.ComposerEditing.insert(composerText, start, end, emoji)
+                        composerSelection.expect(edit)
+                        handleComposerChanged(edit.text)
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (emojiSearchActive) Modifier
+                            else Modifier
+                                .clipToBounds()
+                                // While the keyboard slides over or off the panel, only the part it leaves uncovered
+                                // takes space, so the message box stays still. Read at layout time: no recomposition.
+                                .layout { measurable, constraints ->
+                                    val full = (emojiPanelDp * density).roundToInt()
+                                    val placeable = measurable.measure(constraints.copy(minHeight = full, maxHeight = full))
+                                    val shown = (emojiDock.visibleHeightDp(emojiScreenDp) * density).roundToInt().coerceIn(0, placeable.height)
+                                    layout(placeable.width, shown) { placeable.placeRelative(0, 0) }
+                                },
+                        ),
+                ) {
+                com.example.chat.ui.chats.detail.ChatyEmojiKeyboardPanel(
                     theme = theme,
-                    reactionMode = false,
-                    composerMode = true,
+                    recentCache = emojiRecents,
+                    heightDp = emojiPanelDp,
+                    searchActive = emojiSearchActive,
+                    onSearchActiveChange = { emojiSearchActive = it },
                     onStickerSend = onStickerSend?.let { send -> { sticker -> if (isMessageSessionCurrent()) send(sticker) } },
                     gifApiKey = gifApiKey,
                     onGifSend = onGifSend?.let { send -> { gif -> if (isMessageSessionCurrent()) send(gif) } },
@@ -2313,33 +2369,31 @@ fun ChatDetailScreen(
                     headerColor = convPrefs.emojiHeaderColor?.let(::Color),
                     headerIconsColor = convPrefs.emojiHeaderIconsColor?.let(::Color),
                     backgroundColor = convPrefs.emojiPickerBgColor?.let(::Color),
-                    onEmojiPicked = { emoji ->
-                        if (emoji.isNotEmpty()) handleComposerChanged(composerText + emoji)
-                    },
-                    // Removes the last character, keeping whole emoji (and joined emoji) together.
+                    onEmoji = emojiPickInto,
+                    // Deletes the selection, or the one whole emoji or letter before the cursor.
                     onBackspace = {
-                        if (composerText.isNotEmpty()) {
-                            val it = java.text.BreakIterator.getCharacterInstance()
-                            it.setText(composerText)
-                            val end = it.last(); val start = it.previous().coerceAtLeast(0)
-                            handleComposerChanged(composerText.removeRange(start, end))
+                        val (start, end) = composerSelection.selectionFor(composerText)
+                        com.example.chat.ui.chats.detail.ComposerEditing.backspace(composerText, start, end)?.let { edit ->
+                            composerSelection.expect(edit)
+                            handleComposerChanged(edit.text)
                         }
                     },
-                    // Owner, 2026-12-25: the picker's keyboard button only closed the picker. It now opens the keyboard
-                    // straight away, as WhatsApp and Telegram do, and the picker gives way once the keyboard rises.
-                    onComposerDone = { result ->
-                        if (result.action == com.example.chat.ui.chats.detail.ChatyEmojiComposerAction.keyboard) {
-                            scope.launch {
-                                runCatching { composerFocusRequester.requestFocus() }
-                                composerKeyboard?.show()
-                                kotlinx.coroutines.delay(140)
-                                emojiComposerOpen = false
-                            }
-                        } else emojiComposerOpen = false
+                    // ABC: the keyboard comes up over the panel, which gives way once it is fully up.
+                    onKeyboard = {
+                        emojiSearchActive = false
+                        scope.launch {
+                            runCatching { composerFocusRequester.requestFocus() }
+                            composerKeyboard?.show()
+                            emojiDock.awaitKeyboardUp()
+                            emojiComposerOpen = false
+                        }
                     },
                 )
+                }
                             } // Emoji-panel presentation only.
             }
+            // Zero-height marker at the bottom of the chat: shows how far the keyboard lifts the message box.
+            Spacer(Modifier.fillMaxWidth().height(0.dp).emojiPanelDockProbe(emojiDock))
         }
 
             }

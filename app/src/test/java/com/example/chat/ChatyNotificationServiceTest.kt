@@ -83,4 +83,28 @@ class ChatyNotificationServiceTest {
         assertEquals(20, service.notifications.size)
         assertTrue(service.notifications.none { it.id in reviewedIds })
     }
+
+    @Test
+    fun unseenCountDrivesHomeRedDotAndClearsWhenSeen() {
+        val service = ChatyNotificationService()
+        assertEquals(0, service.unseen.value)
+        service.triggerEventNotification("One", "First")
+        service.triggerEventNotification("Two", "Second")
+        assertEquals(2, service.unseen.value)
+
+        var changes = 0
+        service.addListener { changes++ }
+        service.markAllSeen()
+        assertEquals(0, service.unseen.value)
+        assertEquals("Marking seen fires no listener", 0, changes)
+
+        service.triggerEventNotification("Three", "Third")
+        assertEquals(1, service.unseen.value)
+        // Clearing the unseen entry clears the dot; seen entries never come back as unseen.
+        service.clear(setOf(service.notifications.first().id))
+        assertEquals(0, service.unseen.value)
+        service.triggerEventNotification("Four", "Fourth")
+        service.clearAll()
+        assertEquals(0, service.unseen.value)
+    }
 }

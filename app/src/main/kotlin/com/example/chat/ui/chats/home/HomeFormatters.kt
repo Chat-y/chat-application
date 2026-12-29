@@ -79,8 +79,19 @@ object HomeFormatters {
         return "${two(z.dayOfMonth)}/${two(z.monthValue)}/${z.year}"
     }
 
-    /** Presence line for a contact's last-seen instant. Null input yields an
-     *  empty string so privacy rules stay in the caller's control. */
+    private val shortMonths = listOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    )
+
+    /** Presence line for a contact's last-seen instant, the one formatter for
+     *  every surface that shows last seen (chat header, chat list, contact
+     *  info), worded like WhatsApp and Telegram:
+     *  today -> "last seen today at 8:59 AM" · yesterday -> "last seen yesterday at 2:30 AM"
+     *  2-6 days ago -> "last seen Tuesday at 6:10 PM" · older -> "last seen 21 Dec at 9:04 PM",
+     *  with the year added when it is not this year ("last seen 21 Dec 2025 at 9:04 PM").
+     *  The clock follows the phone's 12/24-hour setting ([is24Hour]) and the locale.
+     *  A time slightly in the future (clock skew) counts as today. Null input
+     *  yields an empty string so privacy rules stay in the caller's control. */
     fun formatLastSeen(
         lastSeen: Instant?,
         now: Instant = Instant.now(),
@@ -89,23 +100,25 @@ object HomeFormatters {
         locale: Locale = Locale.getDefault(),
     ): String {
         if (lastSeen == null) return ""
-        val local = lastSeen.atZone(zone).toLocalDate()
-        val ref = now.atZone(zone).toLocalDate()
-        if (sameCalendarDay(local, ref)) {
-            return "last seen today at ${formatClockTime(lastSeen, zone, is24Hour, locale)}"
-        }
-        if (sameCalendarDay(local, ref.minusDays(1))) {
-            return "last seen yesterday at ${formatClockTime(lastSeen, zone, is24Hour, locale)}"
-        }
         val z = lastSeen.atZone(zone)
-        // R1-44: match formatConversationTimestamp - older dates follow the
-        // locale for non-English; English keeps the exact hardcoded output.
-        val dateText = if (!isEnglish(locale)) {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale).format(z)
-        } else {
-            "${two(z.dayOfMonth)}/${two(z.monthValue)}/${z.year}"
+        val local = z.toLocalDate()
+        val ref = now.atZone(zone).toLocalDate()
+        val clock = formatClockTime(lastSeen, zone, is24Hour, locale)
+        val diffDays = java.time.temporal.ChronoUnit.DAYS.between(local, ref)
+        if (diffDays <= 0L) return "last seen today at $clock"
+        if (diffDays == 1L) return "last seen yesterday at $clock"
+        if (diffDays in 2L..6L) {
+            val day = if (isEnglish(locale)) weekdays[z.dayOfWeek.value - 1]
+                else z.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+            return "last seen $day at $clock"
         }
-        return "last seen $dateText at ${formatClockTime(lastSeen, zone, is24Hour, locale)}"
+        val sameYear = local.year == ref.year
+        val dateText = if (isEnglish(locale)) {
+            "${z.dayOfMonth} ${shortMonths[z.monthValue - 1]}" + if (sameYear) "" else " ${z.year}"
+        } else {
+            DateTimeFormatter.ofPattern(if (sameYear) "d MMM" else "d MMM yyyy", locale).format(z)
+        }
+        return "last seen $dateText at $clock"
     }
 
     /** Elapsed relative time for conversation entries when the `elapsedTime`

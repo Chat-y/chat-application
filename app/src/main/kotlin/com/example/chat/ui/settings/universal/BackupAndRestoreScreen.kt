@@ -80,6 +80,7 @@ fun BackupAndRestoreScreen(
     onBack: () -> Unit,
     onMessage: (String) -> Unit = {},
     conversationsSnapshot: () -> List<Map<String, Any?>> = { emptyList() },
+    onOpenCloudBackup: (() -> Unit)? = null,
 ) {
     val ownerApi = com.example.chat.ServiceLocator.apiBackend
     var ownerRevision by remember(ownerApi) { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -345,6 +346,17 @@ fun BackupAndRestoreScreen(
     }
 
     SettingsPage(title = "Backup and restore", onBack = onBack) {
+        if (onOpenCloudBackup != null) {
+            SettingsSection(title = "Chat backup") {
+                BackupRow(
+                    icon = Icons.Rounded.CloudUpload,
+                    title = "Back up chats to Chaty",
+                    subtitle = "Messages, chats and media, end-to-end encrypted with your password or 64-digit key. Restore on a new phone.",
+                    busy = false,
+                    onClick = onOpenCloudBackup,
+                )
+            }
+        }
         SettingsSection(title = null) {
             com.example.chat.ui.kit.GbSettingRow(
                 title = "Include chat appearance", subtitle = "Bubble, colour and message box choices",

@@ -47,16 +47,21 @@ data class GroupMeetingParticipant(
     val initials: String,
     val isSpeaking: Boolean = false,
     val isMuted: Boolean = false,
+    /** A short line under the name, such as "Connecting…". Empty shows nothing. */
+    val status: String = "",
+    /** The person's camera, when it is on; their portrait shows otherwise. */
+    val video: (@Composable () -> Unit)? = null,
 )
 
 /**
- * How a group call looks in each design. Chaty has no group calling yet, so only the design preview
- * shows this, and it says so there. The person speaking is outlined, never marked by hue alone.
+ * How a group call looks in each design: the design preview and live group calls (owner, 2026-12-29).
+ * The person speaking is outlined, never marked by hue alone.
  */
 @Composable
 internal fun BundleGroupMeetingView(
     bundleId: CallBundleId, title: String, durationSeconds: Int,
     participants: List<GroupMeetingParticipant>, controls: List<CallControlItem>, onLeave: () -> Unit,
+    subtitle: String? = null,
 ) {
     val lead = participants.firstOrNull { it.isSpeaking } ?: participants.firstOrNull() ?: return
     val person = CallPerson(lead.displayName, lead.initials)
@@ -66,7 +71,7 @@ internal fun BundleGroupMeetingView(
             side = 16.dp, topInset = 20.dp,
             identity = { roomy ->
                 Text(title, Modifier.semantics { heading() }, color = palette.ink, fontSize = 22.sp, fontWeight = FontWeight.W700)
-                Text("${participants.size} people · ${formatCallDuration(durationSeconds)}", color = palette.inkSoft, fontSize = 15.sp)
+                Text(subtitle ?: "${participants.size} people · ${formatCallDuration(durationSeconds)}", color = palette.inkSoft, fontSize = 15.sp)
                 Spacer(Modifier.height(16.dp))
                 ParticipantTiles(bundleId, participants, palette, if (roomy) Modifier.weight(1f) else Modifier.height(320.dp))
                 Spacer(Modifier.height(12.dp))
@@ -96,11 +101,16 @@ private fun ParticipantTiles(bundle: CallBundleId, people: List<GroupMeetingPart
                             .semantics(mergeDescendants = true) { stateDescription = if (p.isSpeaking) "Speaking" else if (p.isMuted) "Muted" else "Listening" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        CallPortrait(CallPerson(p.displayName, p.initials), 72.dp, palette,
+                        val camera = p.video
+                        if (camera != null) Box(Modifier.fillMaxSize()) { camera() }
+                        else CallPortrait(CallPerson(p.displayName, p.initials), 72.dp, palette,
                             shape = if (bundle == CallBundleId.GOOGLE_PHONE_LATEST) CookieShape else CircleShape)
-                        Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.displayName, Modifier.weight(1f, fill = false), color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.W600, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (p.isMuted) { Spacer(Modifier.width(6.dp)); ChatyIcon(ChatyIconId.microphoneOff, Modifier.size(16.dp), size = 16.dp, color = palette.ink) }
+                        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(p.displayName, Modifier.weight(1f, fill = false), color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.W600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (p.isMuted) { Spacer(Modifier.width(6.dp)); ChatyIcon(ChatyIconId.microphoneOff, Modifier.size(16.dp), size = 16.dp, color = palette.ink) }
+                            }
+                            if (p.status.isNotEmpty()) Text(p.status, color = palette.inkSoft, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }

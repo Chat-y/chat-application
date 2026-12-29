@@ -126,6 +126,11 @@ class ApiEncryptedAttachmentClient(
             // is caught here rather than orphaning a completed temporary file.
             val output = File.createTempFile("chaty-ciphertext-", ".part", directory)
             try {
+                // 1 MB or more: parallel, resumable byte ranges first; anything else keeps the single stream below.
+                if (frozen.parallelInto(attachmentId, directory, maxBytes, output, requireOwner)) {
+                    currentCoroutineContext().ensureActive(); requireOwner()
+                    return output
+                }
                 withContext(Dispatchers.IO) {
                 requireOwner()
                 currentCoroutineContext().ensureActive()
@@ -179,6 +184,41 @@ class ApiEncryptedAttachmentClient(
             require(attachmentId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid attachment identity." }
             frozen.confirmDelivered(attachmentId) { requireOwner(); requireReceipt() }
             requireOwner(); requireReceipt()
+        }
+    }
+
+    /**
+     * Parallel byte-range download of a ciphertext of 1 MB or more ([maxBytes] is its exact sealed size from the
+     * descriptor) into [output]. The parts so far live beside it as "rx-<id>.cipher.pdl*" in the account's own folder,
+     * so a dropped network or a killed app resumes; they are removed when the file is finished, and leftovers after
+     * three days. The codec still authenticates every frame and the plaintext digest afterwards, so a bad byte can
+     * never be shown. False = use the single download (small file, no exact ranges, 404 on this mount, file changed).
+     */
+    internal suspend fun parallelInto(attachmentId: String, directory: File, maxBytes: Long, output: File, requireOwner: () -> Unit): Boolean {
+        if (maxBytes < com.example.chat.data.media.ParallelRangeDownloader.MIN_BYTES) return false
+        com.example.chat.data.media.ParallelRangeDownloader.sweepStale(directory, prefix = "rx-")
+        val dest = File(directory, "rx-$attachmentId.cipher")
+        val headers = buildMap {
+            put("x-tenant-id", tenantId())
+            token()?.let { put("Authorization", "Bearer $it") }
+        }
+        // The API base may be plain http in development; the single download below has never required https either.
+        val engine = com.example.chat.data.media.ParallelRangeDownloader(client, requireHttps = false)
+        val outcome = try {
+            engine.download("${base()}/e2ee/attachments/$attachmentId", dest, maxBytes, headers, sizeHint = maxBytes,
+                isCurrent = { runCatching { requireOwner() }.isSuccess })
+        } catch (e: com.example.chat.data.media.ParallelRangeDownloader.TooLarge) {
+            throw IllegalStateException("Ciphertext exceeds the download limit.")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            requireOwner(); throw e
+        }
+        return when (outcome) {
+            is com.example.chat.data.media.ParallelRangeDownloader.Outcome.Done -> {
+                // Same folder, so a rename replaces the empty temp file in one step (java.nio needs API 26; minSdk is 24).
+                if (!dest.renameTo(output)) { dest.delete(); throw java.io.IOException("Ciphertext could not be moved into place.") }
+                true
+            }
+            is com.example.chat.data.media.ParallelRangeDownloader.Outcome.Fallback -> false
         }
     }
 

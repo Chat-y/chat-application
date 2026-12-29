@@ -154,6 +154,7 @@ class ApiBackendService(
         restApiBaseUrl = { config.restApiBaseUrl },
         tenantId = { config.tenantId },
         token = { session.token },
+        pushKey = { com.example.chat.notifications.PushPreviewKeys.get(appContext) },
     )
 
     private val subscriptionClient = ApiSubscriptionClient(
@@ -190,6 +191,7 @@ class ApiBackendService(
             require(id != expected.userId) { "You cannot block yourself." }
             val client = contactsPlane(expected)
             if (blocked) client.blockUser(id) else client.unblock(id)
+            runCatching { com.example.chat.ServiceLocator.blockedCallers.noteChange(id, blocked) }
             check(authSnapshot() === expected) { "Account changed. Result was not applied." }
         }
 
@@ -1423,6 +1425,7 @@ class ApiBackendService(
 
     fun configureSnapshotCache(store: SnapshotCacheStore) {
         snapshotCoordinator = ApiSnapshotCacheCoordinator(store)
+        restoredHistory.attach(store)
     }
 
     private fun resetSyncTracking() {
@@ -1504,6 +1507,8 @@ class ApiBackendService(
     private suspend fun hydrateLocalStateForScope(expected: ApiAccountScope) {
         val coord = snapshotCoordinator ?: return
         val ns = snapshotNamespaceFor(expected) ?: return
+        if (authSnapshot() !== expected) return
+        withContext(Dispatchers.IO) { restoredHistory.ensureLoaded(ns) }
         if (authSnapshot() !== expected) return
         val cachedConversations = withContext(Dispatchers.IO) { coord.readConversations(ns) }
         val cachedUsers = withContext(Dispatchers.IO) { coord.readUsers(ns) }
@@ -1617,6 +1622,19 @@ class ApiBackendService(
             else legacy?.invoke(message, title, muted || locallyMuted)
         }
     }
+    /** Owner, 2026-12-29 (closed app showed "Chaty / New message"): shows a message that arrived as an encrypted push
+     *  preview, before any network work. It takes the normal notification path, so mute, vault, app lock, the open
+     *  chat and the preview setting all apply, and the later sync does not notify the same message again. */
+    suspend fun showPushPreview(owner: ApiAccountScope, message: ChatMessage, fallbackTitle: String): Boolean {
+        if (DemoMode.active || authSnapshot() !== owner || owner.token.isNullOrBlank()) return false
+        if (synchronized(chatLock) { _conversations.isEmpty() }) {
+            try { hydrateLocalStateForScope(owner) } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {}
+        }
+        if (authSnapshot() !== owner) return false
+        val title = conversationTitle(message.conversationId)?.takeIf { it.isNotBlank() } ?: fallbackTitle
+        emitIncomingMessage(owner, message, title, false)
+        return true
+    }
     // Process lifecycle owns this UI catch-up loop, never the sticky socket service.
     @Volatile private var syncForeground = false
     @Volatile private var syncRunning = false
@@ -1690,7 +1708,10 @@ class ApiBackendService(
     }
 
     fun getMessages(chatId: String): List<ChatMessage> {
-        val list = synchronized(chatLock) { (_messages[chatId] ?: emptyList()).toList() }
+        // Cloud backup (owner, 2026-12-29): restored messages older than what the app holds for the chat are shown
+        // before it. Nothing changes for chats without restored history.
+        val live = synchronized(chatLock) { (_messages[chatId] ?: emptyList()).toList() }
+        val list = restoredHistory.withOlderHistory(chatId, live) { snapshotNamespaceFor(authSnapshot()) }
         val state = localState("msg").optJSONObject(chatId) ?: return list
         return list.map { m ->
             val o = state.optJSONObject(m.id) ?: return@map m
@@ -2510,6 +2531,7 @@ class ApiBackendService(
         notifyGone(gone)
         schedulePersistRoomMessages(chatId)
         schedulePersistConversations()
+        snapshotNamespaceFor(authSnapshot())?.let { ns -> chatScope.launch(Dispatchers.IO) { restoredHistory.forget(ns, chatId, messageId) } }
         notifyChatListeners()
         withContext(Dispatchers.IO) { chat.deleteMessage(chatId, messageId) }
     }
@@ -2543,6 +2565,7 @@ class ApiBackendService(
             // schedulePersistConversations()
             schedulePersistRoomMessages(chatId, expectedScope)
             schedulePersistConversations(expectedScope)
+            snapshotNamespaceFor(expectedScope)?.let { ns -> chatScope.launch(Dispatchers.IO) { restoredHistory.clearRoom(ns, chatId) } }
             notifyChatListeners()
         }
         return applied
@@ -4140,6 +4163,16 @@ class ApiBackendService(
     fun clearReauthenticationOrigin() {reauthenticationOrigin=null}
     fun signOut(forExpiredSession: Boolean = false) {
         if(!forExpiredSession) reauthenticationOrigin=null
+        // Security review 2026-12-28 (A4): sign-out cleared only this phone, so a refresh token copied earlier kept
+        // working. The server session is now ended as well (best effort; local sign-out never waits on it).
+        if (!forExpiredSession && !isDemoSession) runCatching { revokeServerSession(authSnapshot()) }
+        // Cloud backup: a signed-out account's backup key and scheduled backups don't stay on this phone.
+        if (!forExpiredSession && !isDemoSession) runCatching {
+            cloudBackupNamespace()?.let { ns ->
+                com.example.chat.data.backup.CloudBackupWorker.cancel(appContext, ns)
+                com.example.chat.data.backup.CloudBackupSettings(appContext).forgetKey(ns)
+            }
+        }
         resetSyncTracking()
         val activeKey = currentAccountKey()
         val oldHash = currentAccountHash()
@@ -4193,6 +4226,25 @@ class ApiBackendService(
         notifyChatListeners()
     }
 
+    /** Ends this sign-in's session on the server: DELETE /auth/sessions/{sid}, sid read from the access token. */
+    private fun revokeServerSession(scope: ApiAccountScope) {
+        val token = scope.token?.takeIf { it.isNotBlank() } ?: return
+        val sid = runCatching {
+            val part = token.split('.').getOrNull(1) ?: return
+            val json = String(android.util.Base64.decode(part, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)
+            org.json.JSONObject(json).optString("sid")
+        }.getOrNull()?.takeIf { runCatching { java.util.UUID.fromString(it).toString() == it }.getOrDefault(false) } ?: return
+        val base = scope.baseUrl.trimEnd('/').takeIf { it.startsWith("https://") || it.startsWith("http://127.0.0.1") || it.startsWith("http://10.0.2.2") } ?: return
+        val headers = mapOf("Authorization" to "Bearer $token", "x-tenant-id" to scope.tenantId)
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val transport = OkHttpApiTransport(allowRedirects = false)
+                val first = transport.execute("DELETE", "$base/auth/sessions/$sid", headers, null)
+                if (first.first == 404 && !base.endsWith("/api/v1")) transport.execute("DELETE", "$base/api/v1/auth/sessions/$sid", headers, null)
+            }
+        }
+    }
+
     // ---- Access-token refresh (/auth/refresh) ----
     // Access tokens live ACCESS_TOKEN_EXPIRE_MINUTES (15 by default on the secure
     // backend). Without a refresh every request starts failing with 401 shortly
@@ -4219,6 +4271,101 @@ class ApiBackendService(
         if (published) notifyChatListeners()
         return published
     }
+
+    // ---- Cloud chat backup (owner, 2026-12-29) ----
+
+    /** Messages restored from a cloud backup; see [com.example.chat.data.backup.RestoredChatHistory]. */
+    val restoredHistory: com.example.chat.data.backup.RestoredChatHistory by lazy { com.example.chat.data.backup.RestoredChatHistory() }
+
+    /** The account's non-secret storage namespace (a hash), or null for the demo account or when signed out. */
+    fun cloudBackupNamespace(expected: ApiAccountScope = authSnapshot()): String? = snapshotNamespaceFor(expected)
+
+    /** Everything this phone holds of the account's chats, for a cloud backup: the chat list, people, every chat's
+     *  messages (cached pages and restored history included; unsent drafts of messages excluded), the per-chat and
+     *  per-message local state and drafts. Null when the account changed. */
+    suspend fun cloudBackupContent(expected: ApiAccountScope, createdAt: String): com.example.chat.data.backup.CloudBackupArchive.Content? {
+        if (authSnapshot() !== expected) return null
+        val ns = snapshotNamespaceFor(expected) ?: return null
+        val uid = expected.userId ?: return null
+        hydrateLocalStateForScope(expected)
+        for (roomId in synchronized(chatLock) { _conversations.map { it.id } }) hydrateRoomMessagesFromCacheIfNeeded(roomId, expected)
+        if (authSnapshot() !== expected) return null
+        var content: com.example.chat.data.backup.CloudBackupArchive.Content? = null
+        withAuthScope(expected) {
+            val (convs, users, messages) = synchronized(chatLock) {
+                val rooms = _conversations.filter { it.id.isNotBlank() && !it.isTask }.distinctBy { it.id }
+                Triple(rooms, _users.toList(), rooms.associate { c -> c.id to (_messages[c.id] ?: emptyList()).toList() })
+            }
+            val withHistory = messages.mapValues { (roomId, live) ->
+                com.example.chat.data.backup.RestoredChatHistory.merge(restoredHistory.messagesFor(ns, roomId), live)
+                    .filter { it.id.isNotBlank() && !it.id.startsWith("temp_") }
+            }.filterValues { it.isNotEmpty() }
+            fun stateMap(o: org.json.JSONObject): Map<String, Any?> =
+                com.example.chat.ui.settings.universal.BackupRestoreLogic.fromJson(o.toString())
+            content = com.example.chat.data.backup.CloudBackupArchive.Content(
+                accountId = uid,
+                createdAt = createdAt,
+                conversations = convs,
+                users = users,
+                messages = withHistory,
+                conversationState = stateMap(localState("conv")),
+                messageState = stateMap(localState("msg")),
+                drafts = currentAccountKey()?.let { multiAccount.allDraftsFor(it) }.orEmpty().filterValues { it.isNotBlank() },
+            )
+        }
+        return content
+    }
+
+    /** Puts a restored cloud backup into the app: missing chats and people are added, every chat's messages are kept
+     *  as restored history (the server's copy still wins for what the server has), and local state and drafts the
+     *  phone does not have yet are filled in. Returns false when the account changed. */
+    suspend fun applyCloudRestore(content: com.example.chat.data.backup.CloudBackupArchive.Content, expected: ApiAccountScope): Boolean {
+        if (authSnapshot() !== expected) return false
+        val ns = snapshotNamespaceFor(expected) ?: return false
+        withContext(Dispatchers.IO) {
+            restoredHistory.ensureLoaded(ns)
+            for ((roomId, list) in content.messages) restoredHistory.put(ns, roomId, list)
+        }
+        if (authSnapshot() !== expected) return false
+        val applied = withAuthScope(expected) {
+            synchronized(chatLock) {
+                val knownRooms = _conversations.map { it.id }.toHashSet()
+                content.conversations.filter { it.id.isNotBlank() && it.id !in knownRooms && !it.isTask }.forEach { _conversations.add(it) }
+                val knownUsers = _users.map { it.id }.toHashSet()
+                content.users.filter { it.id.isNotBlank() && it.id !in knownUsers }.forEach { _users.add(it) }
+                for ((roomId, list) in content.messages) {
+                    val have = _messages[roomId].orEmpty().map { it.id }.toHashSet()
+                    mergeCachedMessagesIntoRoomLocked(roomId, list.filter { it.id !in have })
+                }
+            }
+            for ((kind, restored) in listOf("conv" to content.conversationState, "msg" to content.messageState)) {
+                if (restored.isEmpty()) continue
+                synchronized(localStateLock) {
+                    val state = org.json.JSONObject(localState(kind).toString())
+                    for ((id, value) in restored) {
+                        if (!state.has(id) && value is Map<*, *>) {
+                            state.put(id, org.json.JSONObject(com.example.chat.ui.settings.universal.BackupRestoreLogic.toJson(value)))
+                        }
+                    }
+                    saveLocalState(kind, state)
+                }
+            }
+            currentAccountKey()?.let { key ->
+                for ((roomId, draft) in content.drafts) {
+                    if (draft.isNotBlank() && multiAccount.draftFor(key, roomId).isNullOrEmpty()) multiAccount.saveDraft(key, roomId, draft)
+                }
+            }
+        }
+        if (!applied) return false
+        schedulePersistConversations(expected)
+        schedulePersistUsers(expected)
+        for (roomId in content.messages.keys) schedulePersistRoomMessages(roomId, expected)
+        notifyChatListeners()
+        return true
+    }
+
+    /** Total messages this phone holds right now for the account (for the restore offer after sign-in). */
+    fun localMessageCount(): Int = synchronized(chatLock) { _messages.values.sumOf { it.size } }
 
     fun persistAccountConversationSnapshot() {
         val key = currentAccountKey() ?: return
@@ -4606,8 +4753,11 @@ class ApiBackendService(
     suspend fun ensureFreshToken(expected: ApiAccountScope = authSnapshot()): ApiAccountScope? {
         if (authSnapshot() !== expected) return null
         val current = expected.token ?: return null
-        if (System.currentTimeMillis() - lastAdoptEpochMs < 60_000L) return expected.takeIf { authSnapshot() === it }
         val remaining = auth.secondsUntilExpiry(current) ?: return expected.takeIf { authSnapshot() === it }
+        // Owner, 2026-12-29: a cold start that restores the session from the account registry counts as an adopt, and
+        // the 60 s skip then kept a long-expired token, so a push in that minute could not confirm delivery. The skip
+        // now applies only while the token is still valid. Prior order: this check came before reading [remaining].
+        if (remaining > 0 && System.currentTimeMillis() - lastAdoptEpochMs < 60_000L) return expected.takeIf { authSnapshot() === it }
         if (remaining > REFRESH_MARGIN_SECONDS || (remaining > 0 && isCallActive())) return expected.takeIf { authSnapshot() === it }
         var refreshedOwner: ApiAccountScope? = null
         performRefresh(force = false, expected = expected, onRefreshed = { refreshedOwner = it })

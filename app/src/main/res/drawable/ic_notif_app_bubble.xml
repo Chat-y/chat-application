@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Outline version (owner, 2026-12-25: notification marks are outlines, never filled). -->
+<!-- Status bar mark, white on transparent. Bubble: two chat bubbles in conversation. Each mark has its own silhouette so it reads at status-bar size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M12,3.4C7.25,3.4 3.4,7.03 3.4,11.5c0,2.08 0.83,3.98 2.2,5.42L4.9,20.3l3.55,-1.32c1.06,0.36 2.25,0.56 3.55,0.56c4.75,0 8.6,-3.63 8.6,-8.04S16.75,3.4 12,3.4z"/>
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M8,11.5h8"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M5,4.5h8.5a1.5,1.5 0 0,1 1.5,1.5v6a1.5,1.5 0 0,1 -1.5,1.5h-6.5l-3.5,3v-10.5a1.5,1.5 0 0,1 1.5,-1.5z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M17.5,8.5h1.5a1.5,1.5 0 0,1 1.5,1.5v10.5l-3.3,-2.7h-6.7a1.5,1.5 0 0,1 -1.5,-1.5v-0.8"/>
 </vector>

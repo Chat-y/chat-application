@@ -11,7 +11,10 @@ class CallA11ySourceContractTest {
         return listOf(File(path), File("../$path")).first { it.exists() }.readText()
     }
     @Test fun localPreviewSwitchUses48DpButtonWithExistingCallback() {
-        val switch = source().substringAfter("// Draggable local preview PiP").substringBefore("private fun MissingCall")
+        // The self view moved into the shared video stage (rounded, draggable, swappable).
+        val stagePath = "app/src/main/kotlin/com/example/chat/ui/calls/CallVideoStage.kt"
+        val stage = listOf(File(stagePath), File("../$stagePath")).first { it.exists() }.readText()
+        val switch = stage.substringAfter("// Draggable local preview PiP").substringBefore("private fun SelfStandIn")
         assertTrue(switch.contains("IconButton(onClick = onSwitchCamera,"))
         assertTrue(switch.contains(".size(48.dp)"))
         assertTrue(switch.contains("semanticLabel = \"Switch camera\""))

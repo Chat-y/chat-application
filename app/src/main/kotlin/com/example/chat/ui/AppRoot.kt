@@ -452,7 +452,13 @@ fun AppRoot() {
             if (mayOpen()) {
                 if (mayOpen()) {
                     com.example.chat.notifications.ChatyNotifications.consumeOpenRoom(request)
-                    if (target != null) {
+                    // Security review 2026-12-28 (A1): a locked or vault chat never opens straight from a notification;
+                    // it goes to the locked-chats screen, which asks for the unlock first, as opening it there does.
+                    val locked = target != null && (ServiceLocator.preferencesController.isConversationProtected(target.id) ||
+                        ServiceLocator.hiddenVaultController.isConversationLocked(target.id))
+                    if (locked) {
+                        route = AuthRoute.HiddenVault
+                    } else if (target != null) {
                         api.setActiveConversation(target.id)
                         selectedInitialMessageId = null
                         selectedConversation = target

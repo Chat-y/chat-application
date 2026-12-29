@@ -23,6 +23,8 @@ data class TransferItem(
     val etaSeconds: Long?,
     val status: TransferStatus,
     val updatedAtElapsedMs: Long,
+    /** Local work before the upload (a video being shrunk). Shown as progress, never counted as data used. */
+    val preparing: Boolean = false,
 ) {
     val progress: Float?
         get() = totalBytes?.takeIf { it > 0 }?.let {
@@ -63,6 +65,7 @@ class TransferMonitor(context: Context) {
         kind: TransferKind,
         totalBytes: Long?,
         name: String = kind.name,
+        preparing: Boolean = false,
     ): String = synchronized(lock) {
         val id = UUID.randomUUID().toString()
         active[id] = TransferItem(
@@ -77,6 +80,7 @@ class TransferMonitor(context: Context) {
             etaSeconds = null,
             status = TransferStatus.active,
             updatedAtElapsedMs = SystemClock.elapsedRealtime(),
+            preparing = preparing,
         )
         publish()
         id
@@ -100,7 +104,7 @@ class TransferMonitor(context: Context) {
             etaSeconds = if (remaining != null && rate > 0) remaining / rate else null,
             updatedAtElapsedMs = now,
         )
-        if (delta > 0L) {
+        if (delta > 0L && !old.preparing) {
             val current = _totals.value
             val next = when (old.direction) {
                 TransferDirection.upload -> current.copy(uploadedBytes = current.uploadedBytes + delta)
@@ -124,6 +128,7 @@ class TransferMonitor(context: Context) {
 
     fun finish(id: String, status: TransferStatus = TransferStatus.completed) = synchronized(lock) {
         val old = active.remove(id) ?: return
+        if (old.preparing) { publish(); return } // No bytes moved: nothing for the data usage history.
         val actual = old.transferredBytes.coerceAtLeast(0L)
         // Progress callbacks have already accounted for the actual bytes, including
         // interrupted transfers. Persist the final in-memory totals on completion/exit.

@@ -26,15 +26,15 @@ class ContactInfoLogicContractTest {
     @Test fun todayBranchFollowsInjectedZone() { // R2-05, R2-08
         val seen = Instant.parse("2026-11-15T18:40:00Z") // 00:10 on 16 Nov in Asia/Kolkata
         val kolkata = ZoneId.of("Asia/Kolkata")
-        assertEquals("Last seen 16/11/2026 at 00:10", label(seen = seen, zone = kolkata, at = Instant.parse("2026-11-16T00:00:00Z").plusSeconds(60 * 60 * 24)))
+        assertEquals("Last seen yesterday at 00:10", label(seen = seen, zone = kolkata, at = Instant.parse("2026-11-16T00:00:00Z").plusSeconds(60 * 60 * 24)))
         assertEquals("Last seen today at 18:40", label(seen = seen, zone = utc, at = Instant.parse("2026-11-15T19:00:00Z")))
     }
     @Test fun dstBoundaryUsesZoneRules() { // R2-06
         val ny = ZoneId.of("America/New_York")
         val seen = Instant.parse("2026-03-08T07:30:00Z") // 03:30 EDT after the spring-forward gap
-        assertEquals("Last seen 8/3/2026 at 03:30", label(seen = seen, zone = ny, at = Instant.parse("2026-03-09T12:00:00Z")))
+        assertEquals("Last seen yesterday at 03:30", label(seen = seen, zone = ny, at = Instant.parse("2026-03-09T12:00:00Z")))
     }
-    @Test fun leapDayKept() { assertEquals("Last seen 29/2/2028 at 10:00", label(seen = Instant.parse("2028-02-29T10:00:00Z"), at = Instant.parse("2028-03-05T00:00:00Z"))) } // R2-07
+    @Test fun leapDayKept() { assertEquals("Last seen Tuesday at 10:00", label(seen = Instant.parse("2028-02-29T10:00:00Z"), at = Instant.parse("2028-03-05T00:00:00Z"))) } // R2-07
     @Test fun futureLastSeenClamped() { assertEquals("Last seen today at 12:00", label(seen = now.plusSeconds(3600))) } // R1-11
 
     @Test fun deletedFixturesExcluded() { // R2-09, R2-10, R2-11

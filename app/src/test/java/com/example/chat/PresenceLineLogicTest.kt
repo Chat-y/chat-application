@@ -72,7 +72,7 @@ class PresenceLineLogicTest {
         for ((instant, expected) in listOf(
             "2026-11-08T06:30:00Z" to "last seen today at 12:00",
             "2026-11-07T06:30:00Z" to "last seen yesterday at 12:00",
-            "2026-11-01T15:35:00Z" to "last seen 01/11/2026 at 21:05",
+            "2026-11-01T15:35:00Z" to "last seen 1 Nov at 21:05",
         )) {
             assertEquals(expected, PresenceLineLogic.headerText(false, Instant.parse(instant), null,
                 now, zone, is24Hour = true))

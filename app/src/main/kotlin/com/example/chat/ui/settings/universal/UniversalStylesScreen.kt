@@ -173,6 +173,13 @@ fun UniversalStylesScreen(
     val notifContext = androidx.compose.ui.platform.LocalContext.current
     val notifPrefs = remember { notifContext.getSharedPreferences("chaty_notification_style", android.content.Context.MODE_PRIVATE) }
     var notifMark by remember { mutableStateOf(notifPrefs.getString(com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARK_KEY, "app") ?: "app") }
+    // A preset chosen before its name was kept for the push process: store it once so notifications use it.
+    LaunchedEffect(prefs.notificationIcon) {
+        if (notifPrefs.getBoolean("preset_chosen", false) &&
+            notifPrefs.getString(com.example.chat.notifications.ChatyNotificationPoster.PRESET_NAME_KEY, null) != prefs.notificationIcon) {
+            notifPrefs.edit().putString(com.example.chat.notifications.ChatyNotificationPoster.PRESET_NAME_KEY, prefs.notificationIcon).apply()
+        }
+    }
   androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     SettingsPage(title = "App icon, fonts and emoji", onBack = onBack) {
         // Notification icon picker section removed: the existing Notification icon row below now sets the status bar icon (owner, 2026-12-25).
@@ -352,7 +359,7 @@ fun UniversalStylesScreen(
         val marks = com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARKS
         // The coloured notification icons are back (owner, 2026-12-25: "who told you to remove them"), listed after the
         // status bar shapes; picking one saves it exactly as before.
-        val presetIds = ChatyNotificationIconPresets.values.map { "preset:" + it.name }
+        val presetIds = ChatyNotificationIconPresets.pickerValues(prefs.notificationIcon).map { "preset:" + it.name }
         val currentValue = if (notifMark == "app" && prefs.notificationIcon.isNotBlank() && notifPrefs.getBoolean("preset_chosen", false)) "preset:" + prefs.notificationIcon else notifMark
         com.example.chat.ui.kit.ChatySingleChoiceModal(
             title = "Select notification icon", value = currentValue,
@@ -362,7 +369,10 @@ fun UniversalStylesScreen(
             onApply = { chosen ->
                 if (chosen.startsWith("preset:")) {
                     preferences.updateUniversal(preferences.universal.copy(notificationIcon = chosen.removePrefix("preset:")))
-                    notifPrefs.edit().putBoolean("preset_chosen", true).putString(com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARK_KEY, "app").apply()
+                    notifPrefs.edit().putBoolean("preset_chosen", true).putString(com.example.chat.notifications.ChatyNotificationPoster.NOTIFICATION_MARK_KEY, "app")
+                        .putString(com.example.chat.notifications.ChatyNotificationPoster.PRESET_NAME_KEY, chosen.removePrefix("preset:")).apply()
+                    // The status bar icon now follows the preset's glyph and colour.
+                    com.example.chat.notifications.ChatyNotificationPoster.refreshAppIconMark(notifContext)
                     notifMark = "app"
                     onMessage("Notification icon updated.")
                     sheet = 0
@@ -378,7 +388,11 @@ fun UniversalStylesScreen(
             previewBuilder = { id ->
                 if (id.startsWith("preset:")) {
                     val preset = ChatyNotificationIconPresets.values.first { it.name == id.removePrefix("preset:") }
-                    Icon(notificationGlyphIcon(preset.iconKey), contentDescription = preset.name, tint = Color(preset.colorArgb), modifier = Modifier.size(24.dp))
+                    // Preview the status bar mark this preset shows as, in its colour.
+                    val presetMark = com.example.chat.notifications.ChatyNotificationPoster.markDrawable(ChatyNotificationIconPresets.statusMarkId(preset.iconKey))
+                    if (presetMark != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(presetMark), contentDescription = preset.name,
+                        modifier = Modifier.size(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color(preset.colorArgb)))
+                    else Icon(notificationGlyphIcon(preset.iconKey), contentDescription = preset.name, tint = Color(preset.colorArgb), modifier = Modifier.size(24.dp))
                     return@ChatySingleChoiceModal
                 }
                 // Outline marks on a quiet glass tile (owner, 2026-12-25: no filled colour; the outline carries the colour).

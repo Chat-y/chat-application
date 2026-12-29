@@ -35,9 +35,9 @@ interface AudioSegmentSink {
 
 class AacJoinException(message: String) : Exception(message)
 
-/** Join AAC segments into one stream without re-encoding. Pure logic, no Android types, so it is JVM-testable.
+/** Join AAC or Opus segments into one stream without re-encoding. Pure logic, no Android types, so it is JVM-testable.
  *  Each later segment is shifted by the end time of the previous one, where the end time is the last sample time
- *  plus one frame (1024 samples at the segment sample rate). Fails, never guesses, when formats differ. */
+ *  plus one frame (AAC: 1024 samples at the segment sample rate; Opus: 20 ms). Fails, never guesses, when formats differ. */
 object AacSegmentJoiner {
     private const val FRAME_SAMPLES = 1024L
 
@@ -65,7 +65,7 @@ object AacSegmentJoiner {
                     count++; written++
                 }
                 if (count == 0) throw AacJoinException("A recording part has no audio.")
-                offsetUs += lastUs + frameUs(first.sampleRate)
+                offsetUs += lastUs + VoiceNoteFormat.frameUs(first.mime, first.sampleRate)
             }
             sink.finish()
         } catch (e: Throwable) {
@@ -79,7 +79,9 @@ object AacSegmentJoiner {
     fun frameUs(sampleRate: Int): Long = FRAME_SAMPLES * 1_000_000L / sampleRate.coerceAtLeast(1)
 }
 
-/** Android adapters over MediaExtractor and MediaMuxer. Copies compressed samples, no decode or encode. */
+/** Android adapters over MediaExtractor and MediaMuxer. Copies compressed samples, no decode or encode.
+ *  AAC parts are written to MPEG-4, Opus parts to Ogg (MediaMuxer Ogg output exists from API 29, the same floor
+ *  as Opus recording). */
 object AndroidAacJoin {
     fun join(segmentPaths: List<String>, outputPath: String) {
         val extractors = mutableListOf<android.media.MediaExtractor>()
@@ -103,12 +105,15 @@ object AndroidAacJoin {
                     )
                     override fun samples(): Sequence<AudioSample> = sequence {
                         val buf = java.nio.ByteBuffer.allocate(1 shl 16)
+                        // An Ogg Opus part may report its first packet before zero (encoder pre-skip): start it at zero.
+                        var baseUs: Long? = null
                         while (true) {
                             buf.clear()
                             val n = ex.readSampleData(buf, 0)
                             if (n < 0) break
                             val bytes = ByteArray(n); buf.position(0); buf.get(bytes, 0, n)
-                            yield(AudioSample(bytes, ex.sampleTime, ex.sampleFlags))
+                            val base = baseUs ?: minOf(0L, ex.sampleTime).also { baseUs = it }
+                            yield(AudioSample(bytes, ex.sampleTime - base, ex.sampleFlags))
                             ex.advance()
                         }
                     }
@@ -117,7 +122,13 @@ object AndroidAacJoin {
             var track = -1
             val sink = object : AudioSegmentSink {
                 override fun start(format: AudioTrackFormat) {
-                    val m = android.media.MediaMuxer(outputPath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                    val opus = format.mime.equals(VoiceNoteFormat.OPUS_MIME, ignoreCase = true)
+                    if (opus && android.os.Build.VERSION.SDK_INT < VoiceNoteFormat.OPUS_MIN_SDK) {
+                        throw AacJoinException("Joining Opus recording parts needs Android 10.")
+                    }
+                    val m = android.media.MediaMuxer(outputPath,
+                        if (opus) android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG
+                        else android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                     muxer = m
                     track = m.addTrack(format.native as android.media.MediaFormat)
                     m.start()

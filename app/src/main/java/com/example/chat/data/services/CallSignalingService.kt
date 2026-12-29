@@ -231,6 +231,8 @@ class CallSignalingService(
     private val remoteNameFor: (String) -> String? = { null },
     private val canInitiateCall: () -> Boolean = { true },
     private val onFailureStage: (CallFailureStage) -> Unit = {},
+    /** Security review 2026-12-28 (A11): true for a caller this account blocked; their offers are dropped quietly. */
+    private val isCallerBlocked: (String) -> Boolean = { false },
     /** Call sessions on Chaty's backend (owner, 2026-12-28): a relay that needs no extra server setup. */
     private val callSessions: CallSessionClient? = null,
 ) {
@@ -696,6 +698,8 @@ class CallSignalingService(
                 val offerSdp = CallSignalCodec.sdp(signal["sdp"] ?: signal["offer"])
                 if (offerSdp.isBlank()) return@offerGuard
                 val active = currentSession
+                // A blocked caller never rings, waits or gets a busy reply: blocking is silent both ways.
+                if (active?.callId != callId && runCatching { isCallerBlocked(senderId) }.getOrDefault(false)) return@offerGuard
                 if (active?.callId == callId && active.remoteUserId != senderId) return@offerGuard
                 if (signal["ice_restart"] == true && (active?.callId != callId || active.state.isTerminal)) return@offerGuard
                 if (active != null && active.callId != callId && !active.state.isTerminal) {

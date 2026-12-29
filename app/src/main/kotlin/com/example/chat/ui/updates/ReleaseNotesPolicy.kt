@@ -11,7 +11,7 @@ data class ReleaseHistoryEntry(
 }
 
 object ReleaseNotesPolicy {
-    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-29-c"
+    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-29-d"
 
     fun identity(versionName: String, versionCode: Long, revision: String): String =
         "${versionName.length}:$versionName:$versionCode:${revision.length}:$revision"

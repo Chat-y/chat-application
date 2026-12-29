@@ -34,9 +34,12 @@ class ResumableMediaDownloader internal constructor(
     private val maxBytes: Long,
     private val headers: suspend () -> Map<String, String>,
     private val requireHttps: Boolean,
+    /** Headers for one URL (sign-in for Chaty's own host only); wins over [headers] when set. */
+    private val headersFor: (suspend (String) -> Map<String, String>)? = null,
 ) : PartDownloader {
-    constructor(client: OkHttpClient, maxBytes: Long, headers: suspend () -> Map<String, String> = { emptyMap() }) :
-        this(client, maxBytes, headers, true)
+    constructor(client: OkHttpClient, maxBytes: Long, headers: suspend () -> Map<String, String> = { emptyMap() },
+                headersFor: (suspend (String) -> Map<String, String>)? = null) :
+        this(client, maxBytes, headers, true, headersFor)
 
     data class Result(val file: File, val totalBytes: Long, val etag: String?)
 
@@ -48,7 +51,7 @@ class ResumableMediaDownloader internal constructor(
     ): Result {
         val parsed = url.toHttpUrlOrNull()
         if (parsed == null || (requireHttps && !parsed.isHttps)) throw IOException("unsupported url")
-        val extra = headers()
+        val extra = headersFor?.invoke(url) ?: headers()
         return withContext(Dispatchers.IO) {
             part.parentFile?.mkdirs()
             val etagFile = File(part.path + ".etag")

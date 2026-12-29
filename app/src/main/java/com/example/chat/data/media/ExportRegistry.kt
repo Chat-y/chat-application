@@ -59,6 +59,7 @@ class ExportRegistry(
         fun mimeFor(extension: String): String = when (extension.lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"
             "mp4" -> "video/mp4"; "m4a" -> "audio/mp4"; "aac" -> "audio/aac"; "mp3" -> "audio/mpeg"
+            "ogg", "opus", "oga" -> "audio/ogg"
             "pdf" -> "application/pdf"; else -> "application/octet-stream"
         }
     }
