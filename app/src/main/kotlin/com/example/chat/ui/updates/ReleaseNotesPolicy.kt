@@ -11,7 +11,7 @@ data class ReleaseHistoryEntry(
 }
 
 object ReleaseNotesPolicy {
-    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-29-am"
+    const val CURRENT_REVISION = "chaty-redesign-review-2026-12-29-b"
 
     fun identity(versionName: String, versionCode: Long, revision: String): String =
         "${versionName.length}:$versionName:$versionCode:${revision.length}:$revision"
@@ -26,6 +26,7 @@ object ReleaseNotesPolicy {
     fun current(versionName: String, versionCode: Long) = ReleaseHistoryEntry(
         versionName.ifBlank { "Current build" }, versionCode, CURRENT_REVISION,
         listOf(
+            "Messages that come in while Chaty is in the background or on the recent-apps screen are fetched as soon as you come back: the sender gets the second tick, and you get the notification, instead of one tick until the chat was opened.",
             "Chat updates use far less data: a message takes about a fifth of the bytes it did, and typing and read updates about a tenth, so chats keep up on 2G.",
             "Photos and videos over 1 MB upload in parts, several at once, and a dropped connection only resends the missing part.",
             "During a video call, the down arrow keeps you in Chaty with the call in a small floating window, so chats and settings stay open. Before, the whole app shrank into the phone's floating window.",

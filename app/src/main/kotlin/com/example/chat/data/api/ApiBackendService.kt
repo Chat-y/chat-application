@@ -404,6 +404,7 @@ class ApiBackendService(
                 }
                 if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                     syncForeground = false
+                    if (!isCallActive()) markRealtimeGap()
                     if (!isCallActive()) realtime.disconnect()
                     activeSyncJob?.cancel()
                     activeSyncJob = null
@@ -1156,7 +1157,24 @@ class ApiBackendService(
     fun onCallSessionStateChanged() {
         val active = isCallActive()
         callCoordinator.foreground(syncForeground || active)
+        if (!(syncForeground || active)) markRealtimeGap()
         if (syncForeground || active) realtime.connect() else realtime.disconnect()
+    }
+
+    /**
+     * Owner, 2026-12-29 (one tick, then straight to blue; no notification): closing the socket on purpose (app in
+     * the background, the recent-apps screen, a call ending) never reported a disconnect, because the close callback
+     * of a socket the client already dropped is ignored. So on the next connect the client believed nothing was
+     * missed and skipped the catch-up: messages that arrived meanwhile were not fetched, the sender never got the
+     * "delivered" note (one tick until the chat was opened, then blue), and no notification was shown. Any planned
+     * close now records the gap exactly like a lost connection, so the next connect runs the same catch-up as a push.
+     */
+    private fun markRealtimeGap() {
+        socketWasDisconnected = true
+        conversationsDirty = true
+        synchronized(chatLock) { dirtyRooms.addAll(_messages.keys) }
+        activeConversationId?.takeIf { it.isNotEmpty() }?.let { dirtyRooms.add(it) }
+        dirtyRooms.addAll(activeConversationIds)
     }
 
     /** Reachability probe for the connection banner: GET <base>/health. Throws on failure. */
