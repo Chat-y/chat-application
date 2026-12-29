@@ -587,6 +587,7 @@ object ServiceLocator {
             object : com.example.chat.notifications.PushWakeHandler {
                 override suspend fun onAccountSyncNudgeAndWait(bindingId: String) { accountPushBindings.handle(bindingId) }
                 override suspend fun onAccountSyncNudgeAndWait(bindingId: String, roomId: String?) { accountPushBindings.handle(bindingId, roomId = roomId) }
+                override suspend fun onMessagePreview(data: Map<String, String>): Boolean = accountPushBindings.showPreview(data)
                 override suspend fun onAccountIncomingCallNudgeAndWait(bindingId: String, callId: String) { accountPushBindings.handle(bindingId, callId) }
                 override fun onSyncNudge() {
                     appScope.launch { apiBackend.syncFromPushNudge(); catchUpInactiveAccounts() }
@@ -634,14 +635,17 @@ object ServiceLocator {
         com.example.chat.data.media.MediaDownloadManager(
             scope = appScope,
             resolver = attachmentResolver,
-            // Large files come down in 10 parts at once on this phone, then are joined; small ones keep one stream.
+            // Files of 1 MB or more come down as byte ranges, 4 at a time, resumable; small ones keep one stream.
+            // Sign-in headers go to Chaty's own host only (same rule as images).
             downloader = com.example.chat.data.media.SegmentedMediaDownloader(
                 client = com.example.chat.data.api.ChatyOkHttp.shared,
                 maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
                 fallback = com.example.chat.data.media.ResumableMediaDownloader(
                     client = com.example.chat.data.api.ChatyOkHttp.shared,
                     maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
+                    headersFor = { com.example.chat.ui.theme.chatyMediaAuth(it).orEmpty() },
                 ),
+                headersFor = { com.example.chat.ui.theme.chatyMediaAuth(it).orEmpty() },
             ),
             partsRoot = java.io.File(requireContext().noBackupFilesDir, "chaty_dl_parts"),
             online = online,
@@ -1144,6 +1148,7 @@ object ServiceLocator {
         val ctx = requireContext()
         com.example.chat.notifications.ChatyNotifications.ensureChannels(ctx)
         callLifecycle // keeps the active-call foreground service in sync with the session
+        groupCalls // listens for group call rings on the chat socket
         apiBackend.onConversationRead = { roomId ->
             com.example.chat.notifications.ChatyNotifications.cancelMessages(ctx, roomId)
         }
@@ -1446,10 +1451,38 @@ object ServiceLocator {
             com.example.chat.ui.calls.AndroidCallPresentationPrefsStorage(requireContext()), callSignaling,
             appScope, { apiBackend.authSnapshot() }, { listener -> apiBackend.addAuthScopeListener(listener) })
     }
+    val blockedCallers: com.example.chat.data.services.BlockedCallerCache by lazy {
+        com.example.chat.data.services.BlockedCallerCache(
+            scope = appScope,
+            owner = { apiBackend.currentUser?.id },
+            load = { apiBackend.contactsPlane().blocks().map { it.userId }.toSet() },
+        ).also { it.refresh() }
+    }
+
+    /** Group calls (owner, 2026-12-29): calls inside a group chat, through the same backend relay as one-to-one calls. */
+    val groupCalls: com.example.chat.data.services.GroupCallManager by lazy {
+        fun account(): com.example.chat.data.services.GroupCallClient.Account? {
+            val scope = apiBackend.authSnapshot()
+            val token = scope.token?.takeIf { it.isNotBlank() } ?: return null
+            val user = scope.userId?.takeIf { it.isNotBlank() } ?: return null
+            if (scope.baseUrl.isBlank()) return null
+            return com.example.chat.data.services.GroupCallClient.Account(scope.baseUrl, token, scope.tenantId, user)
+        }
+        com.example.chat.data.services.GroupCallManager(
+            context = requireContext(),
+            client = com.example.chat.data.services.GroupCallClient { account() },
+            newSessions = { com.example.chat.data.services.CallSessionClient { account()?.let { it.baseUrl to it.token } } },
+            iceServers = { runCatching { apiBackend.loadIceServers() }.getOrDefault(emptyList()) },
+            oneToOneBusy = { callSignaling.currentSession?.let { !it.state.isTerminal } == true },
+            roomTitle = { id -> runCatching { apiBackend.conversations.firstOrNull { it.id == id }?.title }.getOrNull() },
+        ).also { manager -> apiBackend.addAuthScopeListener { next -> manager.onAccountChanged(next.userId) } }
+    }
+
     val callSignaling: com.example.chat.data.services.CallSignalingService by lazy {
         com.example.chat.data.services.CallSignalingService(
             scope = appScope,
             currentUserId = { apiBackend.currentUser?.id },
+            isCallerBlocked = { uid -> blockedCallers.isBlocked(uid) },
             beforeIncomingDisposition = { captured, callId ->
                 val owner = captured as? com.example.chat.data.api.ApiAccountScope ?: error("Call account is unavailable.")
                 check(apiBackend.authSnapshot() === owner) { "Call account changed." }
@@ -1551,7 +1584,8 @@ object ServiceLocator {
             },
         ).also { svc ->
             // Token refresh waits while a call is active (a refresh is an account-scope transition).
-            apiBackend.isCallActive = { svc.hasActiveSession }
+            // Previous: apiBackend.isCallActive = { svc.hasActiveSession }
+            apiBackend.isCallActive = { svc.hasActiveSession || com.example.chat.data.services.GroupCallMesh.holdsMedia }
             svc.addStateListener { apiBackend.onCallSessionStateChanged() }
             apiBackend.addAuthScopeListener { next ->
                 // Callback only detaches state under auth lock; disposal owns
@@ -1669,6 +1703,7 @@ object ServiceLocator {
                 override suspend fun read(key: String): String? = secureStore.read(key)
                 override suspend fun write(key: String, value: String) = secureStore.write(key, value)
             },
+            onBlockChanged = { id, blocked -> blockedCallers.noteChange(id, blocked) },
         )
     }
 
@@ -1900,6 +1935,11 @@ object ServiceLocator {
     val attachmentResolver: com.example.chat.data.media.AttachmentSourceResolver by lazy {
         val downloader = com.example.chat.data.media.BoundedMediaDownloader(
             maxBytes = com.example.chat.data.services.ChatMediaService.STORAGE_LIMIT_MB * 1024L * 1024L,
+            headersFor = { com.example.chat.ui.theme.chatyMediaAuth(it).orEmpty() },
+            parallel = com.example.chat.data.media.ParallelRangeDownloader(com.example.chat.data.api.ChatyOkHttp.shared),
+            // Inside the account's download-parts folder, so sign-out and account purges remove unfinished files too.
+            workDir = { mediaCache.session()?.let { java.io.File(com.example.chat.data.media.ParallelRangeDownloader.sessionDir(
+                java.io.File(requireContext().noBackupFilesDir, "chaty_dl_parts"), it), "direct") } },
         )
         com.example.chat.data.media.AttachmentSourceResolver(
             store = mediaCache,
@@ -1929,7 +1969,7 @@ object ServiceLocator {
                         "Attachment",
                     )
                     try {
-                        val source = downloader.open(url) { sent, total ->
+                        val source = downloader.openParallel(url) { sent, total ->
                             transferMonitor.update(transferId, sent, total)
                         }
                         object : java.io.FilterInputStream(source) {

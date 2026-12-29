@@ -1,4 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar mark, white on transparent. Eid: a crescent moon and star. Each mark has its own silhouette so it reads at status-bar size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M4.27,13.57A8,8 0 1,1 7.41,18.05L3.6,20.2L4.27,13.57Z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M8.5,11.5m-1.15,0a1.15,1.15 0 1,1 2.3,0a1.15,1.15 0 1,1 -2.3,0M12,11.5m-1.15,0a1.15,1.15 0 1,1 2.3,0a1.15,1.15 0 1,1 -2.3,0M15.5,11.5m-1.15,0a1.15,1.15 0 1,1 2.3,0a1.15,1.15 0 1,1 -2.3,0"/><path android:fillColor="#FFFFFFFF" android:pathData="M20.6,1.2a3.4,3.4 0 1,0 2.6,5.6a2.7,2.7 0 1,1 -2.6,-5.6z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M13.2,3.6A8.6,8.6 0 1,0 20.4,15.4A7,7 0 0,1 13.2,3.6Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M17.5,5.2l0.75,1.6l1.75,0.2l-1.3,1.2l0.35,1.75l-1.55,-0.9l-1.55,0.9l0.35,-1.75l-1.3,-1.2l1.75,-0.2z"/>
 </vector>

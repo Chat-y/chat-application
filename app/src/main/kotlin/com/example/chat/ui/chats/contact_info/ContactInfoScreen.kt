@@ -326,6 +326,7 @@ fun ContactInfoScreen(
                     isTyping = activity.isTyping,
                     isOnline = online,
                     lastSeen = lastSeenFor(contact.id),
+                    is24Hour = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current),
                 ),
                 color = if (online) colors.success else colors.foregroundSecondary,
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,

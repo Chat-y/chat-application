@@ -60,7 +60,7 @@ fun SettingsSubHost(
             loadCallPolicy = { withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).callPolicy() } },
             saveCallPolicy = { policy, ex -> withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).putCallPolicy(policy, ex) } },
             loadBlocked = { withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).blocks() } },
-            unblockUser = { id -> withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).unblock(id) } },
+            unblockUser = { id -> withContext(Dispatchers.IO) { ServiceLocator.apiBackend.contactsPlane(screenAccountScope).unblock(id).also { runCatching { ServiceLocator.blockedCallers.noteChange(id, false) } } } },
             onOpenDeveloperOptions = { onSwitch(SettingsDestination.Developer) },
         )
         SettingsDestination.Effects -> NavigationEffectsScreen(preferences = prefs, onBack = onBack)
@@ -69,9 +69,16 @@ fun SettingsSubHost(
                 preferences = prefs, onBack = onBack,
                 initialActivityTab = destination == SettingsDestination.ToastNotifications,
             )
-        SettingsDestination.BackupRestore -> BackupAndRestoreScreen(
-            preferences = prefs, onBack = onBack, onMessage = toast,
-        )
+        SettingsDestination.BackupRestore -> {
+            // Chat backup (owner, 2026-12-29): end-to-end encrypted cloud backup opens from this page.
+            var cloud by remember { mutableStateOf(false) }
+            com.example.chat.ui.kit.ChatyPredictiveBackHandler(enabled = cloud) { cloud = false }
+            if (cloud) com.example.chat.ui.settings.backup.CloudBackupScreen(onBack = { cloud = false }, onMessage = toast)
+            else BackupAndRestoreScreen(
+                preferences = prefs, onBack = onBack, onMessage = toast,
+                onOpenCloudBackup = { cloud = true },
+            )
+        }
         SettingsDestination.Universal -> {
             com.example.chat.ui.kit.ChatyPredictiveBackSurface(resetKey = screenAccountScope to destination) {
             var sub by remember { mutableStateOf<UniversalSub?>(null) }

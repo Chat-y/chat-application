@@ -17,6 +17,9 @@ class ApiDeviceTokenClient(
     private val token: () -> String?,
     private val transport: Transport = OkHttpTransport(),
     private val log: (String) -> Unit = {},
+    /** This install's push preview key (owner, 2026-12-29), sent so message pushes can carry an encrypted preview.
+     *  Null leaves the server's stored key as it is. */
+    private val pushKey: () -> String? = { null },
 ) {
 
     /** Minimal HTTP seam so the client is JVM-testable without OkHttp. */
@@ -45,6 +48,7 @@ class ApiDeviceTokenClient(
         val body = org.json.JSONObject()
             .put("fcm_token", safeToken)
             .put("device_type", safeDeviceType)
+            .also { body -> runCatching { pushKey() }.getOrNull()?.takeIf { it.length == 43 }?.let { body.put("push_key", it) } }
             .toString()
         try {
             val status = transport.send("POST", "$base/me/devices", headers, body)

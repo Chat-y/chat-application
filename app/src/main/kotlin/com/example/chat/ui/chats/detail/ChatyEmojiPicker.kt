@@ -134,7 +134,9 @@ fun ChatyEmojiPickerSheet(
     val newsSection = false
     var searchQuery by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf(0) } // 0 = recents
+    // Owner, 2026-12-29: never open on an empty recent tab; with no recents it opens on Smileys.
+    // Previous: var selectedCategory by remember { mutableStateOf(0) } // 0 = recents
+    var selectedCategory by remember { mutableStateOf(if (recentCache.items().isEmpty()) 1 else 0) } // 0 = recents
     var tonePickerFor by remember { mutableStateOf<String?>(null) }
     var recentsVersion by remember { mutableStateOf(0) }
 

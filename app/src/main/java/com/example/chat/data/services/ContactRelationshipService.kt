@@ -42,6 +42,7 @@ class ContactRelationshipService(
     private val contacts: () -> ApiContactsClient,
     private val currentUserId: () -> String?,
     private val secureStore: SecureValueStore,
+    private val onBlockChanged: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     private var cachedDeviceId: String? = null
     private val deviceIdMutex = Mutex()
@@ -76,7 +77,9 @@ class ContactRelationshipService(
 
     /** Silent both ways, exactly like the backend /block semantics. */
     suspend fun setBlocked(targetUserId: String, blocked: Boolean) = withContext(Dispatchers.IO) {
-        if (blocked) contacts().blockUser(targetUserId) else contacts().unblock(targetUserId)
+        val result = if (blocked) contacts().blockUser(targetUserId) else contacts().unblock(targetUserId)
+        runCatching { onBlockChanged(targetUserId, blocked) }
+        result
     }
 
     /** Derive the connection state from the contacts plane. Errors

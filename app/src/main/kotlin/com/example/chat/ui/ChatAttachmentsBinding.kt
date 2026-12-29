@@ -305,7 +305,28 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                         }
                         val scopeNow = attachmentAccount
                         var endUpload: (() -> Unit)? = null
+                        var encodedVideo = false
                         try {
+                        // A video picked as media is shrunk first (H.264/AAC MP4, about 720 px on the long edge).
+                        // Documents never come here as "video", so "send as document" still sends the original.
+                        // Small files, devices without a fitting codec and any encode failure send the original.
+                        if (type == "video") {
+                            val ledger = ServiceLocator.transferMonitor
+                            val sourceBytes = stagedFile.length()
+                            val prepId = ledger.begin(com.example.chat.data.network.TransferDirection.upload,
+                                com.example.chat.data.network.TransferKind.video, sourceBytes, file.name, preparing = true)
+                            try {
+                                val prepared = com.example.chat.ui.media.VideoSendPreparer.prepare(context, stagedFile,
+                                    onProgress = { fraction -> ledger.update(prepId, (fraction * sourceBytes).toLong()) })
+                                if (prepared != null) {
+                                    compressedTemp = prepared.file
+                                    uploadTarget = prepared.file
+                                    encodedVideo = true
+                                }
+                            } finally {
+                                ledger.finish(prepId)
+                            }
+                        }
                         endUpload = com.example.chat.data.messaging.AttachmentUploadTracker.begin(
                             com.example.chat.data.messaging.ConversationDispatchLocks.accountKey(
                                 scopeNow.userId, scopeNow.tenantId, scopeNow.baseUrl),
@@ -320,11 +341,32 @@ fun rememberChatAttachments(conversationId: String, afterSend: () -> Unit, secur
                             check(api.authSnapshot() === scopeNow) {
                                 "Account changed while the upload was starting; nothing was uploaded."
                             }
-                            val uploaded = api.uploadMediaForScope(scopeNow, uploadTarget) { _, _ -> }
                             val effectiveName = if (type == "image" && compressedTemp != null) {
-                                if (file.name.contains('.')) "${file.name.substringBeforeLast('.')}.jpg" else "${file.name}.jpg"
+                                // The re-encode is WebP or JPEG; the name follows the bytes.
+                                com.example.chat.ui.media.ImageSendFormat.outputName(file.name, compressedTemp.extension)
+                            } else if (encodedVideo) {
+                                if (file.name.contains('.')) "${file.name.substringBeforeLast('.')}.mp4" else "${file.name}.mp4"
                             } else {
                                 file.name
+                            }
+                            // Byte progress feeds the chat's sending pill (ChatTransferStrip).
+                            val ledger = ServiceLocator.transferMonitor
+                            val transferId = ledger.begin(com.example.chat.data.network.TransferDirection.upload,
+                                when (type) {
+                                    "image" -> com.example.chat.data.network.TransferKind.image
+                                    "video" -> com.example.chat.data.network.TransferKind.video
+                                    "audio" -> com.example.chat.data.network.TransferKind.audio
+                                    else -> com.example.chat.data.network.TransferKind.document
+                                }, uploadTarget.length(), effectiveName)
+                            var transferStatus = com.example.chat.data.network.TransferStatus.failed
+                            val uploaded = try {
+                                api.uploadMediaForScope(scopeNow, uploadTarget) { sent, total -> ledger.update(transferId, sent, total) }
+                                    .also { transferStatus = com.example.chat.data.network.TransferStatus.completed }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                transferStatus = com.example.chat.data.network.TransferStatus.cancelled
+                                throw cancelled
+                            } finally {
+                                ledger.finish(transferId, transferStatus)
                             }
                             return MessageAttachment(
                                 id = java.util.UUID.randomUUID().toString(),

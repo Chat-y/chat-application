@@ -128,7 +128,7 @@ object ChatBubbleController {
             ShortcutManagerCompat.pushDynamicShortcut(app, shortcut)
             val bubble = NotificationCompat.BubbleMetadata.Builder(open, icon).setDesiredHeight(600)
                 .setAutoExpandBubble(false).setSuppressNotification(false).build()
-            val notification = NotificationCompat.Builder(app, CHANNEL).setSmallIcon(R.drawable.ic_notif_chat)
+            val notification = NotificationCompat.Builder(app, CHANNEL).setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(app))
                 .setContentTitle("Chaty conversation").setContentText("Tap to open your selected chat")
                 .setContentIntent(open).setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())

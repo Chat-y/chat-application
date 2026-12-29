@@ -59,7 +59,7 @@ class HomeFormattersBoundaryTest {
         assertEquals("last seen yesterday at 17:35", HomeFormatters.formatLastSeen(
             now.minusSeconds(86400), now, kolkata, true, Locale.US,
         ))
-        assertEquals("last seen 09/11/2026 at 17:35", HomeFormatters.formatLastSeen(
+        assertEquals("last seen 9 Nov at 17:35", HomeFormatters.formatLastSeen(
             now.minusSeconds(7 * 86400L), now, kolkata, true, Locale.US,
         ))
     }

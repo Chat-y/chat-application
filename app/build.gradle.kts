@@ -117,16 +117,8 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            // Share the stable Chaty identity so debug/release installs can update in place when available.
-            val chatyStore = rootProject.file(
-                providers.gradleProperty("CHATY_KEYSTORE_PATH")
-                    .orElse(providers.environmentVariable("CHATY_KEYSTORE_PATH"))
-                    .orElse("ci/keystore/chaty-release.jks")
-                    .get()
-            )
-            if (chatyStore.exists()) {
-                signingConfig = signingConfigs["chaty"]
-            }
+            // Security review 2026-12-28 (A8): debug builds are debuggable, so they never carry the release key;
+            // they use the standard debug key. Only release builds are signed as Chaty.
         }
     }
 

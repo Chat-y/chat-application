@@ -68,14 +68,16 @@ object ImageSendCompressor {
     }
 
     /**
-     * File-backed image downscaling and JPEG compression.
-     * Keeps memory bounded with inSampleSize, honors EXIF orientation,
-     * and constrains max dimensions to [maxDimension] pixels (e.g. 1920) at [quality]% JPEG.
-     * Returns a new temporary File if compressed, or the original [file] if bypassed/failed.
+     * File-backed image downscaling for photos sent as media.
+     * Keeps memory bounded with inSampleSize, honors EXIF orientation, caps the long edge at [maxDimension] pixels,
+     * and writes no EXIF block (location and camera data are dropped). Tries lossy WebP at
+     * [ImageSendFormat.WEBP_QUALITY] first and keeps it only when it is smaller than [file]; otherwise the older
+     * JPEG rules at [quality]% apply. Returns a new temporary File (.webp or .jpg) if re-encoded, or the original
+     * [file] if bypassed/failed. GIFs and animated WebPs are never re-encoded.
      */
     fun compressFile(
         file: java.io.File,
-        maxDimension: Int = 1920,
+        maxDimension: Int = ImageSendFormat.MAX_LONG_EDGE_PX,
         quality: Int = 85,
     ): java.io.File {
         if (!file.isFile || !file.canRead() || file.length() <= 0L) return file
@@ -84,20 +86,15 @@ object ImageSendCompressor {
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             val origW = bounds.outWidth
             val origH = bounds.outHeight
-            val mime = bounds.outMimeType?.lowercase().orEmpty()
             if (origW <= 0 || origH <= 0) return file
-            if (mime == "image/gif") return file
-
-            // If already within reasonable dimensions and small (< 400KB), keep as-is
-            if (file.length() <= 400 * 1024L && maxOf(origW, origH) <= maxDimension) return file
-
-            var sampleSize = 1
-            while (origW / (sampleSize * 2) >= maxDimension && origH / (sampleSize * 2) >= maxDimension) {
-                sampleSize *= 2
+            val header = ByteArray(32).let { buf ->
+                val n = file.inputStream().use { it.read(buf) }
+                if (n <= 0) ByteArray(0) else buf.copyOf(n)
             }
+            if (ImageSendFormat.mustKeepOriginal(bounds.outMimeType, header)) return file
 
             val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
+                inSampleSize = ImageSendFormat.sampleSize(origW, origH, maxDimension)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return file
@@ -117,29 +114,36 @@ object ImageSendCompressor {
                 } catch (_: Throwable) { bmp }
             }
 
-            val curW = oriented.width
-            val curH = oriented.height
-            val scale = minOf(1f, maxDimension.toFloat() / maxOf(curW, curH))
+            val (targetW, targetH) = ImageSendFormat.targetSize(oriented.width, oriented.height, maxDimension)
             var scaled = oriented
-            if (scale < 0.95f) {
+            if (targetW != oriented.width || targetH != oriented.height) {
                 scaled = try {
-                    val targetW = (curW * scale).toInt().coerceAtLeast(1)
-                    val targetH = (curH * scale).toInt().coerceAtLeast(1)
                     Bitmap.createScaledBitmap(oriented, targetW, targetH, true).also {
                         if (it !== oriented) oriented.recycle()
                     }
                 } catch (_: Throwable) { oriented }
             }
 
-            val targetFile = java.io.File(file.parentFile ?: java.io.File("."), "chaty-outgoing-compressed-${java.util.UUID.randomUUID()}.jpg")
+            val dir = file.parentFile ?: java.io.File(".")
             try {
+                // 1) Lossy WebP, kept only when it saves bytes.
+                val webpFile = java.io.File(dir, "chaty-outgoing-compressed-${java.util.UUID.randomUUID()}.webp")
+                val webpOk = try {
+                    webpFile.outputStream().use { out -> scaled.compress(webpFormat(), ImageSendFormat.WEBP_QUALITY, out) }
+                } catch (_: Throwable) { false }
+                if (webpOk && ImageSendFormat.acceptWebp(webpFile.length(), file.length())) return webpFile
+                webpFile.delete()
+
+                // 2) The older JPEG path, unchanged rules.
+                if (ImageSendFormat.keepOriginalForJpeg(file.length(), origW, origH, maxDimension)) return file
+                val targetFile = java.io.File(dir, "chaty-outgoing-compressed-${java.util.UUID.randomUUID()}.jpg")
                 targetFile.outputStream().use { out ->
                     if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 100), out)) {
                         targetFile.delete()
                         return file
                     }
                 }
-                if (targetFile.length() > 0L && (targetFile.length() < file.length() || file.length() > 2 * 1024 * 1024L)) {
+                if (ImageSendFormat.acceptJpeg(targetFile.length(), file.length())) {
                     targetFile
                 } else {
                     targetFile.delete()
@@ -154,6 +158,13 @@ object ImageSendCompressor {
             file
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun webpFormat(): Bitmap.CompressFormat =
+        when (ImageSendFormat.webpEncoder(android.os.Build.VERSION.SDK_INT)) {
+            ImageSendFormat.Encoder.WEBP_LOSSY -> Bitmap.CompressFormat.WEBP_LOSSY
+            ImageSendFormat.Encoder.WEBP_LEGACY -> Bitmap.CompressFormat.WEBP // lossy below quality 100
+        }
 
     private fun isGif(b: ByteArray) =
         b.size > 5 && b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte()

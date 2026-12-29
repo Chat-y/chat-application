@@ -47,6 +47,14 @@ interface CallVideoSurfaceProvider {
     fun attachLocalRenderer(renderer: org.webrtc.SurfaceViewRenderer)
     fun attachRemoteRenderer(renderer: org.webrtc.SurfaceViewRenderer)
     fun detachRenderer(renderer: org.webrtc.SurfaceViewRenderer)
+    /**
+     * True when this provider can feed a texture-backed renderer through [attachLocalSink] / [attachRemoteSink]
+     * (rounded corners, swaps and animation work on it). Otherwise the screen uses a SurfaceViewRenderer.
+     */
+    val supportsVideoSinks: Boolean get() = false
+    fun attachLocalSink(sink: org.webrtc.VideoSink) { throw UnsupportedOperationException() }
+    fun attachRemoteSink(sink: org.webrtc.VideoSink) { throw UnsupportedOperationException() }
+    fun detachSink(sink: org.webrtc.VideoSink) {}
 }
 
 /**
@@ -66,7 +74,7 @@ class WebRtcCallMediaController(
     communicationArbiter: com.example.chat.core.audio.CommunicationMediaArbiter? = null,
     private val capturePreferences: () -> com.example.chat.ui.calls.CallCapturePreferences = { com.example.chat.ui.calls.CallCapturePreferences() },
 // Previous implementation retained: ) : CallMediaController, CallVideoSurfaceProvider {
-) : CallMediaController, CallVideoSurfaceProvider, CallMicrophoneCaptureProvider {
+) : CallMediaController, CallVideoSurfaceProvider, CallMicrophoneCaptureProvider, CallConnectionStatsSource {
 
     private var sessionCapturePreferences = com.example.chat.ui.calls.CallCapturePreferences()
     override val mirrorLocalPreview: Boolean get() = isFrontCamera && sessionCapturePreferences.mirrorFrontPreview
@@ -1124,6 +1132,46 @@ class WebRtcCallMediaController(
 
     override fun attachRemoteRenderer(renderer: org.webrtc.SurfaceViewRenderer) =
         attachRenderer(renderer, remoteVideoTrackForRender)
+
+    private val sinkBindings = java.util.IdentityHashMap<org.webrtc.VideoSink, VideoTrack?>()
+
+    override val supportsVideoSinks: Boolean get() = true
+
+    private fun attachSink(sink: org.webrtc.VideoSink, track: VideoTrack?) {
+        check(!terminallyDisposed) { "Call media is closed." }
+        synchronized(sinkBindings) { sinkBindings[sink] = track }
+        try { track?.addSink(sink) } catch (failure: Throwable) { detachSink(sink); throw failure }
+    }
+
+    override fun attachLocalSink(sink: org.webrtc.VideoSink) = attachSink(sink, localVideoTrackForRender)
+    override fun attachRemoteSink(sink: org.webrtc.VideoSink) = attachSink(sink, remoteVideoTrackForRender)
+
+    override fun detachSink(sink: org.webrtc.VideoSink) {
+        val track = synchronized(sinkBindings) {
+            if (!sinkBindings.containsKey(sink)) return
+            sinkBindings.remove(sink)
+        }
+        // The track may already be disposed by transport teardown; the renderer releases itself either way.
+        runCatching { track?.removeSink(sink) }
+    }
+
+    /** Standard getStats report for the Connection health sheet, read on the main thread like the traffic poll. */
+    override fun readConnectionStats(onResult: (List<CallRtcStat>) -> Unit) {
+        statsHandler.post {
+            val generation = nativeGeneration
+            val peer = peerConnection
+            if (peer == null || !generationIsCurrent(generation)) { onResult(emptyList()); return@post }
+            val asked = runCatching {
+                peer.getStats { report ->
+                    val entries = if (!generationIsCurrent(generation)) emptyList() else report.statsMap.values.map { stat ->
+                        CallRtcStat(stat.id, stat.type, stat.timestampUs, stat.members.toMap())
+                    }
+                    onResult(entries)
+                }
+            }
+            if (asked.isFailure) onResult(emptyList())
+        }
+    }
 
     override fun detachRenderer(renderer: org.webrtc.SurfaceViewRenderer) {
 // Previous implementation retained:         try {

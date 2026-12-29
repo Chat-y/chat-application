@@ -163,7 +163,7 @@ fun rememberChatVoice(conversationId: String, afterSend: () -> Unit, clearTyping
                         ServiceLocator.conversationsRepository.isSecureChannel(conversationId)) { "Secure routing is unresolved." }
                     check(!voiceViewOnce) { "Encrypted view-once voice notes need authenticated consume support." }
                     ServiceLocator.secureAttachmentFiles.upload(scopeNow, conversationId, java.io.File(path), "audio", name,
-                        "audio/mp4", seconds)
+                        com.example.chat.ui.chats.detail.VoiceNoteFormat.mimeForName(name), seconds)
                 } else {
                 val endUpload = com.example.chat.data.messaging.AttachmentUploadTracker.begin(
                     com.example.chat.data.messaging.ConversationDispatchLocks.accountKey(

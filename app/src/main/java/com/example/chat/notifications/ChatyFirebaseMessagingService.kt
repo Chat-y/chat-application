@@ -31,7 +31,18 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         // Owner, 2026-12-28: kept for the delivery check in Notifications settings: when this phone last got a push.
-        runCatching { getSharedPreferences("chaty_push_diag", MODE_PRIVATE).edit().putLong("last_at", System.currentTimeMillis()).apply() }
+        // Owner, 2026-12-29 (push rate): also how long Google took to hand it over, and how many high-priority pushes
+        // arrived lowered to normal (Google does that when an app's pushes often end without a notification).
+        runCatching {
+            val diag = getSharedPreferences("chaty_push_diag", MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            diag.edit().putLong("last_at", now)
+                .putLong("last_latency_ms", if (message.sentTime > 0) now - message.sentTime else -1L)
+                .putInt("received", diag.getInt("received", 0) + 1)
+                .putInt("lowered", diag.getInt("lowered", 0) +
+                    if (message.originalPriority == RemoteMessage.PRIORITY_HIGH && message.priority != RemoteMessage.PRIORITY_HIGH) 1 else 0)
+                .apply()
+        }
         val binding = message.data["account_binding"]?.takeIf { it.isNotBlank() }
         val type = message.data["type"]
         val callId = if (type == "incoming_call") message.data["call_id"]?.takeIf { it.isNotBlank() } else null
@@ -45,6 +56,19 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
         // Do not abort if message.notification is present: background data sync
         // and full-screen incoming call alerts must still be handled.
         if (binding == null) return
+        // Group calls (owner, 2026-12-29): a data-only ring for a call in one of this account's groups. The call is
+        // read back from the server, so a stale or foreign push rings nothing.
+        if (type == "incoming_group_call") {
+            val groupCallId = message.data["call_id"]?.takeIf { it.isNotBlank() } ?: return
+            ServiceLocator.ensurePushReady(applicationContext)
+            runBlocking {
+                withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
+                    runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    ServiceLocator.groupCalls.onPush(groupCallId)
+                }
+            }
+            return
+        }
         if (type != "sync" && type != "incoming_call") return
 
         ServiceLocator.ensurePushReady(applicationContext)
@@ -53,6 +77,13 @@ class ChatyFirebaseMessagingService : FirebaseMessagingService() {
             "sync" -> runBlocking {
                 withTimeoutOrNull(PUSH_WAKE_TIMEOUT_MS) {
                     runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { ServiceLocator.apiBackend.initialize() } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    // Owner, 2026-12-29: a push with an encrypted preview is shown first, with no network, the way
+                    // WhatsApp does; the delivered tick and the sync follow. A preview that cannot be shown falls
+                    // through to the sync, which draws the notification as before.
+                    if (message.data["enc"] != null) {
+                        runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { handler.onMessagePreview(message.data) } }
+                            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    }
                     handler.onAccountSyncNudgeAndWait(binding, message.data["room_id"]?.takeIf { it.isNotBlank() })
                 }
             }

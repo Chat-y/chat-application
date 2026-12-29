@@ -119,17 +119,25 @@ class ApiMediaUploadClient(
         return decodeResponse(response)
     }
 
-    private fun mimeFor(filename: String): String = when (filename.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg" -> "image/jpeg"
-        "png" -> "image/png"
-        "webp" -> "image/webp"
-        "gif" -> "image/gif"
-        "mp4" -> "video/mp4"
-        "m4a" -> "audio/mp4"
-        "mp3" -> "audio/mpeg"
-        "ogg", "opus" -> "audio/ogg"
-        "pdf" -> "application/pdf"
-        else -> "application/octet-stream"
+    private fun mimeFor(filename: String): String = mimeForFilename(filename)
+
+    companion object {
+        /** One table for every upload route (single request, split transfer): WebP photos and Ogg Opus / WebM voice
+         *  notes carry their real type so the server files them as image or audio. */
+        fun mimeForFilename(filename: String): String = when (filename.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "mp4" -> "video/mp4"
+            "m4a" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "ogg", "opus", "oga" -> "audio/ogg"
+            "weba" -> "audio/webm"
+            "aac" -> "audio/aac"
+            "pdf" -> "application/pdf"
+            else -> "application/octet-stream"
+        }
     }
 
     private fun safeMultipartFilename(value: String): String {
@@ -300,17 +308,7 @@ class ApiMediaUploadClient(
             file: File,
             onProgress: (Long, Long) -> Unit,
         ): Response {
-            val mime = when (filename.substringAfterLast('.', "").lowercase()) {
-                "jpg", "jpeg" -> "image/jpeg"
-                "png" -> "image/png"
-                "webp" -> "image/webp"
-                "gif" -> "image/gif"
-                "mp4" -> "video/mp4"
-                "m4a" -> "audio/mp4"
-                "mp3" -> "audio/mpeg"
-                "pdf" -> "application/pdf"
-                else -> "application/octet-stream"
-            }
+            val mime = mimeForFilename(filename)
             val fileBody = file.asRequestBody(mime.toMediaType())
             val multipart = okhttp3.MultipartBody.Builder()
                 .setType(okhttp3.MultipartBody.FORM)
@@ -353,17 +351,7 @@ class ApiMediaUploadClient(
             fileBytes: ByteArray,
             onProgress: (Long, Long) -> Unit,
         ): Response {
-            val mime = when (filename.substringAfterLast('.', "").lowercase()) {
-                "jpg", "jpeg" -> "image/jpeg"
-                "png" -> "image/png"
-                "webp" -> "image/webp"
-                "gif" -> "image/gif"
-                "mp4" -> "video/mp4"
-                "m4a" -> "audio/mp4"
-                "mp3" -> "audio/mpeg"
-                "pdf" -> "application/pdf"
-                else -> "application/octet-stream"
-            }
+            val mime = mimeForFilename(filename)
             val multipart = okhttp3.MultipartBody.Builder()
                 .setType(okhttp3.MultipartBody.FORM)
                 .addFormDataPart("file", filename, okhttp3.RequestBody.create(mime.toMediaType(), fileBytes))

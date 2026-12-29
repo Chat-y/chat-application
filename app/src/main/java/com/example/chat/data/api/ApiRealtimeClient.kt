@@ -553,6 +553,9 @@ class ApiRealtimeClient(
                         listener?.onScopedCallSignal(signal, socketScope)
                     }
                 }
+                // Group calls (owner, 2026-12-29): rings and "call going in this group" for the group call layer.
+                "group_call_ring", "group_call_state", "group_call_ring_cancel" ->
+                    com.example.chat.data.services.GroupCallEvents.dispatch(payload.optString("type"), payload)
                 "security.new_device" -> {
                     listener?.onSecurityNewDevice(payload)
                 }
@@ -738,6 +741,21 @@ class ApiRealtimeClient(
             return url + (if (url.contains('?')) "&" else "?") + "token=" + encoded
         }
 
+        /** Takes the token= query value out of [url]; returns the address without it and the token (or null). */
+        fun splitAuthToken(url: String): Pair<String, String?> {
+            val q = url.indexOf('?')
+            if (q < 0) return url to null
+            var token: String? = null
+            val kept = url.substring(q + 1).split('&').filter { part ->
+                if (part.startsWith("token=")) {
+                    token = java.net.URLDecoder.decode(part.removePrefix("token="), "UTF-8").takeIf { it.isNotBlank() }
+                    false
+                } else part.isNotEmpty()
+            }
+            val base = url.substring(0, q)
+            return (if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")) to token
+        }
+
         const val PING_INTERVAL_MS = 25_000L  // Dart Timer.periodic(25s); also keeps proxies from killing the socket
         /** No pong for this many ms => the connection is silently dead. */
         const val PONG_TIMEOUT_MS = 2 * PING_INTERVAL_MS
@@ -888,10 +906,13 @@ class ApiRealtimeClient(
                 }
                 override val takesMessages: Boolean get() = synchronized(wireLock) { encoder != null && sendCapable }
             }
-            val wireUrl = if (Regex("[?&]wire=").containsMatchIn(url)) url
-                else url + (if (url.contains('?')) "&" else "?") + "wire=cw1"
+            // Security review 2026-12-28 (A6): the access token travels in the Authorization header, never in the
+            // address, so proxies and server logs don't record it. The server reads the header (websocket.py).
+            val (bareUrl, authToken) = splitAuthToken(url)
+            val wireUrl = if (Regex("[?&]wire=").containsMatchIn(bareUrl)) bareUrl
+                else bareUrl + (if (bareUrl.contains('?')) "&" else "?") + "wire=cw1"
             webSocket = client.newWebSocket(
-                okhttp3.Request.Builder().url(wireUrl).build(),
+                okhttp3.Request.Builder().url(wireUrl).apply { if (authToken != null) header("Authorization", "Bearer $authToken") }.build(),
                 object : okhttp3.WebSocketListener() {
                     override fun onMessage(ws: okhttp3.WebSocket, text: String) {
                         if (CompactWire.isWireAck(text)) {

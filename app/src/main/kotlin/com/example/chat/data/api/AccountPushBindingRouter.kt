@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 class AccountPushBindingRouter(context: Context, private val api: ApiBackendService,
     private val inactive: suspend (String) -> Boolean,
     private val durableCalls: suspend (ApiRegisteredAccountMeta, String) -> Boolean = { _, _ -> false }) {
+    private val appContext = context.applicationContext
     private val prefs = context.applicationContext.getSharedPreferences("account_push_bindings_v1", Context.MODE_PRIVATE)
     private val registerLock = Mutex()
     private val transport = OkHttpApiTransport(allowRedirects = false)
@@ -47,7 +48,10 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
             val base = safeBase(meta.baseUrl) ?: run { complete = false; return@forEach }
             if (!current(meta, bearer) || credentials.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) { complete = false; return@forEach }
             try {
-                val body = JSONObject().put("fcm_token", fcmToken).put("device_type", "android").toString()
+                val body = JSONObject().put("fcm_token", fcmToken).put("device_type", "android")
+                    // Owner, 2026-12-29: this install's push preview key, so message pushes can carry an encrypted preview.
+                    .also { b -> com.example.chat.notifications.PushPreviewKeys.get(appContext)?.let { b.put("push_key", it) } }
+                    .toString()
                 var response = transport.execute("POST", "$base/me/devices", headers(meta, bearer), body)
                 if (!mayContinue() || !current(meta, bearer)) { complete = false; return@forEach }
                 if (response.first == 404) response = transport.execute("POST", "$base/app-users/me/devices", headers(meta, bearer), body)
@@ -98,8 +102,36 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
         result
     }
 
+    /** Owner, 2026-12-29: shows the encrypted preview a message push carries, before any network work. Only for a
+     *  binding this phone already verified for the open account; anything else is left to [handle]'s sync. */
+    suspend fun showPreview(data: Map<String, String>): Boolean {
+        if (DemoMode.active) return false
+        val binding = data["account_binding"]?.takeIf { uuid(it) } ?: return false
+        if (data["v"] == null) return false
+        val preview = com.example.chat.notifications.PushPreviewCrypto.open(
+            com.example.chat.notifications.PushPreviewKeys.get(appContext), data)
+        val mapped = prefs.getString(binding, null)?.takeIf { api.multiAccount.accountByKey(it)?.sessionExpired == false }
+        val action = com.example.chat.notifications.PushPreviewDecision.decide(preview, mapped, api.currentAccountKey())
+        if (action != com.example.chat.notifications.PushPreviewDecision.Action.SHOW_THEN_SYNC || preview == null) return false
+        val owner = api.authSnapshot()
+        if (owner.userId == preview.senderId) return false
+        val message = com.example.chat.domain.models.ChatMessage(
+            id = preview.messageId, conversationId = preview.roomId, senderId = preview.senderId,
+            text = preview.text.ifBlank { "New message" },
+            createdAt = java.time.Instant.ofEpochMilli(preview.sentAtEpochMs.takeIf { it > 0 } ?: System.currentTimeMillis()),
+        )
+        return api.showPushPreview(owner, message, preview.fallbackTitle)
+    }
+
     private suspend fun handleFor(bindingId: String, callId: String?, key: String, roomId: String? = null): Boolean = withContext(Dispatchers.IO) {
         api.refreshRetainedAccountIfNeeded(key)
+        // Owner, 2026-12-29 (sender stuck on one tick while the app was closed): the open account's 15-minute access
+        // token was never renewed here (refreshRetainedAccountIfNeeded skips the open account), so after the app had
+        // been closed a while the delivered note and the binding check went out with an expired token, failed with
+        // 401, and the push was dropped until a later retry. Renew it first, the same guarded way the app does.
+        if (api.currentAccountKey() == key) {
+            try { api.ensureFreshToken() } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {}
+        }
         val meta = api.multiAccount.accountByKey(key) ?: return@withContext true
         val credentials = api.multiAccount.credentialsFor(key) ?: return@withContext true
         if (meta.sessionExpired) return@withContext true
@@ -111,8 +143,9 @@ class AccountPushBindingRouter(context: Context, private val api: ApiBackendServ
         var deliveredSent = false
         fun sendDelivered() {
             if (pushedRoom == null || deliveredSent) return
-            deliveredSent = true
-            runCatching { transport.execute("POST", "$base/chat/rooms/$pushedRoom/delivered", headers(meta, bearer), "{}") }
+            // Counted as sent only when the server took it, so a refused early try is repeated after the check.
+            deliveredSent = runCatching { transport.execute("POST", "$base/chat/rooms/$pushedRoom/delivered", headers(meta, bearer), "{}").first in 200..299 }
+                .getOrDefault(false)
         }
         // A binding this phone already verified for this account can confirm delivery before the check repeats.
         if (prefs.getString(bindingId, null) == key) sendDelivered()

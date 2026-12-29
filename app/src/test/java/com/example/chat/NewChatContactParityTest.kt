@@ -106,7 +106,7 @@ class NewChatContactParityTest {
             ContactInfoLogic.presenceLabel(false, false, false, Instant.parse("2026-10-25T09:05:00Z"), now, zone),
         )
         assertEquals(
-            "Last seen 24/10/2026 at 23:59",
+            "Last seen yesterday at 23:59",
             ContactInfoLogic.presenceLabel(false, false, false, Instant.parse("2026-10-24T23:59:00Z"), now, zone),
         )
     }

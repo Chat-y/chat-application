@@ -54,6 +54,7 @@
         android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true"
         android:theme="@style/Theme.Chaty"
         android:networkSecurityConfig="@xml/network_security_config">
@@ -64,7 +65,7 @@
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <!-- Owner, 2026-12-28: when Chaty cannot start for a push, the phone shows it itself; it uses Chaty's mark and
              the Messages channel instead of the launcher picture and a "Miscellaneous" channel. -->
-        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notif_chat" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notif_root" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="chaty_messages_v1" />
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
 
@@ -334,6 +335,9 @@
             android:grantUriPermissions="true" />
         <receiver
             android:name="com.example.chat.notifications.CallActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.example.chat.notifications.GroupCallDeclineReceiver"
             android:exported="false" />
         <!-- Explicit coordinator actions, including inline notification Reply. -->
         <receiver

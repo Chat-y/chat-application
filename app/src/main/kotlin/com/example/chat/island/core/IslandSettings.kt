@@ -148,8 +148,9 @@ object IslandSettings {
     val customImageRev = setting("customImageRev", 0)
     /** Width over height of the cropped picture (2.4 wide, 1.6 card, 1.0 square). The open island takes this shape. */
     val customImageAspect = setting("customImageAspect", 2.4f)
-    /** Privacy: keep the island out of screenshots and screen recordings. Off by default. */
-    val hideInRecordings = setting("hideInRecordings", false)
+    /** Privacy: keep the island out of screenshots and screen recordings. On by default (security review 2026-12-28, A12),
+     *  because the island can show other apps' notification text; a saved choice is kept. */
+    val hideInRecordings = setting("hideInRecordings", true)
     /** Privacy: a quick shake of the phone hides the island for a minute. Off by default. */
     val panicShake = setting("panicShake", false)
     /** 0 black (default, runs into the camera hole), 1 graphite, 2 midnight, 3 plum. All dark, so white text stays readable. */

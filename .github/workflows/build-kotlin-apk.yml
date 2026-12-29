@@ -6,8 +6,9 @@ on:
       - kotlin
   workflow_dispatch:
 
+# Security review 2026-12-28 (A3): actions pinned to commits and the token reads only; nothing here pushes.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -17,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Configure Firebase google-services.json
         id: firebase
@@ -45,24 +46,24 @@ jobs:
           fi
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
           cache: 'gradle'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.11.1'
 
       - name: Set up Rust for MLS native
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: mls-native -> target
 
@@ -87,19 +88,30 @@ jobs:
           if [ -n "$CHATY_KEYSTORE_B64" ] && [ -n "$CHATY_KEYSTORE_PASSWORD" ]; then
             printf '%s' "$CHATY_KEYSTORE_B64" | base64 -d > ci/keystore/chaty-release.jks
             echo "CHATY_KEYSTORE_PASSWORD=$CHATY_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            # Security review 2026-12-28 (A8): the app learns its real signing certificate, so its own check can
+            # tell a re-signed copy apart. Lockout stays behind the app's own release switch.
+            CERT_SHA=$(keytool -list -v -keystore ci/keystore/chaty-release.jks -alias chaty -storepass "$CHATY_KEYSTORE_PASSWORD" | awk '/SHA256:/ {print $2; exit}')
+            [ -n "$CERT_SHA" ] && echo "CHATY_CERT_SHA256=$CERT_SHA" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF" = "refs/heads/kotlin" ]; then
+            # Security review 2026-12-28 (A7): a release from kotlin is never signed with a throwaway key, which
+            # would not update installed copies and would carry a known password.
+            echo "::error::The release keystore secrets are missing, so this build stops instead of signing with a throwaway key."
+            exit 1
           else
-            echo "::notice::Keystore secrets not set; generating ephemeral CI keystore"
+            echo "::notice::Keystore secrets not set; generating a throwaway keystore for this manual build only"
             rm -f ci/keystore/chaty-release.jks
+            CI_PASS=$(openssl rand -hex 24)
             keytool -genkeypair -v \
               -keystore ci/keystore/chaty-release.jks \
               -alias chaty \
               -keyalg RSA \
               -keysize 2048 \
               -validity 3650 \
-              -storepass android \
-              -keypass android \
+              -storepass "$CI_PASS" \
+              -keypass "$CI_PASS" \
               -dname "CN=Chaty CI, O=Chaty, C=US"
-            echo "CHATY_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "::add-mask::$CI_PASS"
+            echo "CHATY_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
           fi
 
       - name: Build compressed release APK
@@ -134,7 +146,7 @@ jobs:
           echo "Selected compressed APK: $DEST (${APK_SIZE_MB} MB / ${APK_SIZE} bytes)"
 
       - name: Upload APK to Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: chaty-arm64-v8a-release
           path: ${{ steps.apk.outputs.path }}
@@ -207,7 +219,7 @@ jobs:
       - name: One-time release launch and offline demo login smoke test
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[one-time-emulator-2043]')
         timeout-minutes: 15
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           arch: x86_64
@@ -226,7 +238,7 @@ jobs:
 
       - name: Upload one-time emulator evidence
         if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[one-time-emulator-2043]')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: chaty-one-time-emulator-evidence
           path: chat-open-evidence/

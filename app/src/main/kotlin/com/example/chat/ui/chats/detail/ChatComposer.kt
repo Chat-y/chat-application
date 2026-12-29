@@ -1028,9 +1028,29 @@ private fun ComposerTextField(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // The box keeps its own cursor and tells the emoji panel where it is, so emoji go in at the cursor.
+            // Previous: BasicTextField(value = text, onValueChange = onTextChange, ...) with the cursor kept inside.
+            val selectionState = LocalComposerSelection.current
+            var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+            val shown = if (field.text == text) field else {
+                val cursor = selectionState?.cursorFor(text)
+                androidx.compose.ui.text.input.TextFieldValue(
+                    text,
+                    if (cursor != null) androidx.compose.ui.text.TextRange(cursor.coerceIn(0, text.length))
+                    else androidx.compose.ui.text.TextRange(field.selection.start.coerceAtMost(text.length), field.selection.end.coerceAtMost(text.length)),
+                )
+            }
+            androidx.compose.runtime.SideEffect {
+                if (shown != field) field = shown
+                selectionState?.update(shown.text, shown.selection.start, shown.selection.end)
+            }
             BasicTextField(
-                value = text,
-                onValueChange = onTextChange,
+                value = shown,
+                onValueChange = { value ->
+                    field = value
+                    selectionState?.update(value.text, value.selection.start, value.selection.end)
+                    if (value.text != text) onTextChange(value.text)
+                },
                 textStyle = TextStyle(color = colors.inputText, fontSize = fontSize),
                 cursorBrush = SolidColor(Color(theme.accentColor)),
                 maxLines = 8, // owner, 2026-12-25: the box grows taller before it scrolls (previous: 5)

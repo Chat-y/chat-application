@@ -76,10 +76,12 @@ fun NotificationsInboxScreen(
     var clearCandidates by remember(service) { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
     DisposableEffect(service) {
-        val listener: () -> Unit = { scope.launch { revision++ } }
+        val listener: () -> Unit = { scope.launch { revision++; service.markAllSeen() } }
         service.addListener(listener)
         listener() // Reconcile any event arriving between the first snapshot and registration.
-        onDispose { service.removeListener(listener) }
+        // Opening the feed clears Home's red dot; events arriving while it is open count as seen too.
+        service.markAllSeen()
+        onDispose { service.markAllSeen(); service.removeListener(listener) }
     }
     val entries = remember(service, revision) { service.notifications }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current

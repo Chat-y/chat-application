@@ -187,6 +187,8 @@ class CallForegroundService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Group calls (owner, 2026-12-29): a group call keeps running when Chaty is swiped away, like a one-to-one call.
+        if (GroupCallMesh.holdsMedia) { super.onTaskRemoved(rootIntent); return }
         // Swiping away the UI must not remove foreground execution from a live call.
         // Never recreate a lost call: a missing/terminal in-memory session stops us.
         val session = runCatching { com.example.chat.ServiceLocator.callSignaling.currentSession }.getOrNull()
@@ -219,7 +221,7 @@ class CallForegroundService : Service() {
         val bridge = com.example.chat.notifications.ChatyNotificationBridgeHolder.bridge
         val style = bridge?.currentStyle() ?: com.example.chat.notifications.ChatyNotificationStyle()
         val builder = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
-            .setColor(style.accentArgb)
+            .setColor(com.example.chat.notifications.ChatyNotificationPoster.accent(style))
         // Dart notificationInitialRoute '/': tapping the notification brings the app to its launch screen.
         // Ongoing calls route to the opaque call-only task. Message/incoming-call
         // intents keep their existing MainActivity auth/lock/answer routes.
@@ -235,7 +237,7 @@ class CallForegroundService : Service() {
         builder
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.smallIcon(style, call = true))
+            .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.smallIcon(this, style, call = true))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -261,6 +263,25 @@ class CallForegroundService : Service() {
             builder.addAction(com.example.chat.R.drawable.ic_notif_hangup, "Hang up", hangUpPendingIntent)
         }
         return builder.build()
+    }
+
+    /** Group calls (owner, 2026-12-29): the call notification of a group call, without one-to-one controls. */
+    private fun refreshGroupNotification(title: String, text: String): Boolean {
+        if (!foregroundStarted) return false
+        return runCatching {
+            ensureChannel()
+            val style = com.example.chat.notifications.ChatyNotificationBridgeHolder.bridge?.currentStyle()
+                ?: com.example.chat.notifications.ChatyNotificationStyle()
+            val notification = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
+                .setColor(style.accentArgb).setContentTitle(title).setContentText(text)
+                .setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.smallIcon(style, call = true))
+                .setContentIntent(com.example.chat.notifications.ChatyNotificationPoster.openApp(this, SERVICE_ID))
+                .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+                .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC).build()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(SERVICE_ID, notification)
+        }.isSuccess
     }
 
     internal fun coversTypes(isVideo: Boolean, sharing: Boolean): Boolean {
@@ -403,6 +424,9 @@ class CallForegroundService : Service() {
             }
         }
 
+        /** Group calls: redraws the running call notification with the group's name. */
+        fun showGroupCall(title: String, text: String): Boolean = running?.refreshGroupNotification(title, text) == true
+
         /** Sync entry point consumed by CallLifecycleCoordinator's
          *  foregroundSync seam. */
         fun sync(context: Context, session: ChatyCallSession?) {
@@ -418,6 +442,8 @@ class CallForegroundService : Service() {
                 if (session != null && !session.state.isTerminal && running?.holdsCallMedia() == true) {
                     return
                 }
+                // Group calls (owner, 2026-12-29): one-to-one bookkeeping must not stop a running group call.
+                if (GroupCallMesh.holdsMedia && running?.holdsCallMedia() == true) return
                 stop(context)
                 return
             }

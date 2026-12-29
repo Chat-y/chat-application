@@ -39,7 +39,7 @@ interface VoiceRecorderPort {
 
 /** File-system seam: staging path creation + quiet delete. */
 interface VoiceStagingPort {
-    /** '${tempDir}/chaty_voice_<epochMs>.m4a' */
+    /** '${tempDir}/chaty_voice_<epochMs>.ogg' (Opus) or '.m4a' (AAC), see [VoiceNoteFormat]. */
     fun newStagingPath(epochMs: Long): String
     /** Dart _deleteQuietly: delete if it exists, swallow every failure. */
     suspend fun deleteQuietly(path: String)
@@ -297,7 +297,7 @@ class VoiceNoteController(
             val seconds = (activeMs / 1000L).toInt()
             if (seconds < 1) return false
             requireActive()
-            val displayName = "voice_note_${now()}.m4a"
+            val displayName = VoiceNoteFormat.displayName(now(), recordedPath)
             try {
                 val attachment = uploadAudio(recordedPath, displayName, seconds)
                 requireActive()
@@ -386,7 +386,7 @@ class VoiceNoteController(
             requireActive()
             lastPartSeconds = ((totalMs - segmentStartMs) / 1000L).toInt().coerceAtLeast(1)
             totalSeconds = seconds
-            return joinedClip("voice_note_${now()}.m4a")
+            return joinedClip(VoiceNoteFormat.displayName(now(), segments.last()))
         } catch (error: Throwable) {
             if (!nativeUncertain) endSession()
             throw error

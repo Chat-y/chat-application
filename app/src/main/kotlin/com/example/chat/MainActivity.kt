@@ -57,7 +57,17 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); syncIslandCall(); com.example.chat.ui.kit.greetFestivalInIsland(this) }
+    override fun onStart() { super.onStart(); applyRecentsPreview(); syncIslandCall(); com.example.chat.ui.kit.greetFestivalInIsland(this) }
+
+    override fun onPause() { applyRecentsPreview(); super.onPause() }
+
+    /** Security review 2026-12-28 (A10): with the app lock on, the recent-apps card shows no chat (Android 13+).
+     *  Screenshots inside the app are unaffected; the separate "protect screen" switch still controls those. */
+    private fun applyRecentsPreview() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val lockOn = runCatching { ServiceLocator.preferencesController.security.isAppLockEnabled }.getOrDefault(false)
+        runCatching { setRecentsScreenshotEnabled(!lockOn) }
+    }
     override fun onStop() { super.onStop(); callPipHandler.post { if (!isDestroyed) syncIslandCall() } }
 
     private fun callPipEligible(): Boolean {
@@ -160,6 +170,9 @@ class MainActivity : FragmentActivity() {
             N.ACTION_OPEN_ACCOUNT_CALL -> {
                 val hash = intent.getStringExtra("account_hash") ?: return
                 val call = intent.getStringExtra(N.EXTRA_CALL_ID) ?: return
+                val sig = intent.getStringExtra(N.EXTRA_ROOM_SIG) ?: return
+                val expected = N.linkSignature("call:$call", "account:$hash")
+                if (expected.isEmpty() || !java.security.MessageDigest.isEqual(expected.toByteArray(), sig.toByteArray())) return
                 // Hints only. AppRoot validates the encrypted pending offer before any switch/answer.
                 N.pendingAccountCall.value = com.example.chat.notifications.ChatyNotifications.AccountCallRoute(hash, call)
             }
@@ -195,6 +208,13 @@ class MainActivity : FragmentActivity() {
                 // tap opens Chaty with the push's own fields. That tap now opens the chat for the signed-in account
                 // (a chat the account does not have simply does not open) and fetches what arrived.
                 if (intent.getStringExtra("google.message_id") != null && intent.getStringExtra("type") == "sync") {
+                    // Security review 2026-12-28 (A2): these fields carry no signature, so another app could send them.
+                    // On Android 14+ the tap must come from Chaty's own or Google Play services' notification. Locked
+                    // chats still ask for their unlock (A1), and only a chat of the signed-in account opens.
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        val from = runCatching { launchedFromPackage }.getOrNull()
+                        if (from != packageName && from != "com.google.android.gms") return
+                    }
                     N.requestOpenTrayRoom(roomId)
                     runCatching { ServiceLocator.apiBackend.onPushMessage(null) }
                 } else N.requestOpenRoom(roomId, intent.getStringExtra(N.EXTRA_ROOM_NONCE))

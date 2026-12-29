@@ -18,7 +18,9 @@ import android.os.HandlerThread
 import android.util.Log
 import android.util.Range
 import androidx.core.content.ContextCompat
+import com.example.chat.ui.chats.detail.VoiceCodec
 import com.example.chat.ui.chats.detail.VoiceFinalizationException
+import com.example.chat.ui.chats.detail.VoiceNoteFormat
 import com.example.chat.ui.chats.detail.VoiceRecordConfig
 import com.example.chat.ui.chats.detail.VoiceRecorderPort
 import java.nio.ByteBuffer
@@ -74,10 +76,16 @@ class AndroidPcmVoiceRecorderPort(
 
     override suspend fun start(config: VoiceRecordConfig, path: String) {
         stopQuietly()
-        val next = CaptureThread(config, path)
+        // The staging path's extension picks the codec. An Opus path on a device without a usable Opus encoder
+        // records AAC to the same name with .m4a, and stop() returns that path.
+        val codec = VoiceNoteFormat.codecForPath(path).let {
+            if (it == VoiceCodec.OPUS_OGG && OpusVoiceSupport.codec() != VoiceCodec.OPUS_OGG) VoiceCodec.AAC_M4A else it
+        }
+        val outputPath = VoiceNoteFormat.withCodec(path, codec).takeIf { codec != VoiceNoteFormat.codecForPath(path) } ?: path
+        val next = CaptureThread(config, outputPath, codec)
         // Retain the native generation before start: controller cleanup can await a failed startup.
         capture = next
-        lastPath = path
+        lastPath = outputPath
         next.startRecording() // throws when reader/encoder init fails (see CaptureThread.startRecording)
     }
 
@@ -141,6 +149,7 @@ class AndroidPcmVoiceRecorderPort(
 private class CaptureThread(
     private val config: VoiceRecordConfig,
     private val path: String,
+    private val codec: VoiceCodec = VoiceCodec.AAC_M4A,
 ) {
     // Previous recording gate: private val recording = AtomicBoolean(false)
     private val captureBoundary = VoiceCaptureBoundary()
@@ -215,13 +224,16 @@ private class CaptureThread(
             var reader: PcmReader? = null
             var encoder: AacEncoder? = null
             try {
-                val (mediaFormat, codecName) = AacFormatSupport.selectCodec(config)
+                val opus = codec == VoiceCodec.OPUS_OGG
+                val (mediaFormat, codecName) = if (opus) {
+                    AacFormatSupport.selectCodec(VoiceNoteFormat.opusConfig(config), VoiceNoteFormat.OPUS_MIME)
+                } else AacFormatSupport.selectCodec(config)
                 val pcmReader = PcmReader(config, mediaFormat)
                 reader = pcmReader
                 retainedReader = pcmReader // Register before start, which can throw.
                 pcmReader.start()
 
-                val aacEncoder = AacEncoder(mediaFormat, codecName, path) { ex -> fail(ex) }
+                val aacEncoder = AacEncoder(mediaFormat, codecName, path, ogg = opus) { ex -> fail(ex) }
                 encoder = aacEncoder
                 retainedEncoder = aacEncoder // Register before async startup.
                 aacEncoder.startEncoding()
@@ -509,18 +521,34 @@ private class CaptureEffects(
     }
 }
 
+/** Whether new voice notes can be Opus on this device: Android 10+ (Ogg muxer) and an Opus encoder that takes
+ *  48 kHz mono at 24-32 kbps. Probed once; any failure means the older AAC path. */
+object OpusVoiceSupport {
+    private val opusAvailable: Boolean by lazy {
+        if (android.os.Build.VERSION.SDK_INT < VoiceNoteFormat.OPUS_MIN_SDK) return@lazy false
+        runCatching {
+            AacFormatSupport.selectCodec(VoiceNoteFormat.opusConfig(VoiceRecordConfig()), VoiceNoteFormat.OPUS_MIME)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun codec(): VoiceCodec = VoiceNoteFormat.choose(android.os.Build.VERSION.SDK_INT, opusAvailable)
+}
+
 /** Port of record/format/AacFormat.kt + FormatCodecSelector.kt reduced to Chaty's fixed
  *  encoder (aacLc): AACObjectLC MediaFormat and codec enumeration with the plugin's
  *  exact capability clamping (bit-rate range, nearest sample rate, channel bounds). */
 private object AacFormatSupport {
 
-    fun getMediaFormat(config: VoiceRecordConfig): MediaFormat =
+    fun getMediaFormat(config: VoiceRecordConfig, mime: String = MediaFormat.MIMETYPE_AUDIO_AAC): MediaFormat =
         MediaFormat().apply {
-            setString(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_AUDIO_AAC)
+            setString(MediaFormat.KEY_MIME, mime)
             setInteger(MediaFormat.KEY_SAMPLE_RATE, config.sampleRate)
             setInteger(MediaFormat.KEY_CHANNEL_COUNT, config.numChannels)
             setInteger(MediaFormat.KEY_BIT_RATE, config.bitRate)
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            }
         }
 
     /** Finds an AAC encoder, adjusting the format to device/codec capabilities exactly
@@ -528,13 +556,14 @@ private object AacFormatSupport {
      *  negotiated MediaFormat (shared by the PCM reader and the encoder, like the
      *  plugin's Format.createEncoder) and the codec name. */
     @Throws(Exception::class)
-    fun selectCodec(config: VoiceRecordConfig): Pair<MediaFormat, String> {
-        val mediaFormat = getMediaFormat(config)
+    fun selectCodec(config: VoiceRecordConfig, mime: String = MediaFormat.MIMETYPE_AUDIO_AAC): Pair<MediaFormat, String> {
+        val mediaFormat = getMediaFormat(config, mime)
         val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         for (info in codecs.codecInfos) {
             if (!info.isEncoder) continue
+            if (info.supportedTypes.none { it.equals(mime, ignoreCase = true) }) continue
             try {
-                val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_AUDIO_AAC)
+                val caps = info.getCapabilitiesForType(mime)
                 if (caps != null && adjustToCapabilities(caps, mediaFormat)) {
                     return Pair(mediaFormat, info.name)
                 }
@@ -606,12 +635,14 @@ private class AacEncoder(
     private val mediaFormat: MediaFormat,
     private val codecName: String,
     path: String,
+    /** Opus notes go into Ogg; AAC stays in MPEG-4. */
+    ogg: Boolean = false,
     private val onFailure: (Exception) -> Unit,
 ) : HandlerThread("MediaCodecEncoder Thread") {
 
     private var mHandler: Handler? = null
     private var mCodec: MediaCodec? = null
-    private var mContainer: Mpeg4Writer? = Mpeg4Writer(path)
+    private var mContainer: Mpeg4Writer? = Mpeg4Writer(path, ogg)
     private val mQueue = LinkedList<Sample>()
     private var mRate = 0f // bytes per us
     private var mInputBufferPosition: Long = 0
@@ -847,6 +878,8 @@ private class AacEncoder(
  *  path: MUXER_OUTPUT_MPEG_4, requiresCodecSpecificDataInFormat = true. */
 private class Mpeg4Writer(
     private val path: String,
+    /** MUXER_OUTPUT_OGG (API 29+) for Opus; the codec's own CSD (OpusHead + delays) rides in the track format. */
+    private val ogg: Boolean = false,
 ) {
     private var mMuxer: MediaMuxer? = null
     private var mStarted = false
@@ -870,7 +903,7 @@ private class Mpeg4Writer(
     fun addTrack(mediaFormat: MediaFormat): Int {
         if (mStarted || mStopped) return -1
         if (mMuxer == null) {
-            mMuxer = MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            mMuxer = MediaMuxer(path, if (ogg) MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         }
         if (!mediaFormat.containsKey("csd-0")) {
             mPendingCsd?.let { mediaFormat.setByteBuffer("csd-0", ByteBuffer.wrap(it)) }

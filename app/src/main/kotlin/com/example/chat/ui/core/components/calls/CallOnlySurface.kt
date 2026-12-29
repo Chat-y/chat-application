@@ -27,10 +27,14 @@ fun CallOnlySurface(
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (session?.isVideo == true && video?.hasRemoteVideo == true) {
-            key(session.callId, video) {
-                AndroidView(factory = { context -> SurfaceViewRenderer(context).apply { runCatching { video.attachRemoteRenderer(this) }.onFailure { android.util.Log.w("CallVideoRenderer", "Video surface could not attach", it) } } },
-                    modifier = Modifier.fillMaxSize(), onRelease = { video.detachRenderer(it) })
-            }
+            // Previous: the other person's video alone, in a SurfaceViewRenderer.
+            // Both pictures, big and small as arranged on the call screen, following a swap there.
+            com.example.chat.ui.calls.CallVideoStage(
+                session = session, surfaces = video, remoteVideo = true,
+                showSelf = com.example.chat.ServiceLocator.callSignaling.hasLocalMedia, compact = compact,
+                reserveTop = if (compact) 0.dp else 56.dp, reserveBottom = if (compact) 0.dp else 220.dp,
+                swap = com.example.chat.ui.calls.CallVideoSwapState.shared, onTouch = {}, remoteStandIn = {}, overlay = {},
+            )
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
                 Text(if (session == null) "Call unavailable" else "Chaty call", color = Color.White, fontSize = 16.sp)

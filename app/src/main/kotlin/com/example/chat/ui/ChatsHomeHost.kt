@@ -72,6 +72,8 @@ fun ChatsHomeHost(
 ) {
     // Calls and messages with Chaty swiped away (owner, 2026-12-25): asks once for battery and auto-start on phones that need it.
     com.example.chat.ui.kit.BackgroundDeliveryPrompt()
+    // Chat backup (owner, 2026-12-29): offers to restore the cloud backup once on a new phone.
+    com.example.chat.ui.settings.backup.CloudRestorePrompt()
     val api = ServiceLocator.apiBackend
     val prefs = ServiceLocator.preferencesController
     val repo = ServiceLocator.conversationsRepository

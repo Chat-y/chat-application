@@ -49,6 +49,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun GlobalCallHost(isAuthenticated: Boolean) {
     if (!isAuthenticated) return
+    // Group calls (owner, 2026-12-29): ring and call screen of a group chat's call, under any one-to-one call layer.
+    GroupCallLayer()
     val service = remember { ServiceLocator.callSignaling }
     val feedback = remember { ServiceLocator.callQualityFeedback }
     val qualityPrompt by feedback.prompt.collectAsState()
@@ -282,7 +284,8 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         if (!entered) presentation.minimizeToPipOrIsland()
     }
     // A separate call-only task floats; this app's navigation composition remains mounted.
-    androidx.activity.compose.BackHandler(enabled = session.isActive && presentation.isFullScreen) { minimizeCall() }
+    // Previous: androidx.activity.compose.BackHandler(enabled = session.isActive && presentation.isFullScreen) { minimizeCall() }
+    CallScreenBackHandler(enabled = session.isActive && presentation.isFullScreen) { minimizeCall() }
     val prefs = prefsStore.value
     val bundlePresentation = remember(prefs.callExperienceBundleId, session.state) {
         com.example.chat.ui.calls.bundles.resolveCallBundlePresentation(prefs.callExperienceBundleId, session.state)
@@ -361,9 +364,12 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
         pip.addModeListener(l)
         onDispose { pip.removeModeListener(l) }
     }
-    if (inSystemPip && !terminalNotice) {
+    // A video call keeps its pictures in the phone's floating window, arranged as on the call screen (big and
+    // small, following a swap). Without their video yet, the window shows who the call is with.
+    val pipShowsVideo = session.isVideo && surfaces?.hasRemoteVideo == true
+    if (inSystemPip && !terminalNotice && !pipShowsVideo) {
         CompactPipCallView(session)
-    } else if (presentation.isFullScreen || terminalNotice) {
+    } else if (presentation.isFullScreen || terminalNotice || inSystemPip) {
         OngoingCallScreen(
             session = session,
             callDurationSeconds = service.callDurationSeconds,
@@ -399,6 +405,9 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             onRequestVideo = if (service.canRequestVideoUpgrade) ({ service.requestVideoUpgrade(); Unit }) else null,
             videoUpgradeStatus = service.videoUpgradeNotice,
             onReturnToAudio = if (session.isVideo && service.videoUpgradePhase == com.example.chat.data.services.VideoUpgradeState.Phase.VIDEO) ({ service.returnToAudio() }) else null,
+            networkProfile = if (session.state == CallSessionState.reconnecting) com.example.chat.data.services.CallNetworkProfile.ultraWeak else service.callNetworkProfile,
+            showSignal = session.state == CallSessionState.connected || session.state == CallSessionState.reconnecting,
+            connectionStats = service.activeMedia as? com.example.chat.data.services.CallConnectionStatsSource,
             onEndCall = { service.endCall() },
             onToggleMute = { service.toggleMute() },
             onToggleCamera = { service.toggleCamera() },
@@ -423,8 +432,7 @@ fun GlobalCallHost(isAuthenticated: Boolean) {
             },
         )
         // Owner, 2026-12-28: connection health on the call screen, as signal bars, once the call is connected.
-        if (session.state == CallSessionState.connected || session.state == CallSessionState.reconnecting)
-            CallSignalBars(if (session.state == CallSessionState.reconnecting) com.example.chat.data.services.CallNetworkProfile.ultraWeak else service.callNetworkProfile)
+        // The bars now sit in the call screen's top row, beside picture-in-picture, and open Connection health.
         return
     }
     if (presentation.isInAppVideoPip) {
@@ -570,38 +578,6 @@ internal fun OutgoingCallTones(state: CallSessionState?) {
         } finally {
             runCatching { tone.stopTone() }
             tone.release()
-        }
-    }
-}
-
-/** Four bars for how well the call's connection measured, with a word when it is weak. */
-@Composable
-private fun CallSignalBars(profile: com.example.chat.data.services.CallNetworkProfile?) {
-    val bars = when (profile) {
-        null -> return
-        com.example.chat.data.services.CallNetworkProfile.ultraWeak -> 1
-        com.example.chat.data.services.CallNetworkProfile.weak -> 2
-        com.example.chat.data.services.CallNetworkProfile.balanced -> 3
-        else -> 4
-    }
-    val tint = when (bars) { 1 -> androidx.compose.ui.graphics.Color(0xFFE5484D); 2 -> androidx.compose.ui.graphics.Color(0xFFF5A524)
-        else -> androidx.compose.ui.graphics.Color(0xFF30C26B) }
-    val words = when (bars) { 1 -> "Poor connection"; 2 -> "Weak connection"; 3 -> "Good connection"; else -> "Strong connection" }
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), contentAlignment = Alignment.TopEnd) {
-        androidx.compose.foundation.layout.Row(
-            Modifier.padding(top = 14.dp, end = 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).padding(horizontal = 10.dp, vertical = 6.dp)
-                .semantics(mergeDescendants = true) { contentDescription = words },
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            for (i in 1..4) {
-                Box(Modifier.padding(end = 2.dp).width(4.dp).height((4 + i * 3).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp))
-                    .background(if (i <= bars) tint else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f)))
-            }
-            if (bars <= 2) {
-                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                androidx.compose.material3.Text(words, color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp)
-            }
         }
     }
 }

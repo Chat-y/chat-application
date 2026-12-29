@@ -94,7 +94,7 @@ class HomeEntriesParityTest {
             HomeFormatters.formatLastSeen(at("2026-10-24T12:00:00Z"), now, zone),
         )
         assertEquals(
-            "last seen 10/10/2026 at 5:30 PM",
+            "last seen 10 Oct at 5:30 PM",
             HomeFormatters.formatLastSeen(at("2026-10-10T12:00:00Z"), now, zone),
         )
     }

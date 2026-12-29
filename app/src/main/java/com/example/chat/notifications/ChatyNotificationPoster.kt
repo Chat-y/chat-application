@@ -55,58 +55,83 @@ object ChatyNotificationPoster {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 
+    /** The status bar icon for every Chaty notification (messages, calls, the call and island services, bubbles):
+     *  the one chosen in Settings, so the status bar never shows two different Chaty icons. A Bell style still
+     *  wins while the choice is left on "Match app icon". */
     fun smallIcon(style: ChatyNotificationStyle, call: Boolean = false): Int =
-        if (call) R.drawable.ic_notif_call
-        else if (style.iconVariant == ChatyNotificationStyle.ICON_BELL) R.drawable.ic_notif_bell else appIconMark
+        if (style.iconVariant == ChatyNotificationStyle.ICON_BELL && markFollowsApp) R.drawable.ic_notif_bell else appIconMark
 
-    /** The status bar mark that matches the app icon chosen in Settings, read again before each notification. */
-    @Volatile private var appIconMark: Int = R.drawable.ic_notif_chat
+    /** [smallIcon] after reading the choice again, so a process started by a push uses the current choice. */
+    fun smallIcon(context: Context, style: ChatyNotificationStyle, call: Boolean = false): Int {
+        refreshAppIconMark(context)
+        return smallIcon(style, call)
+    }
+
+    /** The chosen status bar icon, read again now. */
+    fun statusIcon(context: Context): Int {
+        refreshAppIconMark(context)
+        return appIconMark
+    }
+
+    /** The accent: a coloured preset's own colour while one is chosen, otherwise the style's accent. */
+    fun accent(style: ChatyNotificationStyle): Int = presetAccent ?: style.accentArgb
+
+    /** The status bar mark that matches the icon chosen in Settings, read again before each notification. */
+    @Volatile private var appIconMark: Int = R.drawable.ic_notif_root
+    @Volatile private var markFollowsApp: Boolean = true
+    @Volatile private var presetAccent: Int? = null
 
     fun refreshAppIconMark(context: Context) {
-        appIconMark = runCatching {
-            val pm = context.packageManager
-            val pkg = context.packageName
-            val enabled = com.example.chat.ui.settings.appicon.LauncherIconAliasPlan.managedComponents(pkg).filter {
-                pm.getComponentEnabledSetting(android.content.ComponentName(pkg, it)) ==
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            }.toSet()
-            // The notification icon is chosen on its own in Settings; "app" follows the app icon.
-            when (context.getSharedPreferences("chaty_notification_style", Context.MODE_PRIVATE).getString(NOTIFICATION_MARK_KEY, "app")) {
-                "bubble" -> R.drawable.ic_notif_app_bubble
-                "outline" -> R.drawable.ic_notif_app_bubble_outline
-                "fold" -> R.drawable.ic_notif_app_fold
-                "bell" -> R.drawable.ic_notif_bell
-                "chat" -> R.drawable.ic_notif_chat
-                "root" -> R.drawable.ic_notif_root
-                "santa" -> R.drawable.ic_notif_santa
-                "kite" -> R.drawable.ic_notif_kite
-                "crescent" -> R.drawable.ic_notif_crescent
-                "diya" -> R.drawable.ic_notif_diya
-                else -> appIconMarkFor(com.example.chat.ui.settings.appicon.LauncherIconAliasPlan.currentAlias(pkg, enabled))
+        runCatching {
+            val prefs = context.getSharedPreferences("chaty_notification_style", Context.MODE_PRIVATE)
+            val chosen = prefs.getString(NOTIFICATION_MARK_KEY, "app") ?: "app"
+            // A coloured preset from the picker: its glyph maps to a status bar mark and its colour tints it.
+            val preset = if (chosen == "app" && prefs.getBoolean("preset_chosen", false))
+                com.example.chat.ui.core.notifications.ChatyNotificationIconPresets.forName(prefs.getString(PRESET_NAME_KEY, null))
+            else null
+            presetAccent = preset?.colorArgb?.toInt()?.takeIf { it != 0xFFFFFFFF.toInt() }
+            val markId = preset?.let { com.example.chat.ui.core.notifications.ChatyNotificationIconPresets.statusMarkId(it.iconKey) } ?: chosen
+            markFollowsApp = markId == "app"
+            appIconMark = markDrawable(markId) ?: run {
+                val pm = context.packageManager
+                val pkg = context.packageName
+                val enabled = com.example.chat.ui.settings.appicon.LauncherIconAliasPlan.managedComponents(pkg).filter {
+                    pm.getComponentEnabledSetting(android.content.ComponentName(pkg, it)) ==
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                }.toSet()
+                appIconMarkFor(com.example.chat.ui.settings.appicon.LauncherIconAliasPlan.currentAlias(pkg, enabled))
             }
-        }.getOrDefault(R.drawable.ic_notif_chat)
+        }.onFailure { appIconMark = R.drawable.ic_notif_root; markFollowsApp = true; presetAccent = null }
     }
 
     const val NOTIFICATION_MARK_KEY = "notification_mark"
+    /** Name of the coloured preset chosen in the picker (mirrors prefs.notificationIcon for the push process). */
+    const val PRESET_NAME_KEY = "preset_name"
 
-    /** The notification icons offered in Settings: id, name and drawable ("app" follows the app icon). */
+    /** Drawable for a saved mark id; null for "app" (follow the app icon) and unknown ids (which also follow it). */
+    fun markDrawable(id: String): Int? = NOTIFICATION_MARKS.firstOrNull { it.first == id && id != "app" }?.third
+
+    /** The notification icons offered in Settings: id, name and drawable ("app" follows the app icon).
+     *  Every id ever saved stays here; each mark has its own silhouette so no two look alike in the status bar. */
     val NOTIFICATION_MARKS: List<Triple<String, String, Int>> = listOf(
         Triple("app", "Match app icon", R.drawable.ic_notif_root),
-        // Chaty's root icon and its festival versions (owner, 2026-12-25).
+        // Chaty's root icon and its festival marks (owner, 2026-12-25).
         Triple("root", "Chaty", R.drawable.ic_notif_root),
         Triple("santa", "Christmas", R.drawable.ic_notif_santa),
         Triple("kite", "Sankranti", R.drawable.ic_notif_kite),
         Triple("crescent", "Eid", R.drawable.ic_notif_crescent),
         Triple("diya", "Diwali", R.drawable.ic_notif_diya),
-        Triple("bubble", "Bubble", R.drawable.ic_notif_app_bubble),
-        Triple("outline", "Outline", R.drawable.ic_notif_app_bubble_outline),
-        Triple("fold", "Fold", R.drawable.ic_notif_app_fold),
+        Triple("bubble", "Conversation", R.drawable.ic_notif_app_bubble),
+        Triple("outline", "Text bubble", R.drawable.ic_notif_app_bubble_outline),
+        Triple("fold", "Envelope", R.drawable.ic_notif_app_fold),
         Triple("chat", "Classic", R.drawable.ic_notif_chat),
         Triple("bell", "Bell", R.drawable.ic_notif_bell),
+        Triple("plane", "Paper plane", R.drawable.ic_notif_plane),
+        Triple("heart", "Heart", R.drawable.ic_notif_heart),
     )
 
     fun appIconMarkFor(alias: String): Int = when (alias) {
-        "warm", "obsidian", "glass", "signal" -> R.drawable.ic_notif_app_bubble
+        // The round-bubble app icons share Chaty's round bubble mark.
         "outline" -> R.drawable.ic_notif_app_bubble_outline
         "fold" -> R.drawable.ic_notif_app_fold
         "santa" -> R.drawable.ic_notif_santa
@@ -170,7 +195,7 @@ object ChatyNotificationPoster {
             msgStyle.addMessage(m.body, m.timestampMillis, sender)
         }
         val b = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_MESSAGES)
-            .setSmallIcon(smallIcon(style)).setColor(style.accentArgb)
+            .setSmallIcon(smallIcon(context, style)).setColor(accent(style))
             .setStyle(msgStyle).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(history.size.coerceAtLeast(messageCount).coerceAtLeast(1))
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
@@ -207,7 +232,7 @@ object ChatyNotificationPoster {
         ensureChannels(context)
         val open = openApp(context, ChatyNotificationPolicy.INCOMING_CALL_ID)
         val b = NotificationCompat.Builder(context, ChatyNotificationPolicy.CH_INCOMING_CALL)
-            .setSmallIcon(smallIcon(style, call = true)).setColor(style.accentArgb)
+            .setSmallIcon(smallIcon(context, style, call = true)).setColor(accent(style))
             .setContentTitle(callerName)
             .setContentText(if (isVideo) "Incoming video call" else "Incoming voice call")
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -257,7 +282,7 @@ object ChatyNotificationPoster {
         ensureChannels(context)
         val open = openApp(context, MISSED_ID)
         fun builder() = NotificationCompat.Builder(context, CH_MISSED)
-            .setSmallIcon(smallIcon(style, call = true)).setColor(style.accentArgb)
+            .setSmallIcon(smallIcon(context, style, call = true)).setColor(accent(style))
             .setContentTitle("Missed Chaty call").setContentText("Open Chaty to review your calls")
             // Previous implementation retained: .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setVisibility(if (hideOnLockScreen) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
@@ -279,7 +304,7 @@ object ChatyNotificationPoster {
                 .apply { lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET })
         }
         val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL)
-            .setSmallIcon(smallIcon(style, call = true)).setColor(style.accentArgb)
+            .setSmallIcon(smallIcon(context, style, call = true)).setColor(accent(style))
             .setContentTitle("Call-back reminder").setContentText("Open Chaty to review your declined calls.")
             .setContentIntent(openApp(context, REMINDER_ID)).setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).build()

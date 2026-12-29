@@ -80,6 +80,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -403,6 +405,7 @@ fun StandardHomeAppBar(
             }
             }
         }
+        HomeActivityBell(Color(theme.primaryTextColor), nav.onOpenNotifications)
         // Small profile avatar -> Account Switcher (real photo when uploaded, via
         // the shared ChatyAsyncImage wrapper).
         if (!forcedTypeIsSet || rootCompactHeader) {
@@ -494,11 +497,13 @@ private fun ChatyHomeBar(
         open = searchOpen && search != null, onToggle = onToggleSearch,
         query = search?.query.orEmpty(), onQueryChange = { search?.onQueryChange?.invoke(it) }, hint = search?.hint.orEmpty(),
         focusRequester = search?.focusRequester ?: previewFocus,
-        cellCount = 2 + (if (ghost) 1 else 0) + (if (offline) 1 else 0), height = if (compact) 56.dp else 72.dp,
+        cellCount = 3 + (if (ghost) 1 else 0) + (if (offline) 1 else 0), height = if (compact) 56.dp else 72.dp,
         showSearch = showSearch, onSearchIconPosition = onSearchIconPosition,
         cells = {
             HomeStateCell(offline, com.example.chat.ui.icons.ChatyIconId.airplane, "Airplane mode is on in Chaty", Color(theme.accentColor)) { explain = 2 }
             HomeStateCell(ghost, com.example.chat.ui.icons.ChatyIconId.ghost, "Ghost mode is on", Color(theme.accentColor)) { explain = 1 }
+            // Activity with a red dot while something new is unseen (owner: a red dot on Home for unread notifications).
+            HomeActivityBell(ink, nav.onOpenNotifications)
             // Your avatar beside search, as on Tasks, Calls and Updates (owner, 2026-12-25). Opens the account switcher.
             HomeActionTooltip(label = "Account switcher") {
                 Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
@@ -538,6 +543,28 @@ private fun ChatyHomeBar(
         extras?.invoke()
     }
 }
+
+/** Home's activity entry: a bell that opens the activity feed, with a small red dot while the feed has events the
+ *  person has not seen yet. Opening the feed clears the dot. */
+@Composable
+internal fun HomeActivityBell(tint: Color, onOpen: () -> Unit) {
+    val unseen by com.example.chat.ServiceLocator.notifications.unseen.collectAsState()
+    val label = if (unseen > 0) "Activity, $unseen new" else "Activity"
+    HomeActionTooltip(label = "Activity") {
+        IconButton(onClick = onOpen, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+            Box(contentAlignment = Alignment.Center) {
+                com.example.chat.ui.icons.ChatyIcon(com.example.chat.ui.icons.ChatyIconId.notifications, semanticLabel = null, color = tint)
+                if (unseen > 0) Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 1.dp, y = (-1).dp).size(9.dp)
+                        .clip(CircleShape).background(HomeRedDot),
+                )
+            }
+        }
+    }
+}
+
+/** The red of Home's unread dot. */
+internal val HomeRedDot = Color(0xFFFF3B30)
 
 /** A mode that is on, shown only while it is on. Opens an explanation with a way to turn it off. */
 @Composable
@@ -585,6 +612,7 @@ private fun CompactHomeHeaderActions(
             }
             }
         }
+        HomeActivityBell(Color(theme.primaryTextColor), nav.onOpenNotifications)
         // No currency action in the root header.
         if (!forcedTypeIsSet || showAccountOnForced) {
             HomeActionTooltip(label = "Account switcher") {

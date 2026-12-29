@@ -73,7 +73,7 @@ class IslandService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, "island_status_v3").apply {
             setContentIntent(tap)
-            setSmallIcon(R.drawable.ic_stat_island)
+            setSmallIcon(com.example.chat.notifications.ChatyNotificationPoster.statusIcon(this@IslandService))
             setContentText(getString(R.string.notif_text))
             setContentTitle(getString(R.string.notif_title))
             setCategory(NotificationCompat.CATEGORY_SERVICE)
