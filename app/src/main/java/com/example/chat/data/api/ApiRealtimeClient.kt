@@ -45,6 +45,8 @@ class ApiRealtimeClient(
         /** Queues a text frame; false when it could not be queued (closed). */
         fun send(text: String): Boolean
         fun close()
+        /** True once the server said this socket also takes messages (send_message_v2). Owner, 2026-12-29. */
+        val takesMessages: Boolean get() = false
     }
 
     interface SocketFactory {
@@ -400,6 +402,34 @@ class ApiRealtimeClient(
         return queued
     }
 
+    // ── Sending over the open socket (owner, 2026-12-29: the clock showed 2-4 seconds) ──────────────────────────────
+    // A message goes over the socket that is already open, so it needs no separate request, headers or fresh secure
+    // connection. The server runs the same send with the same client_id dedupe; when no answer comes in time the caller
+    // falls back to the normal request with the same client_id, which can never create a second message.
+    private val pendingSends = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<JSONObject>>()
+
+    /** True when a message can go over the socket right now. */
+    val canSendMessages: Boolean get() = socket?.takesMessages == true
+
+    /** Sends a message over the socket and waits for the server's answer: the ack or error object, or null on timeout. */
+    suspend fun sendMessageOverSocket(roomId: String, content: String, clientId: String, messageType: String,
+                                      timeoutMs: Long, expectedScope: Any? = connectionScopeIdentity()): JSONObject? {
+        val safeRoomId = ApiPathSegments.safe(roomId) ?: return null
+        val s = socket ?: return null
+        if (!s.takesMessages || expectedScope !== socketScope || clientId.isBlank()) return null
+        val waiter = kotlinx.coroutines.CompletableDeferred<JSONObject>()
+        pendingSends[clientId]?.cancel()
+        pendingSends[clientId] = waiter
+        try {
+            val frame = JSONObject().put("type", "send_message_v2").put("data", JSONObject()
+                .put("room_id", safeRoomId).put("content", content).put("client_id", clientId).put("msg_type", messageType))
+            if (!sendScopedFrame(s, expectedScope, frame)) return null
+            return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { waiter.await() }
+        } finally {
+            pendingSends.remove(clientId, waiter)
+        }
+    }
+
     // ── Internals (scheduler thread only) ────────────────────────────────
 
     private val socketListener = object : SocketListener {
@@ -428,6 +458,8 @@ class ApiRealtimeClient(
 
     /** Dart _cleanupWebSocket. */
     private fun cleanupLocked() {
+        // A send waiting on this socket falls back to the normal request at once (status 0 = no answer).
+        pendingSends.values.forEach { it.complete(JSONObject().put("type", "send_error").put("status", 0)) }
         failPendingMessageReceipts()
         pendingRoomReceipts.clear()
         pingCancel?.cancel()
@@ -500,6 +532,10 @@ class ApiRealtimeClient(
             val payload = JSONObject(text)
             when (payload.optString("type", "")) {
                 "pong" -> { lastInboundAt = nowMs() }
+                "send_ack", "send_error" -> {
+                    val cid = payload.optString("client_id", "")
+                    if (cid.isNotEmpty()) pendingSends[cid]?.complete(payload)
+                }
                 "call_signal" -> {
                     val raw = if (payload.has("data") && !payload.isNull("data")) {
                         payload.get("data")
@@ -827,6 +863,7 @@ class ApiRealtimeClient(
 
         override fun connect(url: String, listener: SocketListener): Socket {
             lateinit var webSocket: okhttp3.WebSocket
+            var sendCapable = false
             // Compact frames (cw1), owner 2026-12-29: the socket asks with ?wire=cw1. Until the server answers that it
             // agreed, everything stays JSON text, so an older server sees no change. After that, JSON events go both
             // ways as cw1 frames and are turned back into the same JSON text here, so the client above is unchanged.
@@ -849,6 +886,7 @@ class ApiRealtimeClient(
                 override fun close() {
                     webSocket.close(1000, null)
                 }
+                override val takesMessages: Boolean get() = synchronized(wireLock) { encoder != null && sendCapable }
             }
             val wireUrl = if (Regex("[?&]wire=").containsMatchIn(url)) url
                 else url + (if (url.contains('?')) "&" else "?") + "wire=cw1"
@@ -857,9 +895,11 @@ class ApiRealtimeClient(
                 object : okhttp3.WebSocketListener() {
                     override fun onMessage(ws: okhttp3.WebSocket, text: String) {
                         if (CompactWire.isWireAck(text)) {
+                            val takes = runCatching { JSONObject(text).optBoolean("send", false) }.getOrDefault(false)
                             synchronized(wireLock) {
                                 encoder = CompactWire.Encoder()
                                 decoder = CompactWire.Decoder()
+                                sendCapable = takes
                             }
                             return
                         }

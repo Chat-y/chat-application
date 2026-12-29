@@ -586,6 +586,7 @@ object ServiceLocator {
         com.example.chat.notifications.PushWakeHolder.handler =
             object : com.example.chat.notifications.PushWakeHandler {
                 override suspend fun onAccountSyncNudgeAndWait(bindingId: String) { accountPushBindings.handle(bindingId) }
+                override suspend fun onAccountSyncNudgeAndWait(bindingId: String, roomId: String?) { accountPushBindings.handle(bindingId, roomId = roomId) }
                 override suspend fun onAccountIncomingCallNudgeAndWait(bindingId: String, callId: String) { accountPushBindings.handle(bindingId, callId) }
                 override fun onSyncNudge() {
                     appScope.launch { apiBackend.syncFromPushNudge(); catchUpInactiveAccounts() }
