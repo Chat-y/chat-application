@@ -1,0 +1,982 @@
+{
+"version": "cw1",
+"static_count": 116,
+"frames": [
+{
+"hex": "c10c02000723020c0a0408c8bcdbf86f14e6e2382db6962ba1ae1006077408080847b35ff94ecf6804c663426a5dcf770a08fa227274727c311f33080f0ebaff02210c0604536974610e0d5a2903a7024854424216948620a10e9682263c90686e2a22cec1a1089601c71a38e24181990b3326371500100811bb691ecd4cd58f57368a18b045f6dd14011602180912c4c1f095eaeeb106",
+"value": {
+"type": "new_message",
+"data": {
+"id": "c8bcdbf8-6f14-e6e2-382d-b6962ba1ae10",
+"uid": "c8bcdbf8-6f14-e6e2-382d-b6962ba1ae10",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"sender_name": "Sita",
+"content": "good where photo yes lunch good thanks yes me where where thanks home call you me photo me",
+"client_id": "11bb691e-cd4c-d58f-5736-8a18b045f6dd",
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:00:35.417186"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408a7c4c9c1a00bf9536a433eca29cee26c0807750a08d609577e6b6c02ce8ad217729b9753382603a2c982a00228022a0a61d0652e5214cad7be8933f9dfff502dd8a4f1f4b21ff22af9df23a2f7e11991a256effdbb8c5c17bbfb2633f7439ea1ac842c8934cb4af0ab78944247ea27e5032b1fe9f81fa24ac17bb299051dbc0566b63e7bec8fde126ab2f10fe989756d8c222e0600180902c3be8308",
+"value": {
+"type": "new_message",
+"data": {
+"id": "a7c4c9c1-a00b-f953-6a43-3eca29cee26c",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "d609577e-6b6c-02ce-8ad2-17729b975338",
+"seq": 302010961,
+"encrypted": true,
+"encrypted_payload": "0GUuUhTK176JM/nf/1At2KTx9LIf8ir53yOi9+EZkaJW7/27jFwXu/smM/dDnqGshCyJNMtK8Kt4lEJH6iflAysf6fgfokrBe7KZBR28BWa2Pnvsj94SarLxD+mJdW2MIg==",
+"body": "",
+"created_at": "2026-12-29T01:00:27+00:00"
+}
+}
+},
+{
+"hex": "c10c040007240808993955be58886f39137c56af8c5187c12208a6f6626b71d81316d8f089c71a8e39a0a80102",
+"value": {
+"type": "typing",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"user_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"is_typing": true
+}
+},
+{
+"hex": "c10c0500072708077c200b040809dee492f2edfb370efbee9ce1d956a70826bccdb30223f437c3cef81083cb0035085e9dc7b772f8658bb73f19272ca2c84608bb1142f9071612ef10d75ca13b08fb64240815e4afde597d31c4cd9645cc398cfd10056174090180e0c65b",
+"value": {
+"type": "messages_read",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"message_ids": [
+"09dee492-f2ed-fb37-0efb-ee9ce1d956a7",
+"26bccdb3-0223-f437-c3ce-f81083cb0035",
+"5e9dc7b7-72f8-658b-b73f-19272ca2c846",
+"bb1142f9-0716-12ef-10d7-5ca13b08fb64"
+],
+"reader_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100036e03d3aac99e86070366043fe0000000000000076269670380808080808080808001096c6973740b040302060374776f000b02020c000b55505045520d24107334743272367631d1350002340206000d6e6f7462363406126e6f742b6261736536342b61742b616c6c3d116f64645f74696d650614323032362d30322d33305430303a30303a30305a",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -121096448682,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a0408089faff1d810258a2a5b85b5bde972e906078e010807750a0782010c07770e0d21120326174818836c87b04009001c93e0a00600100014011602180912d2ba8dbc01",
+"value": {
+"type": "new_message",
+"data": {
+"id": "089faff1-d810-258a-2a5b-85b5bde972e9",
+"uid": "089faff1-d810-258a-2a5b-85b5bde972e9",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"sender_name": "Sita",
+"content": "no lunch are lunch hey call photo",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:05:20.242537"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408f8db5848c8ae9a746a2fbb67af6a794408077c0a08eade4845544cefd37f75b7e0ffad6e8b2603d8dcf9a50328022a0aa801a99e5c935674eae213f4ce29b4fcc1497143536891b276acc013bd1dc7ff526f289f780dc4d5d8605bb624699a8dfd7f47af6fc957681de5a7dfee06d3a67da8443b2f53a56aae63e9a5082306c48126a2f19c2b04fe2b58ac5ff69eab828a7826c25e677a2e63a5f97b7a838780a0ff92870c1629e32c539e43ca32f06aaaf01c668c79a87027e99721670b11626471390072d41f5edf382908ac96e11eeb3be6c0fbd0beb4d9eb2e077b180902d191da9602",
+"value": {
+"type": "new_message",
+"data": {
+"id": "f8db5848-c8ae-9a74-6a2f-bb67af6a7944",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"seq": 442447660,
+"encrypted": true,
+"encrypted_payload": "qZ5ck1Z06uIT9M4ptPzBSXFDU2iRsnaswBO9Hcf/Um8on3gNxNXYYFu2JGmajf1/R69vyVdoHeWn3+4G06Z9qEQ7L1Olaq5j6aUIIwbEgSai8ZwrBP4rWKxf9p6rgop4JsJeZ3ouY6X5e3qDh4Cg/5KHDBYp4yxTnkPKMvBqqvAcZox5qHAn6ZchZwsRYmRxOQBy1B9e3zgpCKyW4R7rO+bA+9C+tNnr",
+"body": "",
+"created_at": "2026-12-29T01:00:28+00:00"
+}
+}
+},
+{
+"hex": "c10c04000724080864961c0158043666ed60f36482a5f8b322078201a80101",
+"value": {
+"type": "typing",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"user_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"is_typing": false
+}
+},
+{
+"hex": "c10c05000727080775200b002407768602090180d7cc5a",
+"value": {
+"type": "messages_read",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"message_ids": [],
+"reader_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203f3f0a690f6138a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -342272302138,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a04084d493342edd6ee2f1b2f78060deb3e6c0607920108081634106f49e1859f9b11bf0cd848292d0a0790010c07770e0d160b83441024c2206c502402001000140116021809129697e5f703",
+"value": {
+"type": "new_message",
+"data": {
+"id": "4d493342-edd6-ee2f-1b2f-78060deb3e6c",
+"uid": "4d493342-edd6-ee2f-1b2f-78060deb3e6c",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"sender_name": "Sita",
+"content": "today later today call",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:10:51.262603"
+}
+}
+},
+{
+"hex": "c10c02000723020c0804080241906f5c77409becd13b585162bc9c080793010a0790012603d8b3adc10128022a0a8701c975cd6e3a9c56384f052aef74be2ea3241900404f917340ab9da88a56fb08567061d25145d0406467112b769b63774c6545a6359bf0b8a8f6be261d38890fbc53618c29aa8bd7c2bc7f0796eba1fcfa442104905c24a312dc16e5a77b76b541c194a812009d8bfca82902cf7ce54bcc0ad5771a14d3abc29268f4e3c349e938ea5c493497da202e077b18090295d897eb04",
+"value": {
+"type": "new_message",
+"data": {
+"id": "0241906f-5c77-409b-ecd1-3b585162bc9c",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"seq": 202747116,
+"encrypted": true,
+"encrypted_payload": "yXXNbjqcVjhPBSrvdL4uoyQZAEBPkXNAq52oilb7CFZwYdJRRdBAZGcRK3abY3dMZUWmNZvwuKj2viYdOIkPvFNhjCmqi9fCvH8Hluuh/PpEIQSQXCSjEtwW5ad7drVBwZSoEgCdi/yoKQLPfOVLzArVdxoU06vCkmj048NJ6TjqXEk0l9og",
+"body": "",
+"created_at": "2026-12-29T01:00:02+00:00"
+}
+}
+},
+{
+"hex": "c10c040007240807910122079001a80102",
+"value": {
+"type": "typing",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"user_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"is_typing": true
+}
+},
+{
+"hex": "c10c0500072708077c200b02086bf79fd0be247c85bc1f657acea3117a08af43e932a788d1061f9463c05d8d2130240790018602090180c1b273",
+"value": {
+"type": "messages_read",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"message_ids": [
+"6bf79fd0-be24-7c85-bc1f-657acea3117a",
+"af43e932-a788-d106-1f94-63c05d8d2130"
+],
+"reader_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203eb8fbce6d32c8a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -767161762806,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a0408e8dd029b21c1623558aed4a08998515206079701080793010a07760c0604526176690e0d4c22830430c86a48548153052cd64024385620b10661e6839319284d82e5210680150000100881e1eb09513b57c55b4edd9eb6d46b4814011602180912ecf0d9f605",
+"value": {
+"type": "new_message",
+"data": {
+"id": "e8dd029b-21c1-6235-58ae-d4a089985152",
+"uid": "e8dd029b-21c1-6235-58ae-d4a089985152",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"sender_name": "Ravi",
+"content": "lunch are today good today today home night home no yes ok today lunch night",
+"client_id": "81e1eb09-513b-57c5-5b4e-dd9eb6d46b48",
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:15:18.556918"
+}
+}
+},
+{
+"hex": "c10c02000723020c08040841143b313787a8418e7f353edee94353080793010a07820126039684d8df0528022a0a7d116d323e71794a3f0b0f99a017dc9a34f7f332798d66e4a4c812fc4d0b7d0fff3ddca4c5e1f0d20a3a2ec3acfe7d441be225cce4fdfd8dd0d4e5bd6cfaa358c44dffd324ff9eb202c6fa6145a5319fecb3e06dbd17f82b940612dfb3df1fee9af2d093a4018ecc5600359f655422899a8dbb1a947eb8f64e7cb895113f2e077b180902eb969ee706",
+"value": {
+"type": "new_message",
+"data": {
+"id": "41143b31-3787-a841-8e7f-353edee94353",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"seq": 771424523,
+"encrypted": true,
+"encrypted_payload": "EW0yPnF5Sj8LD5mgF9yaNPfzMnmNZuSkyBL8TQt9D/893KTF4fDSCjouw6z+fUQb4iXM5P39jdDU5b1s+qNYxE3/0yT/nrICxvphRaUxn+yz4G29F/grlAYS37PfH+6a8tCTpAGOzFYANZ9lVCKJmo27GpR+uPZOfLiVET8=",
+"body": "",
+"created_at": "2026-12-29T01:00:05+00:00"
+}
+}
+},
+{
+"hex": "c10c040007240807910122078201a80101",
+"value": {
+"type": "typing",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"user_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"is_typing": false
+}
+},
+{
+"hex": "c10c0500072708079101200b01081cd8873229581739760226c28ad55863240790018602090180a6c470",
+"value": {
+"type": "messages_read",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"message_ids": [
+"1cd88732-2958-1739-7602-26c28ad55863"
+],
+"reader_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203b1edd6a5f0198a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -444568623961,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a040816c94f1a009a3ac6697c7f2a29bef2f706079c010807750a077a0c07770e0d7c2e03590a892470e441421742c2120248094404c403894278793004f428245a2106c1920a24ee10621016442f580e00100014011602180912e2f2fab308",
+"value": {
+"type": "new_message",
+"data": {
+"id": "16c94f1a-009a-3ac6-697c-7f2a29bef2f7",
+"uid": "16c94f1a-009a-3ac6-697c-7f2a29bef2f7",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "d609577e-6b6c-02ce-8ad2-17729b975338",
+"sender_name": "Sita",
+"content": "are today call photo photo hey bro are photo bro hey photo no no no me night today are you lunch today are today photo lunch",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:20:51.225969"
+}
+}
+},
+{
+"hex": "c10c02000723020c0804082ddbda33f320dc71625127fe00ca29e9080791010a0790012603f2f89c840428022a0a4f88a4954162bec294f6cbd4bde50171b2a6d7e30569ad9e3cd539c6c773c06272e8560b7c49ded29969e78c9b4a3844fac408162eff1b57f7b51df1e73fcc9e1c98e5b4ab90b6e7f17fd290591d6ace2e077b180902e1c7f49b09",
+"value": {
+"type": "new_message",
+"data": {
+"id": "2ddbda33-f320-dc71-6251-27fe00ca29e9",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"seq": 541302329,
+"encrypted": true,
+"encrypted_payload": "iKSVQWK+wpT2y9S95QFxsqbX4wVprZ481TnGx3PAYnLoVgt8Sd7SmWnnjJtKOET6xAgWLv8bV/e1HfHnP8yeHJjltKuQtufxf9KQWR1qzg==",
+"body": "",
+"created_at": "2026-12-29T01:00:14+00:00"
+}
+}
+},
+{
+"hex": "c10c040007240807910122077da80102",
+"value": {
+"type": "typing",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"user_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"is_typing": true
+}
+},
+{
+"hex": "c10c0500072708077c200b0308ea712107ba3d4c6f38ff9620178888110821a20a27f9156ea124ba4d5f51b8cd87083fefde2e702a8c375aaa112807934bbf2407768602090180d5f967",
+"value": {
+"type": "messages_read",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"message_ids": [
+"ea712107-ba3d-4c6f-38ff-962017888811",
+"21a20a27-f915-6ea1-24ba-4d5f51b8cd87",
+"3fefde2e-702a-8c37-5aaa-112807934bbf"
+],
+"reader_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203cba29ee0dd2f8a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -820037011622,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a04088bcc9290bd4b46ec36e5beaa9b4fe4100607a101080791010a07760c07770e0d251103c5741e34e620410b895748c043d30200100014011602180912a8ede9b50a",
+"value": {
+"type": "new_message",
+"data": {
+"id": "8bcc9290-bd4b-46ec-36e5-beaa9b4fe410",
+"uid": "8bcc9290-bd4b-46ec-36e5-beaa9b4fe410",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"sender_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"sender_name": "Sita",
+"content": "bro no call photo where lunch hey bro",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:25:21.618964"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408e6a68ff7533c78f0ffdca40cde430d63080793010a0790012603f289894d28022a0ac30147d4a73d8fa124a6f4bf25d328f5ce7c279b67e41a6bb1ca9cd9f73fc5f25c33911b22273997d26182aff329291dfdf064274c0644566749dbf15a4572c5a6af6b7e8b5c712e6f72fe304490dcfe2c7f8f424aae56fc27d5526fcff083f8bdf8c1a058f75125959131e8f1c50164effd7ca6c2456326ca44a81509a32144e15261ca22c4944240597e743315ef1a0157ac383aacc305b6fcba8e8a86c3a811273b3f390733af03da32547cb7418636b77607033ae12c979c851d833ad048c27cf63ccd2e077b180902a7dad0f70a",
+"value": {
+"type": "new_message",
+"data": {
+"id": "e6a68ff7-533c-78f0-ffdc-a40cde430d63",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"seq": 80814713,
+"encrypted": true,
+"encrypted_payload": "R9SnPY+hJKb0vyXTKPXOfCebZ+Qaa7HKnNn3P8XyXDORGyInOZfSYYKv8ykpHf3wZCdMBkRWZ0nb8VpFcsWmr2t+i1xxLm9y/jBEkNz+LH+PQkquVvwn1VJvz/CD+L34waBY91EllZEx6PHFAWTv/XymwkVjJspEqBUJoyFE4VJhyiLElEJAWX50MxXvGgFXrDg6rMMFtvy6joqGw6gRJzs/OQczrwPaMlR8t0GGNrd2BwM64SyXnIUdgzrQSMJ89jzN",
+"body": "",
+"created_at": "2026-12-29T01:00:54+00:00"
+}
+}
+},
+{
+"hex": "c10c040007240807910122078201a80101",
+"value": {
+"type": "typing",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"user_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"is_typing": false
+}
+},
+{
+"hex": "c10c0500072708079101200b00240782018602090180ede641",
+"value": {
+"type": "messages_read",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"message_ids": [],
+"reader_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea2801008802039df791e485038a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -52315700687,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a0408ffbc40b968df468f5735b3486b3526290607a301080791010a077d0c07770e0d321603850072e22a86063038324092900803b92d0f220a001008e33ce74413b18baeb04b58c30ad6149814011602180912a6e2cbee0c",
+"value": {
+"type": "new_message",
+"data": {
+"id": "ffbc40b9-68df-468f-5735-b3486b352629",
+"uid": "ffbc40b9-68df-468f-5735-b3486b352629",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"sender_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"sender_name": "Sita",
+"content": "you thanks thanks photo home you night are no home",
+"client_id": "e33ce744-13b1-8bae-b04b-58c30ad61498",
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:30:49.576787"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408f79576a5d79ace6c478954f80f70b173080791010a077a2603f2e1eeca0528022a0a9602d3e9fcbd034a9d45a81a1607450b7c5365ceed0c5a56d6b9c217525cb7a08df77cb7402ed9f382eb88f90cd30fb5067383de793e7e5d99a2397f1a054c66af768b20d756fd2a0242412be14c29c866d7ce4fc57ed034559d44a61dec9d1b5e546f6c39ecd3620d2426230e88ba0d18b00dec753f87953705c1d1d859dbdc9ac6aa237385f319f60b57178fb8fe4486e18a77974e15b19610d3d645fef8dc610b9dfd9b2a030177e73e4966a4ca4291a9257de235a2b002770788e1d9fc6f1d3ebe34eeaa130951b9ac33d1ed1b7b4b278e4a22aa7a3d0eed06e2ff0a95d885c65c1a29ef48a109c52e3cbe213e9ea9fb688ce85a85ec3af88ca50237e21af4e2eade383d20bee503a96dceebd746205a67d09daa2c1f2e077b180902a5cddfbd0d",
+"value": {
+"type": "new_message",
+"data": {
+"id": "f79576a5-d79a-ce6c-4789-54f80f70b173",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"sender_id": "d609577e-6b6c-02ce-8ad2-17729b975338",
+"seq": 749590649,
+"encrypted": true,
+"encrypted_payload": "0+n8vQNKnUWoGhYHRQt8U2XO7QxaVta5whdSXLegjfd8t0Au2fOC64j5DNMPtQZzg955Pn5dmaI5fxoFTGavdosg11b9KgJCQSvhTCnIZtfOT8V+0DRVnUSmHeydG15Ub2w57NNiDSQmIw6Iug0YsA3sdT+HlTcFwdHYWdvcmsaqI3OF8xn2C1cXj7j+RIbhineXThWxlhDT1kX++NxhC539myoDAXfnPklmpMpCkaklfeI1orACdweI4dn8bx0+vjTuqhMJUbmsM9HtG3tLJ45KIqp6PQ7tBuL/CpXYhcZcGinvSKEJxS48viE+nqn7aIzoWoXsOviMpQI34hr04ureOD0gvuUDqW3O69dGIFpn0J2qLB8=",
+"body": "",
+"created_at": "2026-12-29T01:00:40+00:00"
+}
+}
+},
+{
+"hex": "c10c0400072408077c220776a80102",
+"value": {
+"type": "typing",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"user_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"is_typing": true
+}
+},
+{
+"hex": "c10c0500072708077c200b0408e2da45576af7e383525090b450d3f084083ecd5954d3b53eab1d14654e08fbbd9d084f146a393226be77cf603ff426e3b65508767fc69420c181f2fbe90442749103e224077a8602090180eb934f",
+"value": {
+"type": "messages_read",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"message_ids": [
+"e2da4557-6af7-e383-5250-90b450d3f084",
+"3ecd5954-d3b5-3eab-1d14-654e08fbbd9d",
+"4f146a39-3226-be77-cf60-3ff426e3b655",
+"767fc694-20c1-81f2-fbe9-0442749103e2"
+],
+"reader_id": "d609577e-6b6c-02ce-8ad2-17729b975338",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203b3c1cfbb698a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -14155378778,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a0408b4ff1b6c6533b96a82c0e12e10882d660607aa01080793010a0790010c060fe0b0aae0b18de0b0b0e0b0bfe0b0af0e0d7a3b2592c109003008c466ed04eeff6b7281823e4e292601521a4ec18fe9783aa04cd612d1c6c40234a109c7db55a7e828ba4c874816701133e977ab1f100014011602180912a6c1b68d0f",
+"value": {
+"type": "new_message",
+"data": {
+"id": "b4ff1b6c-6533-b96a-82c0-e12e10882d66",
+"uid": "b4ff1b6c-6533-b96a-82c0-e12e10882d66",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"sender_name": "ప్రియ",
+"content": "today no you me no no hey yes hey today where ok no no ok lunch photo are thanks home you bro no photo hey ok good no good",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:35:50.343955"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408b090ca17db5562cd083dea1755bc1b9a080791010a077a2603e0cbb8940228022a0ad401984133a2daf21c3c190a5909c48555fa5223fe7b13142c8b6723f94456c84295ba143933713c876097feb8cba5b81e0f2a0aece0af1b797fb002315682943f8ea7552ec3a145d49bff752c25bb154e57c515fbde83130d82c84e6393bf888e583a23dae20caa951dd419a2f31ee7a1c7fee715715925a82c27b380926e2a57440510c4df1035ce4ad0d8cc98819eb3f3e90e0cbe6e89f4beb1adf252c1d2561aa633215b41c4c2f33b9c4f6ae274cf969cd8a749f68476dfd147130ff91631c2e8964467a5aac701b7e26912a6d9bb26f056c7bd2e077b180902a5c5e5ec0f",
+"value": {
+"type": "new_message",
+"data": {
+"id": "b090ca17-db55-62cd-083d-ea1755bc1b9a",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"sender_id": "d609577e-6b6c-02ce-8ad2-17729b975338",
+"seq": 289870576,
+"encrypted": true,
+"encrypted_payload": "mEEzotryHDwZClkJxIVV+lIj/nsTFCyLZyP5RFbIQpW6FDkzcTyHYJf+uMuluB4PKgrs4K8beX+wAjFWgpQ/jqdVLsOhRdSb/3UsJbsVTlfFFfvegxMNgshOY5O/iI5YOiPa4gyqlR3UGaLzHuehx/7nFXFZJagsJ7OAkm4qV0QFEMTfEDXOStDYzJiBnrPz6Q4Mvm6J9L6xrfJSwdJWGqYzIVtBxMLzO5xPauJ0z5ac2KdJ9oR239FHEw/5FjHC6JZEZ6WqxwG34mkSptm7JvBWx70=",
+"body": "",
+"created_at": "2026-12-29T01:00:23+00:00"
+}
+}
+},
+{
+"hex": "c10c0400072408077c22078201a80101",
+"value": {
+"type": "typing",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"user_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"is_typing": false
+}
+},
+{
+"hex": "c10c0500072708079301200b0308f9b3692b1493a4468dba8a33464406e608a17541ed90e22fcb82fdbc859e74da490846c176de388e6d42532b3b3614f4d5bf24079001860209018084af5f",
+"value": {
+"type": "messages_read",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"message_ids": [
+"f9b3692b-1493-a446-8dba-8a33464406e6",
+"a17541ed-90e2-2fcb-82fd-bc859e74da49",
+"46c176de-388e-6d42-532b-3b3614f4d5bf"
+],
+"reader_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203edf5e8c5ed0c8a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -220861373815,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a04089f2cf17355d34343ae065bedfe0d37db0607b001080793010a077d0c07ab010e0d2d1583c42238e821610d095f483481920222f1e5a602001000140116021809129cdaab8411",
+"value": {
+"type": "new_message",
+"data": {
+"id": "9f2cf173-55d3-4343-ae06-5bedfe0d37db",
+"uid": "9f2cf173-55d3-4343-ae06-5bedfe0d37db",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"sender_name": "ప్రియ",
+"content": "where home lunch photo night hey ok thanks me",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:40:09.253710"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408996f5a1c81b19a3d61f274d8cee744b308077c0a07762603f6c3a0ba0528022a0a9901b484fb051e3418a8d834fdfd1fb6660799aa9bc6a8254e31e67d4b1576816ceb70c6beae8a3b6200193e2e490d93ae320c6cee03fdee7200a350f8e2ee1f29743462018cdbb0579a387f8a1efb6f01ec340a0141dc492d326d97827719a318abd1e9ed3d07ec550be08afd95ca20752c7f7f54b3e1e6443743d97cbdad6b7b60dce9cd47894580aa9b7edd119fb6885c88f744f50d49621ac72e077b1809029bf4f4ca11",
+"value": {
+"type": "new_message",
+"data": {
+"id": "996f5a1c-81b1-9a3d-61f2-74d8cee744b3",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"sender_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"seq": 732172539,
+"encrypted": true,
+"encrypted_payload": "tIT7BR40GKjYNP39H7ZmB5mqm8aoJU4x5n1LFXaBbOtwxr6uijtiABk+LkkNk64yDGzuA/3ucgCjUPji7h8pdDRiAYzbsFeaOH+KHvtvAew0CgFB3EktMm2XgncZoxir0entPQfsVQvgiv2VyiB1LH9/VLPh5kQ3Q9l8va1re2Dc6c1HiUWAqpt+3RGftohciPdE9Q1JYhrH",
+"body": "",
+"created_at": "2026-12-29T01:00:49+00:00"
+}
+}
+},
+{
+"hex": "c10c0400072408077522078201a80102",
+"value": {
+"type": "typing",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"user_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"is_typing": true
+}
+},
+{
+"hex": "c10c0500072708079301200b030833754bbf375a666d97e46c8a353ffd450874efb43c0b3e535363ef2ed5dde9641b088728f70a3e54eb5fd44b1b2f415cd8162407900186020901809ac946",
+"value": {
+"type": "messages_read",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"message_ids": [
+"33754bbf-375a-666d-97e4-6c8a353ffd45",
+"74efb43c-0b3e-5353-63ef-2ed5dde9641b",
+"8728f70a-3e54-eb5f-d44b-1b2f415cd816"
+],
+"reader_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203ebeccbc2cd198a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -439901322038,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a04085131b5de43820424ab3c706e6e42a4100607b5010807750a0782010c07ab010e0d3c1b033a12924052a1610d130013d06407894f506001531758021c0b00100819ba1c322848057bfa4973d4cfdf337d1401160218091282d3fbbb13",
+"value": {
+"type": "new_message",
+"data": {
+"id": "5131b5de-4382-0424-ab3c-706e6e42a410",
+"uid": "5131b5de-4382-0424-ab3c-706e6e42a410",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"sender_name": "ప్రియ",
+"content": "me good me lunch me good good thanks later you no good photo",
+"client_id": "19ba1c32-2848-057b-fa49-73d4cfdf337d",
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:45:36.015745"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408b22fd3c2ab44448cf588b13aaaf30b14080791010a0790012603c6e2c4de0528022a0a7ef40c7ac97d1fc1386f2b250e24ccd964f57c17f25adb5a3b5af526d8829f8b122bdce63ac5a3223fe03f7f335ab9fe78b94932c4cf1043c3ac92b6eead1801a1216c6976e80c995c38c62f6b7fa7c6574124300bf055df58bad8ea18b4a3b952e5d8dbc011d8d36910db1295b3e2522b8546ad06134abce037846251b6bc2e077b18090281ac9b8914",
+"value": {
+"type": "new_message",
+"data": {
+"id": "b22fd3c2-ab44-448c-f588-b13aaaf30b14",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"sender_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"seq": 770218147,
+"encrypted": true,
+"encrypted_payload": "9Ax6yX0fwThvKyUOJMzZZPV8F/Ja21o7WvUm2IKfixIr3OY6xaMiP+A/fzNauf54uUkyxM8QQ8OskrburRgBoSFsaXboDJlcOMYva3+nxldBJDAL8FXfWLrY6hi0o7lS5djbwBHY02kQ2xKVs+JSK4VGrQYTSrzgN4RiUba8",
+"body": "",
+"created_at": "2026-12-29T01:00:42+00:00"
+}
+}
+},
+{
+"hex": "c10c040007240807910122077da80101",
+"value": {
+"type": "typing",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"user_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"is_typing": false
+}
+},
+{
+"hex": "c10c05000727080775200b040866c1852add7411ede2783a013d1d822508c3223a966c7570c72796d54b99178b31082fb1a5a3758253cc8da932aa91307ab908c9bada6762c9612c173b89786f0bf1f42407768602090180d99f4d",
+"value": {
+"type": "messages_read",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"message_ids": [
+"66c1852a-dd74-11ed-e278-3a013d1d8225",
+"c3223a96-6c75-70c7-2796-d54b99178b31",
+"2fb1a5a3-7582-53cc-8da9-32aa91307ab9",
+"c9bada67-62c9-612c-173b-89786f0bf1f4"
+],
+"reader_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203f797e58ace0b8a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -199458858492,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a04083ef5353c24f0a782f7679c3bff7367240607bc010807750a07760c060a41726a756e20f09f99820e0d642f032617488842421a12a910115022804417c86579300e2835826315240f8969903c383981d20e50218882c880cd0300100014011602180912e0f5fbcf15",
+"value": {
+"type": "new_message",
+"data": {
+"id": "3ef5353c-24f0-a782-f767-9c3bff736724",
+"uid": "3ef5353c-24f0-a782-f767-9c3bff736724",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "fa227274-727c-311f-3308-0f0ebaff0221",
+"sender_name": "Arjun 🙂",
+"content": "no photo lunch where photo bro night are no night ok today bro later are good hey no hey later where",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:50:25.424944"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408002af0a501954a9ec4a73bb816377066080793010a07820126039c91a1d70528022a0af60177f70af3ac69c52388b8dcd21f81a8ecc179aa357e060f05d8c8b8b34d3744fe86593e2274cd5e7017af1d6757dacdcaa91d8013bfe927af8725bc0b52e49954bb09b60bd2c87811f647aed6d8ccbac7d518181ad5d687fd13016091d260e59da12a4bafc0635929f00982bd2527672acf1a5efbbdc0eac914821525749e52b5cc6e660a853a0f90656ac7882b4852ea030996e3df951c8ff789af4c01b1dd78d22f62ed06f7dafae044dc90fbb055b4130c5e845aeb18b45644767deaea0151d3f29bf937899b17f7d9ef523feef95312a5d22f175c958bbc4e5003e45ff94729d6b54c1feb7d79951aa574c8760058e7cdb79189e32e077b180902dff9aaaf16",
+"value": {
+"type": "new_message",
+"data": {
+"id": "002af0a5-0195-4a9e-c4a7-3bb816377066",
+"room_id": "1634106f-49e1-859f-9b11-bf0cd848292d",
+"sender_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"seq": 762586190,
+"encrypted": true,
+"encrypted_payload": "d/cK86xpxSOIuNzSH4Go7MF5qjV+Bg8F2Mi4s003RP6GWT4idM1ecBevHWdX2s3KqR2AE7/pJ6+HJbwLUuSZVLsJtgvSyHgR9keu1tjMusfVGBga1daH/RMBYJHSYOWdoSpLr8BjWSnwCYK9JSdnKs8aXvu9wOrJFIIVJXSeUrXMbmYKhToPkGVqx4grSFLqAwmW49+VHI/3ia9MAbHdeNIvYu0G99r64ETckPuwVbQTDF6EWusYtFZEdn3q6gFR0/Kb+TeJmxf32e9SP+75UxKl0i8XXJWLvE5QA+Rf+Ucp1rVMH+t9eZUapXTIdgBY5823kYnj",
+"body": "",
+"created_at": "2026-12-29T01:00:23+00:00"
+}
+}
+},
+{
+"hex": "c10c0400072408077522077da80102",
+"value": {
+"type": "typing",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"user_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"is_typing": true
+}
+},
+{
+"hex": "c10c0500072708079101200b0208dd5a5f20fd18e130b86b6da8fea65a0a08a3919d88ae9d0395b5428f7ff0099da624079001860209018084af5f",
+"value": {
+"type": "messages_read",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"message_ids": [
+"dd5a5f20-fd18-e130-b86b-6da8fea65a0a",
+"a3919d88-ae9d-0395-b542-8f7ff0099da6"
+],
+"reader_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203e1d4fcdf81078a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -120493937969,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+},
+{
+"hex": "c10c02000723020c0a0408accbb1e4c7856d8f44aa7ba1bf32b4770607c10108077c0a077d0c07770e0d8301348324887c501a838435245a213108096b686c82bd0a4a18d0b4088e2eb07688026465a0340455060a62a0f908ed106be04279f900100014011602180912fabfe98918",
+"value": {
+"type": "new_message",
+"data": {
+"id": "accbb1e4-c785-6d8f-44aa-7ba1bf32b477",
+"uid": "accbb1e4-c785-6d8f-44aa-7ba1bf32b477",
+"room_id": "993955be-5888-6f39-137c-56af8c5187c1",
+"sender_id": "a6f6626b-71d8-1316-d8f0-89c71a8e39a0",
+"sender_name": "Sita",
+"content": "good no ok lunch where later photo later night bro thanks home good later later night hey thanks you no night bro lunch no night no",
+"client_id": null,
+"is_read": false,
+"is_delivered": true,
+"created_at": "2026-12-29T01:55:54.526909"
+}
+}
+},
+{
+"hex": "c10c02000723020c080408b6d0daa552d0e0500681bd38b5ec6bf40807750a0782012603e0a6bc3228022a0af001dcee86443a55450e2253d461b7a9f47a326a380622b477679069249dab6d7ca9091fc0b742999d2242b537d3cd1bc0ac8e6b3a6d79a4ecd3c61cf285195d131dae7821f6bff3b7c60a3187f506904975f84ddfddd1b976f914ad0c11cc8d133b9753a2a060e115e55d5ac841500147b959aa3bfede14a205a6cc0491b6e14a531e98654517fbc6f65071f533ceb471dc075f15f1c73a236a11a6cb4d144b6f019a4e80d8bccaa10b398c3db6ad76fc2da3e4f4cb7d45a748eb894d991960b121fed6d63cb290746bdda18042b6589388b71486b0b98cb7b3ef5f2b5d41b4517f758cc2fd499a1c1014d47b80e25d95ce2e077b180902f9d7dfdd18",
+"value": {
+"type": "new_message",
+"data": {
+"id": "b6d0daa5-52d0-e050-0681-bd38b5ec6bf4",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"sender_id": "15e4afde-597d-31c4-cd96-45cc398cfd10",
+"seq": 52922800,
+"encrypted": true,
+"encrypted_payload": "3O6GRDpVRQ4iU9Rht6n0ejJqOAYitHdnkGkknattfKkJH8C3QpmdIkK1N9PNG8Csjms6bXmk7NPGHPKFGV0THa54Ifa/87fGCjGH9QaQSXX4Td/d0bl2+RStDBHMjRM7l1OioGDhFeVdWshBUAFHuVmqO/7eFKIFpswEkbbhSlMemGVFF/vG9lBx9TPOtHHcB18V8cc6I2oRpstNFEtvAZpOgNi8yqELOYw9tq12/C2j5PTLfUWnSOuJTZkZYLEh/tbWPLKQdGvdoYBCtliTiLcUhrC5jLez718rXUG0UX91jML9SZocEBTUe4DiXZXO",
+"body": "",
+"created_at": "2026-12-29T01:00:35+00:00"
+}
+}
+},
+{
+"hex": "c10c0400072408077522079001a80101",
+"value": {
+"type": "typing",
+"room_id": "0847b35f-f94e-cf68-04c6-63426a5dcf77",
+"user_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"is_typing": false
+}
+},
+{
+"hex": "c10c0500072708079101200b04087a706061003403dcc2bf6631e55d188b089a238a9734d8b0b8c33442108e04b69408c0a44e4d1da0acfc138666028a037c1508c2739a57d4fa38664a77a4841210263b24079001860209018098f653",
+"value": {
+"type": "messages_read",
+"room_id": "64961c01-5804-3666-ed60-f36482a5f8b3",
+"message_ids": [
+"7a706061-0034-03dc-c2bf-6631e55d188b",
+"9a238a97-34d8-b0b8-c334-42108e04b694",
+"c0a44e4d-1da0-acfc-1386-66028a037c15",
+"c2739a57-d4fa-3866-4a77-a4841210263b"
+],
+"reader_id": "eade4845-544c-efd3-7f75-b7e0ffad6e8b",
+"at": "2026-12-29T01:02:03Z"
+}
+},
+{
+"hex": "c10c0200072e020c093e0759400d69262bb335e0e5cab7d5553031333434573052f0f453f00c3051303432d7330042435e2eea280100880203c3e8f1c086258a02043fe00000000000008c0203808080808080808080018e020b040302078801000b02020c0092020d24107334743272367631d1350002340206009402078b019802078d01",
+"value": {
+"type": "call_signal",
+"data": {
+"signal": "offer",
+"sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\nv=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n",
+"n": -636528507426,
+"f": 0.5,
+"big": 4611686018427387904,
+"list": [
+1,
+"two",
+null,
+[
+true,
+{}
+]
+],
+"UPPER": "A1B2C3D4-0000-0000-0000-000000000000",
+"notb64": "not+base64+at+all=",
+"odd_time": "2026-02-30T00:00:00Z"
+}
+}
+}
+]
+}

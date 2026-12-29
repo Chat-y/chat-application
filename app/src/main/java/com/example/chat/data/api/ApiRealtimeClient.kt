@@ -827,17 +827,53 @@ class ApiRealtimeClient(
 
         override fun connect(url: String, listener: SocketListener): Socket {
             lateinit var webSocket: okhttp3.WebSocket
+            // Compact frames (cw1), owner 2026-12-29: the socket asks with ?wire=cw1. Until the server answers that it
+            // agreed, everything stays JSON text, so an older server sees no change. After that, JSON events go both
+            // ways as cw1 frames and are turned back into the same JSON text here, so the client above is unchanged.
+            val wireLock = Any()
+            var encoder: CompactWire.Encoder? = null
+            var decoder: CompactWire.Decoder? = null
             val socket = object : Socket {
-                override fun send(text: String): Boolean = webSocket.send(text)
+                override fun send(text: String): Boolean = synchronized(wireLock) {
+                    val enc = encoder
+                    val head = text.trimStart()
+                    if (enc != null && (head.startsWith("{") || head.startsWith("["))) {
+                        val frame = runCatching { enc.encodeJsonText(text) }.getOrNull()
+                        if (frame != null) return@synchronized webSocket.send(okio.ByteString.of(*frame))
+                        // The encoder may be half-updated: start over on a fresh connection.
+                        webSocket.close(1000, "wire reset")
+                        return@synchronized false
+                    }
+                    webSocket.send(text)
+                }
                 override fun close() {
                     webSocket.close(1000, null)
                 }
             }
+            val wireUrl = if (Regex("[?&]wire=").containsMatchIn(url)) url
+                else url + (if (url.contains('?')) "&" else "?") + "wire=cw1"
             webSocket = client.newWebSocket(
-                okhttp3.Request.Builder().url(url).build(),
+                okhttp3.Request.Builder().url(wireUrl).build(),
                 object : okhttp3.WebSocketListener() {
-                    override fun onMessage(ws: okhttp3.WebSocket, text: String) =
+                    override fun onMessage(ws: okhttp3.WebSocket, text: String) {
+                        if (CompactWire.isWireAck(text)) {
+                            synchronized(wireLock) {
+                                encoder = CompactWire.Encoder()
+                                decoder = CompactWire.Decoder()
+                            }
+                            return
+                        }
                         listener.onMessage(socket, text)
+                    }
+
+                    override fun onMessage(ws: okhttp3.WebSocket, bytes: okio.ByteString) {
+                        val dec = synchronized(wireLock) { decoder } ?: return
+                        val text = runCatching { dec.decodeToJsonText(bytes.toByteArray()) }.getOrElse {
+                            ws.close(1000, "wire reset")
+                            return
+                        }
+                        listener.onMessage(socket, text)
+                    }
 
                     override fun onFailure(ws: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) =
                         listener.onFailure(socket, t)
