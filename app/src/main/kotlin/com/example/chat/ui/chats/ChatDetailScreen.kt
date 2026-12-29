@@ -461,6 +461,7 @@ fun ChatDetailScreen(
     // A message and every reply to it, read together. Opened from a reply's quote when there is more than one.
     var replyThreadRoot by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<String?>(null) }
     var replyThreadFocus by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<String?>(null) }
+    val replyThreadEditors = remember(draftOwner) { androidx.compose.runtime.mutableStateMapOf<Pair<String, String?>, com.example.chat.ui.chats.detail.ReplyThreadEditor>() }
     var reactionDetails by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Pair<String, String>?>(null) }
     var editingMessage by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<ChatMessage?>(null) }
     var selectedIds by remember(conversation.id, currentUserId, messageSessionIdentity) { mutableStateOf<Set<String>>(emptySet()) }
@@ -2036,6 +2037,29 @@ fun ChatDetailScreen(
                     })
                 }
             }
+            // A deleted/expired or unloaded anchor can close the thread. Keep its typed text recoverable here,
+            // never automatically turn it into a reply to another message or overwrite a main draft.
+            val strandedThread = replyThreadEditors.entries.firstOrNull { (key, editor) ->
+                editor.pending == null && (editor.text.isNotBlank() || editor.recovery.isNotEmpty()) &&
+                    listOf(key.first, editor.targetId).any { id -> currentActionMessages.none {
+                        it.id == id && com.example.chat.ui.chats.detail.ReplyContextPolicy.readable(it, conversation.id)
+                    } }
+            }
+            strandedThread?.key?.let { key ->
+                val canRestore = composerText.isEmpty() && editingMessage == null && replyTarget == null &&
+                    !sending && !recoveredViewOnceNeedsChoice
+                TextButton(enabled = canRestore, onClick = {
+                    if (currentDraftOwner != draftOwner || !isMessageSessionCurrent() || composerText.isNotEmpty() ||
+                        editingMessage != null || replyTarget != null || sending || recoveredViewOnceNeedsChoice) return@TextButton
+                    val (text, remaining) = replyThreadEditors[key]?.takeDraftForComposer() ?: return@TextButton
+                    if (remaining.text.isBlank() && remaining.recovery.isEmpty()) replyThreadEditors.remove(key)
+                    else replyThreadEditors[key] = remaining
+                    handleComposerChanged(text)
+                }) {
+                    Text(if (canRestore) "Restore thread draft (choose reply target again)"
+                        else "Thread draft kept. Finish the current draft to restore it.")
+                }
+            }
             if (recoveredViewOnceNeedsChoice && composerText.isNotEmpty()) {
                 Text("Recovered view-once text: choose Send as view once again, or explicitly use regular send.",
                     color = Color(theme.secondaryTextColor), modifier = Modifier.padding(horizontal = 16.dp))
@@ -2510,26 +2534,76 @@ fun ChatDetailScreen(
             onRemoveMine = { e -> toggleCurrentReaction(target.id, e) }, onDismiss = { reactionDetails = null })
     }
     replyThreadRoot?.let { rootId ->
-        val root = messages.firstOrNull { it.id == rootId }
+        val chain = remember(messages, rootId) { com.example.chat.ui.chats.detail.replyChain(messages, rootId) }
+        val root = chain.firstOrNull()
         if (root == null) { replyThreadRoot = null } else {
-            com.example.chat.ui.chats.detail.ReplyThreadView(
-                root = root,
-                replies = com.example.chat.ui.chats.detail.replyChain(messages, rootId).filter { it.id != root.id },
-                focusId = replyThreadFocus,
-                onJump = { id -> replyThreadRoot = null; highlightAndJump(id) },
-                currentUserId = currentUserId,
-                senderName = { resolveSenderName(it) },
-                onReply = { target -> replyThreadRoot = null; replyTarget = target },
-                onClose = { replyThreadRoot = null },
-                // Reply inside the gathered conversation; the new message joins it at once.
-                onSendReply = onSendReply?.let { send -> { text: String, target: ChatMessage ->
-                    scope.launch {
-                        runCatching { send(text, target) }
-                            .onFailure { snackbarHostState.showSnackbar("Couldn't send the reply. Try again.") }
-                    }
-                    Unit
-                } },
-            )
+            // Keep the exact draft and target scoped to the owning account, chat and opened thread.
+            val focus = replyThreadFocus
+            val editorKey = rootId to focus
+            val initialTarget = chain.firstOrNull { it.id == focus } ?: chain.last()
+            val initialEditor = remember(draftOwner, rootId, focus) {
+                com.example.chat.ui.chats.detail.ReplyThreadEditor(initialTarget.id)
+            }
+            val editor = replyThreadEditors[editorKey] ?: initialEditor
+            androidx.compose.runtime.key(draftOwner, rootId, focus) {
+                com.example.chat.ui.chats.detail.ReplyThreadView(
+                    root = root,
+                    replies = chain.drop(1),
+                    focusId = focus,
+                    onJump = { id -> replyThreadRoot = null; highlightAndJump(id) },
+                    currentUserId = currentUserId,
+                    senderName = { resolveSenderName(it) },
+                    onReply = { target -> replyThreadRoot = null; replyTarget = target },
+                    onClose = {
+                        val current = replyThreadEditors[editorKey]
+                        if (current != null && current.pending == null && current.text.isEmpty() && current.recovery.isEmpty() && !current.needsCheck) {
+                            replyThreadEditors.remove(editorKey)
+                        }
+                        replyThreadRoot = null
+                    },
+                    editor = editor,
+                    onDraftChanged = { value ->
+                        if (currentDraftOwner == draftOwner && isMessageSessionCurrent()) {
+                            replyThreadEditors[editorKey] = (replyThreadEditors[editorKey] ?: editor).changed(value)
+                        }
+                    },
+                    onRestoreEarlier = {
+                        if (currentDraftOwner == draftOwner && isMessageSessionCurrent()) {
+                            replyThreadEditors[editorKey] = (replyThreadEditors[editorKey] ?: editor).restoreEarlier()
+                        }
+                    },
+                    // The parent owns the coroutine, so closing the overlay does not discard an in-flight draft.
+                    onSendReply = onSendReply?.let { send -> {
+                        val started = (replyThreadEditors[editorKey] ?: editor).begin()
+                        if (started != null && currentDraftOwner == draftOwner && isMessageSessionCurrent()) {
+                            val submitted = checkNotNull(started.pending)
+                            val submittedOwner = draftOwner
+                            replyThreadEditors[editorKey] = started
+                            scope.launch {
+                                var confirmed = false
+                                try {
+                                    if (currentDraftOwner != submittedOwner || !isMessageSessionCurrent()) return@launch
+                                    val target = currentActionMessages.singleOrNull {
+                                        it.id == started.targetId && it.conversationId == conversation.id
+                                    }
+                                    check(target != null && com.example.chat.ui.chats.detail.ReplyContextPolicy.readable(target, conversation.id)) {
+                                        "The reply target is no longer available. Your draft is kept."
+                                    }
+                                    send(submitted.text.trim(), target)
+                                    confirmed = true
+                                } catch (error: Exception) {
+                                    if (error is kotlinx.coroutines.CancellationException) throw error
+                                } finally {
+                                    if (currentDraftOwner == submittedOwner && isMessageSessionCurrent()) {
+                                        val current = replyThreadEditors[editorKey] ?: started
+                                        replyThreadEditors[editorKey] = current.finished(submitted, confirmed)
+                                    }
+                                }
+                            }
+                        }
+                    } },
+                )
+            }
         }
     }
     if (choosingTranslatorLanguage) {

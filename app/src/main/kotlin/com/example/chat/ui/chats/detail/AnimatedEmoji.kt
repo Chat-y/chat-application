@@ -41,10 +41,6 @@ import androidx.compose.ui.unit.sp
 import com.example.chat.ui.kit.ChatyHapticsPort
 import kotlinx.coroutines.launch
 
-/** Display format/size level (port of parsed_emoji_span.dart's
- *  EmojiDisplayMode). */
-enum class EmojiDisplayMode { inline, jumboSingle, mediumFew, mediumMany, reaction, picker }
-
 /** Token representing either normal text or an emoji (ParsedEmojiSpan). */
 sealed class ParsedEmojiSpan {
     abstract val rawText: String
@@ -251,29 +247,29 @@ fun AnimatedEmojiView(
     // ships it.
     val downloadedPath = rememberDownloadedEmojiArt(pack, unicode)
     var packUnavailable by remember(packPath, downloadedPath) { mutableStateOf(false) }
-    // One animation slot per visible emoji, reserved here and released when it leaves the screen.
-    // Owner, 2026-12-25 (build 31): sent emoji did not keep moving because the picker's cells used up every slot.
-    // Big emoji (a message of only emoji) always loop; emoji inside text share 6 slots; the picker and reaction badges
-    // show a still first frame, as in Telegram and WhatsApp.
-    val bigEmoji = mode == EmojiDisplayMode.jumboSingle || mode == EmojiDisplayMode.mediumFew || mode == EmojiDisplayMode.mediumMany
-    // Owner, 2026-12-25: the picker plays each emoji's animation too, so people see what they will send. The picker
-    // has its own pool of slots (cells scrolled away give theirs back), so it never takes the slots messages use.
-    // Reactions stay still. Previous: val stillOnly = mode == EmojiDisplayMode.picker || mode == EmojiDisplayMode.reaction
+    // Equal playback rules for bundled, downloaded and vector assets. Reserve only after composition commits.
+    val lottiePath = if (pack == ChatyEmojiPack.TELEGRAM_LOTTIE) ChatyEmojiPack.lottieAssetPath(unicode) else null
+    val bigEmoji = EmojiPlaybackPolicy.expressive(mode)
     val pickerMode = mode == EmojiDisplayMode.picker
     val stillOnly = mode == EmojiDisplayMode.reaction
-    val animSlot = remember(packPath, mode) {
-        booleanArrayOf((notoPath != null || packPath != null) && packAnimated && animate && !stillOnly &&
-            (bigEmoji || (if (pickerMode) PickerEmojiBudget.tryAcquire() else AnimatedEmojiBudget.tryAcquire())))
+    val reduced = animationsDisabled()
+    val animatedArt = notoPath != null || (packAnimated && (packPath != null || downloadedPath != null)) ||
+        (lottiePath != null && downloadedPath != null)
+    val wantsAnimation = EmojiPlaybackPolicy.wantsAnimation(mode, animatedArt && !packUnavailable, animate, reduced)
+    var slot by remember(mode, packPath, downloadedPath, notoPath, lottiePath, wantsAnimation) { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(mode, packPath, downloadedPath, notoPath, lottiePath, wantsAnimation) {
+        val requestedSlot = wantsAnimation && !bigEmoji
+        val acquired = requestedSlot && (if (pickerMode) PickerEmojiBudget.tryAcquire() else AnimatedEmojiBudget.tryAcquire())
+        slot = acquired
+        onDispose { if (acquired) { if (pickerMode) PickerEmojiBudget.release() else AnimatedEmojiBudget.release() } }
     }
-    val slotCounted = !bigEmoji
-    androidx.compose.runtime.DisposableEffect(animSlot) { onDispose {
-        if (animSlot[0] && slotCounted) { if (pickerMode) PickerEmojiBudget.release() else AnimatedEmojiBudget.release() }
-        animSlot[0] = false } }
+    val animationsOn = EmojiPlaybackPolicy.plays(mode, wantsAnimation, slot)
+    val interactionMotion = animate && !reduced
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(messageId, emojiIndex, animate) {
-        if (!animate) return@LaunchedEffect
+    LaunchedEffect(messageId, emojiIndex, interactionMotion) {
+        if (!interactionMotion) { scale.snapTo(1f); return@LaunchedEffect }
         val id = messageId
         if (id != null && id.isNotEmpty() &&
             ChatyEmojiPlaybackManager.shouldAutoPlay(id, emojiIndex)
@@ -298,12 +294,12 @@ fun AnimatedEmojiView(
             .then(
                 if (interactive || onTap != null || onLongPress != null) {
                     // Dart _handleTap: haptic + bounce replay + onTap.
-                    Modifier.pointerInput(messageId, emojiIndex) {
+                    Modifier.pointerInput(messageId, emojiIndex, interactionMotion) {
                         detectTapGestures(
                             onTap = {
                                 if (interactive) {
                                     ChatyHapticsPort.light(view)
-                                    scope.launch {
+                                    if (interactionMotion) scope.launch {
                                         scale.snapTo(1f)
                                         scale.animateTo(1f, bounceSpec)
                                     }
@@ -321,28 +317,28 @@ fun AnimatedEmojiView(
     ) {
         // Resolve the selected source before any fallback. Supplied Telegram packs
         // keep normal Unicode glyphs where their partial artwork set has no entry.
-        val animationsOn = animate && !animationsDisabled()
-        val lottiePath = if (pack == ChatyEmojiPack.TELEGRAM_LOTTIE) ChatyEmojiPack.lottieAssetPath(unicode) else null
         if (pack == ChatyEmojiPack.SYSTEM) {
             // Platform glyphs preserve Unicode from the keyboard/paste. Never substitute pack artwork here.
             Text(unicode, fontSize = (size * 0.82f).sp, lineHeight = (size * 0.82f).sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Default, maxLines = 1)
         } else if (notoPath != null) {
-            NotoLottieEmoji(notoPath, size, animate = animationsOn && animSlot[0], fallback = { BundledEmojiFallback(unicode, size) })
+            NotoLottieEmoji(notoPath, size, animate = animationsOn, fallback = { BundledEmojiFallback(unicode, size) })
         } else if (lottiePath != null && downloadedPath != null) {
             val composition by com.airbnb.lottie.compose.rememberLottieComposition(com.airbnb.lottie.compose.LottieCompositionSpec.File(downloadedPath))
-            if (composition != null) com.airbnb.lottie.compose.LottieAnimation(
-                composition = composition, isPlaying = animationsOn,
-                iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever,
-                modifier = Modifier.size(size.dp),
-            // Previous missing-composition fallback was a direct system glyph.
-            ) else BundledEmojiFallback(unicode, size)
+            if (composition != null) {
+                if (animationsOn) com.airbnb.lottie.compose.LottieAnimation(
+                    composition = composition, iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever,
+                    modifier = Modifier.size(size.dp),
+                ) else com.airbnb.lottie.compose.LottieAnimation(
+                    composition = composition, progress = { 0f }, modifier = Modifier.size(size.dp),
+                )
+            } else BundledEmojiFallback(unicode, size)
         } else if (downloadedPath != null && !packUnavailable && packAnimated) {
             // Downloaded animated pack (own server), same decode policy as bundled.
             FileAnimatedEmoji(downloadedPath, size, animate = animationsOn) { packUnavailable = true }
         } else if (downloadedPath != null && !packUnavailable && !packAnimated) {
             FileStaticEmoji(downloadedPath, size) { packUnavailable = true }
-        } else if (packPath != null && !packUnavailable && packAnimated && (mode == EmojiDisplayMode.inline || stillOnly || pickerMode) && !animSlot[0]) {
+        } else if (packPath != null && !packUnavailable && packAnimated && (mode == EmojiDisplayMode.inline || stillOnly || pickerMode) && !animationsOn) {
             // Owner, 2026-12-25 (build 28): emoji inside text and reactions animate again, sharper. At most 8 play at
             // once across the screen; any beyond that show their first frame, which kept the freeze fixed.
             // Owner, 2026-12-25: opening a chat froze and closed after the animated set became the default. Each emoji
@@ -352,7 +348,7 @@ fun AnimatedEmojiView(
             StaticAssetEmoji(packPath, size) { packUnavailable = true }
         } else if (packPath != null && !packUnavailable && packAnimated) {
             // Chosen animated pack keeps its identity under reduced motion: static first frame, not the system glyph.
-            IosAnimatedEmoji(packPath, size, animate = animationsOn && animSlot[0]) { packUnavailable = true }
+            IosAnimatedEmoji(packPath, size, animate = animationsOn) { packUnavailable = true }
         } else if (packPath != null && !packUnavailable && !packAnimated) {
             // Static pack (OpenMoji): shown in every mode; never animated.
             StaticAssetEmoji(packPath, size) { packUnavailable = true }
@@ -390,8 +386,10 @@ internal fun emojiLoopsForever(@Suppress("UNUSED_PARAMETER") mode: EmojiDisplayM
 @Composable
 private fun animationsDisabled(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
-    return remember(context) {
-        android.provider.Settings.Global.getFloat(
+    // The app root publishes the live system motion policy; avoid a separate observer for every emoji.
+    val hostReduced = com.example.chat.ui.kit.LocalReferenceLayoutPresentation.current.animationsDisabled
+    return remember(context, hostReduced) {
+        hostReduced || android.provider.Settings.Global.getFloat(
             context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
             1f,

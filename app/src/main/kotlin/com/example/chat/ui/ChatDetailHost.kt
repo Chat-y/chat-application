@@ -942,7 +942,12 @@ private fun ChatDetailHostContent(
                 api.users.firstOrNull { it.id == target.senderId }?.displayName ?: "Team Member"
             if (!secureChannel) {
                 sendOnceQueued(text, target, quotedName)
-                rt.trackConversation(conversation.id)
+                // Durable queue acceptance is the send result. A later tracking failure must not cause a duplicate retry.
+                scope.launch {
+                    if (api.authSnapshot() !== secureRoutingAccount) return@launch
+                    try { rt.trackConversation(conversation.id) }
+                    catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error }
+                }
             } else {
             try {
                 repo.sendMessage(conversation.id, text, expectedScope = messageAccountScope, replyToMessageId = target.id,

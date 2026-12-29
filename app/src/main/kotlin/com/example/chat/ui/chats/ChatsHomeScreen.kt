@@ -265,6 +265,20 @@ fun ChatsHomeScreen(
     var showWhoCanCallMe by headerEntry::showWhoCanCallMe
     var showLockedSetup by headerEntry::showLockedSetup
     var showArchived by headerEntry::showArchived
+    // Save only the position and an authorized return flag, keyed to this account/session/destination.
+    // AppRoot's Home SaveableStateProvider retains these when a compact chat replaces Home.
+    val archiveListState = androidx.compose.runtime.key(accountSessionIdentity, folderAccountKey, shellHeaderId) {
+        rememberLazyListState()
+    }
+    var archiveReturnPending by androidx.compose.runtime.key(accountSessionIdentity, folderAccountKey, shellHeaderId) {
+        androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    }
+    LaunchedEffect(accountSessionIdentity, shellHeaderId) {
+        if (archiveReturnPending) {
+            archiveReturnPending = false
+            if (!expandedListDetail) showArchived = true
+        }
+    }
     var showEffects by headerEntry::showEffects
     var showScratchpad by headerEntry::showScratchpad
     var scratchText by headerEntry::scratchText
@@ -712,8 +726,8 @@ fun ChatsHomeScreen(
     if (showEffects) com.example.chat.ui.camera.EffectPickerHost(onDismiss = { showEffects = false })
 
     if (showArchived) {
-        // Dart _archivedTile: Navigator.push(_ArchivedChatsScreen). Hosted as a full-screen dialog so system
-        // Back pops it; opening a conversation replaces this host's route (list position not restored).
+        // The full-screen archived list restores its position when the compact chat route returns.
+        // Expanded list-detail keeps the position without covering the selected conversation.
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showArchived = false },
             properties = androidx.compose.ui.window.DialogProperties(
@@ -729,10 +743,15 @@ fun ChatsHomeScreen(
                     conversations = conversations,
                     theme = theme,
                     homePrefs = homePreferences,
+                    listState = archiveListState,
                     onBack = { showArchived = false },
                     onOpenConversation = { conversation ->
+                        // Close before authentication as before; only an authorized open arms navigation restoration.
                         showArchived = false
-                        onAuthorizeConversation(conversation) { onOpenConversation(conversation) }
+                        onAuthorizeConversation(conversation) {
+                            if (!expandedListDetail) archiveReturnPending = true
+                            onOpenConversation(conversation)
+                        }
                     },
                     onToggleArchive = onToggleArchive,
                     onDeleteConversations = onDeleteConversations,

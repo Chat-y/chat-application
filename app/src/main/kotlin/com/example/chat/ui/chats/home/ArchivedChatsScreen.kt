@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,6 +67,7 @@ fun ArchivedChatsScreen(
     isConversationHidden: (String) -> Boolean = { false },
     /** HOME-RET-003: locked archived chats stay listed but masked and not bulk-actionable. Default false keeps the current call site compiling. */
     isConversationLocked: (String) -> Boolean = { false },
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val noMessages = stringResource(R.string.home_archived_chats_screen_no_messages)
     val lockedPreview = stringResource(R.string.home_ret_locked_preview)
@@ -181,7 +184,7 @@ fun ArchivedChatsScreen(
                     )
                 }
             } else {
-                LazyColumn(modifier = Modifier.padding(vertical = 8.dp)) {
+                LazyColumn(modifier = Modifier.padding(vertical = 8.dp), state = listState) {
                     items(archived, key = { it.id }) { conversation ->
                         val isSelected = selectedIds.contains(conversation.id)
                         val isLocked = isConversationLocked(conversation.id)
