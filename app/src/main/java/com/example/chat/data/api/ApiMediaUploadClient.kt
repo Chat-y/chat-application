@@ -89,6 +89,14 @@ class ApiMediaUploadClient(
         val fileTransport = transport as? FileProgressTransport
             ?: throw UploadException("Streaming upload is unavailable; refusing to load the full file into memory.")
         val safeFilename = safeMultipartFilename(file.name)
+        // Large files first try the split, parallel, resumable route (2026-12-29); null means "use the one-request upload".
+        val parts = transport as? ParallelMediaUpload.PartTransport
+        if (parts != null && file.length() >= ParallelMediaUpload.MIN_FILE_BYTES) {
+            val viaParts = ParallelMediaUpload(parts).upload(
+                file, safeFilename, mimeFor(safeFilename), base, bearer, requestTenantId, onProgress, checkScope,
+            )
+            if (viaParts != null) return decodeResponse(viaParts)
+        }
         val response = try {
             checkScope()
             val primary = fileTransport.uploadFileWithProgress(
@@ -109,6 +117,19 @@ class ApiMediaUploadClient(
         }
         checkScope()
         return decodeResponse(response)
+    }
+
+    private fun mimeFor(filename: String): String = when (filename.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "mp4" -> "video/mp4"
+        "m4a" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "ogg", "opus" -> "audio/ogg"
+        "pdf" -> "application/pdf"
+        else -> "application/octet-stream"
     }
 
     private fun safeMultipartFilename(value: String): String {
@@ -239,8 +260,29 @@ class ApiMediaUploadClient(
 
     /** Device transport over OkHttp, mirroring http.MultipartRequest: one
      *  'file' part, Bearer + x-tenant-id headers, no extra fields. */
-    class OkHttpTransport : ProgressTransport, FileProgressTransport {
+    class OkHttpTransport : ProgressTransport, FileProgressTransport, ParallelMediaUpload.PartTransport {
         private val client = com.example.chat.data.api.ChatyOkHttp.shared
+
+        override fun call(
+            method: String,
+            url: String,
+            authorization: String,
+            tenantId: String,
+            body: ByteArray?,
+            contentType: String?,
+            headers: Map<String, String>,
+        ): Response {
+            val requestBody = body?.let { okhttp3.RequestBody.create((contentType ?: "application/octet-stream").toMediaType(), it) }
+            val builder = okhttp3.Request.Builder()
+                .url(url)
+                .header("Authorization", authorization)
+                .header("x-tenant-id", tenantId)
+                .method(method, if (method == "GET" || method == "DELETE") null else requestBody ?: okhttp3.RequestBody.create(null, ByteArray(0)))
+            headers.forEach { (k, v) -> builder.header(k, v) }
+            client.newCall(builder.build()).execute().use { resp ->
+                return Response(resp.code, resp.body?.string() ?: "")
+            }
+        }
 
         override fun upload(
             url: String,
